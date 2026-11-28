@@ -120,19 +120,99 @@ function AgentImageField({ label, value, onChange, folder, placeholder, hint, pr
 // Edits the booking's `additionalClients`. Each saved agent receives the booking
 // update emails and their own portal/gallery access (server-side co-client
 // treatment). Separate from the property-website "Listing Agents" branding card.
-function AdditionalAgentsEditor({ value, onSave, saving, disabled }) {
+// Predictive text input with a customer-suggestion dropdown. Mirrors the
+// AutocompleteInput used in the new-booking form so additional-agent fields
+// autofill from the same customer list.
+function AutocompleteField({ value, onChange, onPick, suggestions = [], placeholder, type = "text" }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    function close(e) { if (ref.current && !ref.current.contains(e.target)) setOpen(false); }
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
+  const q = (value || "").toLowerCase();
+  const filtered = suggestions
+    .filter(Boolean)
+    .filter((s) => s.toLowerCase().includes(q) && s.toLowerCase() !== q)
+    .slice(0, 8);
+  return (
+    <div ref={ref} className="relative">
+      <input
+        type={type}
+        value={value || ""}
+        placeholder={placeholder}
+        onChange={(e) => { onChange(e.target.value); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        autoComplete="off"
+        className="input-field w-full text-sm"
+      />
+      {open && filtered.length > 0 && (
+        <ul className="absolute z-50 left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+          {filtered.map((s, i) => (
+            <li
+              key={i}
+              onMouseDown={(e) => { e.preventDefault(); onPick ? onPick(s) : onChange(s); setOpen(false); }}
+              className="px-3 py-2 text-sm hover:bg-[#3486cf]/10 cursor-pointer text-[#0F172A] truncate"
+            >
+              {s}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function AdditionalAgentsEditor({ value, onSave, saving, disabled, agents = [], onSaveCustomer }) {
   const [editing, setEditing] = useState(false);
   const [rows,    setRows]    = useState(() => (Array.isArray(value) ? value.map((a) => ({ ...a })) : []));
+  const [savingRow, setSavingRow] = useState(-1);
+  const [savedRows, setSavedRows] = useState({}); // idx -> true once saved to customers this session
+
+  const nameSuggestions  = agents.map((a) => a.name).filter(Boolean);
+  const emailSuggestions = agents.map((a) => a.email).filter(Boolean);
+  const isKnown = (email) => agents.some((a) => (a.email || "").toLowerCase() === (email || "").trim().toLowerCase());
 
   function begin() {
     setRows(Array.isArray(value) ? value.map((a) => ({ ...a })) : []);
+    setSavedRows({});
     setEditing(true);
   }
   function update(idx, field, v) {
     setRows((r) => { const next = [...r]; next[idx] = { ...next[idx], [field]: v }; return next; });
   }
+  // Autofill name/email/phone from the matched customer when a suggestion is picked.
+  function pickByName(idx, name) {
+    const a = agents.find((x) => x.name === name);
+    setRows((r) => {
+      const next = [...r];
+      next[idx] = a
+        ? { name: a.name || "", email: a.email || "", phone: a.phone || "" }
+        : { ...next[idx], name };
+      return next;
+    });
+  }
+  function pickByEmail(idx, email) {
+    const a = agents.find((x) => x.email === email);
+    setRows((r) => {
+      const next = [...r];
+      next[idx] = a
+        ? { name: a.name || next[idx]?.name || "", email: a.email || "", phone: a.phone || next[idx]?.phone || "" }
+        : { ...next[idx], email };
+      return next;
+    });
+  }
   function add()    { setRows((r) => [...r, { name: "", email: "", phone: "" }]); }
   function remove(idx) { setRows((r) => r.filter((_, i) => i !== idx)); }
+  async function saveCustomerRow(idx) {
+    const r = rows[idx];
+    if (!r?.email || !onSaveCustomer) return;
+    setSavingRow(idx);
+    const ok = await onSaveCustomer({ name: r.name, email: r.email, phone: r.phone });
+    setSavingRow(-1);
+    if (ok) setSavedRows((s) => ({ ...s, [idx]: true }));
+  }
   async function save() {
     const clean = rows
       .map((r) => ({ name: (r.name || "").trim(), email: (r.email || "").trim(), phone: (r.phone || "").trim() }))
@@ -173,16 +253,48 @@ function AdditionalAgentsEditor({ value, onSave, saving, disabled }) {
           </div>
         )
       ) : (
-        <div className="space-y-2">
-          {rows.map((r, idx) => (
-            <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-1.5 items-center">
-              <input type="text" value={r.name || ""} onChange={(e) => update(idx, "name", e.target.value)}
-                className="input-field w-full text-sm" placeholder="Name" />
-              <input type="email" value={r.email || ""} onChange={(e) => update(idx, "email", e.target.value)}
-                className="input-field w-full text-sm" placeholder="agent@example.com" />
-              <button type="button" onClick={() => remove(idx)} className="text-gray-400 hover:text-red-500 px-1.5 text-sm" aria-label="Remove agent">✕</button>
-            </div>
-          ))}
+        <div className="space-y-2.5">
+          {rows.map((r, idx) => {
+            const known      = isKnown(r.email);
+            const wasSaved   = savedRows[idx];
+            const canSave    = !!(r.email || "").trim() && !known && !wasSaved && !!onSaveCustomer;
+            return (
+              <div key={idx} className="rounded-lg border border-gray-100 p-2 space-y-1.5">
+                <div className="grid grid-cols-[1fr_auto] gap-1.5 items-start">
+                  <AutocompleteField
+                    value={r.name}
+                    onChange={(v) => update(idx, "name", v)}
+                    onPick={(n) => pickByName(idx, n)}
+                    suggestions={nameSuggestions}
+                    placeholder="Name"
+                  />
+                  <button type="button" onClick={() => remove(idx)} className="text-gray-400 hover:text-red-500 px-1.5 text-sm mt-1.5" aria-label="Remove agent">✕</button>
+                </div>
+                <AutocompleteField
+                  type="email"
+                  value={r.email}
+                  onChange={(v) => update(idx, "email", v)}
+                  onPick={(e) => pickByEmail(idx, e)}
+                  suggestions={emailSuggestions}
+                  placeholder="agent@example.com"
+                />
+                <input type="tel" value={r.phone || ""} onChange={(e) => update(idx, "phone", e.target.value)}
+                  className="input-field w-full text-sm" placeholder="Phone (optional)" />
+                <div className="flex items-center gap-2 min-h-[20px]">
+                  {known ? (
+                    <span className="text-[11px] font-semibold text-green-600">✓ In customers</span>
+                  ) : wasSaved ? (
+                    <span className="text-[11px] font-semibold text-green-600">✓ Saved to customers</span>
+                  ) : canSave ? (
+                    <button type="button" onClick={() => saveCustomerRow(idx)} disabled={savingRow === idx}
+                      className="text-[11px] font-semibold text-[#3486cf] hover:underline disabled:opacity-50">
+                      {savingRow === idx ? "Saving…" : "+ Save to customers"}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
           <button type="button" onClick={add} className="text-xs text-[#3486cf] font-semibold">+ Add agent</button>
           <div className="flex gap-2 pt-1">
             <button type="button" onClick={save} disabled={saving}
@@ -314,6 +426,7 @@ export default function ListingDetailPage() {
   const [loading,    setLoading]   = useState(true);
   const [saving,     setSaving]    = useState(false);
   const [teamMembers,   setTeamMembers]   = useState([]);
+  const [agents,        setAgents]        = useState([]); // customer list for additional-agent autofill
   const [showAssignPicker, setShowAssignPicker] = useState(false);
   const [tab,        setTab]       = useState("overview");
   const [showDeliver,  setShowDeliver]  = useState(false);
@@ -503,11 +616,12 @@ const [listingUrl,       setListingUrl]        = useState("");
     const result = await auth.currentUser.getIdTokenResult();
     setUserRole(result.claims?.role || "owner");
 
-    const [bRes, gRes, tRes, mRes] = await Promise.all([
+    const [bRes, gRes, tRes, mRes, aRes] = await Promise.all([
       fetch(`/api/dashboard/bookings/${id}`, { headers: { Authorization: `Bearer ${token}` } }),
       fetch(`/api/dashboard/listings/${id}/gallery`, { headers: { Authorization: `Bearer ${token}` } }),
       fetch("/api/dashboard/tenant", { headers: { Authorization: `Bearer ${token}` } }),
       fetch("/api/dashboard/team", { headers: { Authorization: `Bearer ${token}` } }),
+      fetch("/api/dashboard/agents", { headers: { Authorization: `Bearer ${token}` } }),
     ]);
     if (tRes.ok) {
       const { tenant } = await tRes.json();
@@ -574,7 +688,39 @@ const [listingUrl,       setListingUrl]        = useState("");
       const { members } = await mRes.json();
       setTeamMembers(members || []);
     }
+    if (aRes?.ok) {
+      try {
+        const { agents: ag } = await aRes.json();
+        setAgents(ag || []);
+      } catch { /* customer list is best-effort */ }
+    }
     setLoading(false);
+  }
+
+  // Save a typed-in additional agent to the tenant's customer list so it becomes
+  // available for autofill everywhere. Returns true on success (or if it already
+  // exists), appending to local `agents` state so suggestions update immediately.
+  async function saveCustomer({ name, email, phone }) {
+    if (demo) return false;
+    const e = (email || "").trim();
+    if (!e) return false;
+    if (agents.some((a) => (a.email || "").toLowerCase() === e.toLowerCase())) return true;
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) return false;
+      const res = await fetch("/api/dashboard/agents", {
+        method:  "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body:    JSON.stringify({ name: (name || "").trim(), email: e, phone: (phone || "").trim() }),
+      });
+      if (res.status === 409) return true; // already a customer
+      if (!res.ok) return false;
+      const data = await res.json().catch(() => ({}));
+      setAgents((prev) => [...prev, { id: data.agentId, name: (name || "").trim(), email: e, phone: (phone || "").trim() }]);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // Re-fetch the booking when returning to this tab, so a date/appointment set
@@ -1388,6 +1534,8 @@ if (loading) return (
                 <AdditionalAgentsEditor
                   value={booking.additionalClients}
                   saving={saving}
+                  agents={agents}
+                  onSaveCustomer={saveCustomer}
                   onSave={(clean) => patchBooking({ additionalClients: clean })}
                 />
                 {booking.notes && (
