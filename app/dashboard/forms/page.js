@@ -148,7 +148,7 @@ function FormModal({ form, categories, onSave, onClose }) {
           {/* Categories */}
           <div>
             <label style={labelStyle}>Product Categories</label>
-            <p style={{ fontSize: 11.5, color: "#9CA3AF", margin: "0 0 8px" }}>Choose which categories appear in this form. Leave all unchecked to show the whole catalog. Products with no category always appear.</p>
+            <p style={{ fontSize: 11.5, color: "#9CA3AF", margin: "0 0 8px" }}>Choose which categories appear in this form. Leave all unchecked to show the whole catalog. When you pick one or more, only products tagged with those categories appear (untagged products are hidden).</p>
             {categories.length === 0 ? (
               <p style={{ fontSize: 12, color: "#9CA3AF", fontStyle: "italic" }}>No categories yet — add them from “Manage Categories”, then tag products in Products.</p>
             ) : (

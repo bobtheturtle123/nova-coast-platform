@@ -310,6 +310,11 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
   // If ANY package has a photo, reserve the thumbnail slot on every card (with a
   // placeholder for those without) so all cards line up. If none do, skip thumbs.
   const anyPkgImages = packages.some((p) => getImages(p)[0]);
+  // When a form leads with services (no packages at all), promote them to full
+  // package-style cards instead of the collapsed à la carte list, so they read
+  // as the primary offering. Otherwise services stay in the à la carte panel.
+  const svcAsCards   = packages.length === 0 && services.length > 0;
+  const anySvcImages = services.some((s) => getImages(s)[0]);
 
   function confirmSqft() { setSquareFootage(sqftInput); setConfirmed(true); }
   const fmt = (n) => `$${Number(n || 0).toLocaleString()}`;
@@ -561,6 +566,37 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
             </section>
           )}
 
+          {/* SERVICES AS CARDS — when the form leads with services (no packages) */}
+          {svcAsCards && (
+            <section className="block first">
+              <div className="section-label"><h2>Services</h2><s>Choose the services for this booking</s><span className="c" /></div>
+              <div className="pkgs">
+                {services.map((s) => {
+                  const on = serviceIds.includes(s.id);
+                  const images = getImages(s);
+                  return (
+                    <div key={s.id} className={`pkg${on ? " on" : ""}`} style={{ cursor: "pointer" }} onClick={() => openDetails(s)}>
+                      {anySvcImages && (
+                        images[0]
+                          ? <div className="pthumb"><img src={images[0]} alt={s.name} /></div>
+                          : <div className="pthumb ph"><span>{(s.name || "?").trim().charAt(0).toUpperCase()}</span></div>
+                      )}
+                      <div className="pn">{s.name}</div>
+                      {s.description && <div className="tg">{short(s.description, 260)}</div>}
+                      <div className="price"><b>{displayPrice(s)}</b></div>
+                      <QtyOptionSelect item={s} />
+                      <div className="cardspacer" />
+                      {(s.description || images.length > 0) && (
+                        <button className="detlink" onClick={(e) => { e.stopPropagation(); openDetails(s); }}>{INFO}See details</button>
+                      )}
+                      <button className="selbtn" onClick={(e) => { e.stopPropagation(); toggleService(s.id); }}>{on ? <>{CHECK}Added</> : "+ Add"}</button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* RECOMMENDED UPGRADES — strictly the add-ons assigned to the selection */}
           {recommendedAddons.length > 0 && (
             <section className="block">
@@ -592,8 +628,9 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
             </section>
           )}
 
-          {/* À LA CARTE (collapsed) */}
-          {services.length > 0 && (
+          {/* À LA CARTE (collapsed) — only when packages lead; otherwise services
+              render as full cards above. */}
+          {services.length > 0 && !svcAsCards && (
             <section className="block">
               <div className={`alacarte${alaOpen ? " open" : ""}`}>
                 <button className="ala-toggle" onClick={() => setAlaOpen((v) => !v)}>
