@@ -47,7 +47,7 @@ export default function TenantSchedulePage() {
     packageIds, serviceIds,
     lat, lng,
     address, city, state, zip,
-    setSchedule,
+    setSchedule, nextStep, prevStep,
   } = useBookingStore();
 
   const [slots,                   setSlots]                   = useState(null);
@@ -553,7 +553,7 @@ export default function TenantSchedulePage() {
                   )}
 
                   <button
-                    onClick={() => router.push(`/${slug}/book/review`)}
+                    onClick={() => router.push(nextStep("schedule"))}
                     disabled={!canContinue}
                     className="btn-book-primary">
                     Continue to Review →
@@ -566,7 +566,7 @@ export default function TenantSchedulePage() {
 
         {/* Back button */}
         <div className="mt-8">
-          <button onClick={() => router.push(`/${slug}/book/property`)} className="btn-outline">← Back</button>
+          <button onClick={() => router.push(prevStep("schedule"))} className="btn-outline">← Back</button>
         </div>
       </div>
     </div>

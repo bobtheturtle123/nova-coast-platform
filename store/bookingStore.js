@@ -7,6 +7,10 @@ const INITIAL_STATE = {
   tenantId:     null,
   tenantName:   null,
 
+  // Active booking form (null = default flow / whole catalog)
+  formSlug:   null,
+  formConfig: null,
+
   // Step 1
   packageIds: [],
   serviceIds: [],
@@ -72,6 +76,10 @@ export const useBookingStore = create(
       // ─── Tenant ──────────────────────────────────────────────────
       setTenant: (tenantSlug, tenantId, tenantName) =>
         set({ tenantSlug, tenantId, tenantName }),
+
+      // ─── Active form ─────────────────────────────────────────────
+      // Clearing (null) resets to the default whole-catalog flow.
+      setForm: (formSlug, formConfig) => set({ formSlug: formSlug || null, formConfig: formConfig || null }),
 
       // ─── Setters ──────────────────────────────────────────────
       togglePackage: (packageId) =>
@@ -163,6 +171,35 @@ export const useBookingStore = create(
       bookPath: (path = "") => {
         const { tenantSlug } = get();
         return `/${tenantSlug}/book${path}`;
+      },
+
+      // ─── Step navigation (form-aware) ─────────────────────────────
+      // The step sequence honors the active form's enabled steps. With no
+      // form (or all steps enabled) it matches the original flow exactly:
+      // step1 → property → schedule → review → payment.
+      bookingSteps: () => {
+        const { formConfig } = get();
+        const s = formConfig?.steps || {};
+        const steps = ["step1"];
+        if (s.property !== false) steps.push("property");
+        if (s.schedule !== false) steps.push("schedule");
+        steps.push("review", "payment");
+        return steps;
+      },
+      stepHref: (name) => {
+        const { tenantSlug, formSlug } = get();
+        if (name === "step1") return formSlug ? `/${tenantSlug}/book/f/${formSlug}` : `/${tenantSlug}/book`;
+        return `/${tenantSlug}/book/${name}`;
+      },
+      nextStep: (current) => {
+        const steps = get().bookingSteps();
+        const i = steps.indexOf(current);
+        return get().stepHref(steps[i + 1] || "review");
+      },
+      prevStep: (current) => {
+        const steps = get().bookingSteps();
+        const i = steps.indexOf(current);
+        return get().stepHref(steps[i - 1] || "step1");
       },
 
       // Helper: API base for this tenant

@@ -215,6 +215,7 @@ export default function TenantPaymentPage() {
     clientName, clientEmail, clientPhone, customFields,
     photographerId, promoCode, promoId, discount,
     setClientInfo, setBookingResult,
+    formConfig, formSlug, prevStep,
   } = store;
 
   const [clientSecret, setClientSecret] = useState(null);
@@ -240,9 +241,23 @@ export default function TenantPaymentPage() {
   const initLoadingRef = useRef(false);
 
   const depositConfig = catalog?.bookingConfig?.deposit;
-  const noDeposit     = depositConfig?.type === "none";
+  // A booking form can override the payment mode (full / none / deposit).
+  const formPayMode   = formConfig?.payment?.mode || null;
+  const noDeposit     = formPayMode === "full" || (!formPayMode && depositConfig?.type === "none");
+  // "none" collects nothing now; "full" forces pay-in-full; "deposit" collects a
+  // partial amount. With no form, fall back to the tenant deposit config.
+  const noUpfront     = formPayMode === "none";
   // If no deposit configured, force pay-in-full
-  const effectivePayFull = payFull || noDeposit;
+  const effectivePayFull = formPayMode === "full" ? true : noUpfront ? false : (payFull || noDeposit);
+
+  // Service agreement: a form can supply its own, suppress it, or inherit the tenant's.
+  const formAgMode       = formConfig?.agreement?.mode || null;
+  const agreementEnabled = formAgMode === "none" ? false
+    : formAgMode === "custom" ? true
+    : !!catalog?.bookingConfig?.serviceAgreement?.enabled;
+  const agreementText    = formAgMode === "custom"
+    ? (formConfig?.agreement?.text || "")
+    : (catalog?.bookingConfig?.serviceAgreement?.text || "");
   // Use the discounted total when a promo is applied (finalTotal); fall back to
   // subtotal. Previously this charged subtotal, so promo codes were recorded but
   // never reduced the amount actually charged.
@@ -250,8 +265,12 @@ export default function TenantPaymentPage() {
   const promoTotal     = pricing?.finalTotal ?? pricing?.subtotal ?? 0;
   const partnerTotal   = Math.max(0, (pricing?.subtotal ?? 0) - (partner?.discount || 0));
   const effectiveTotal = partner?.discount ? Math.min(promoTotal, partnerTotal) : promoTotal;
-  // Deposit can't exceed the discounted total.
-  const deposit      = Math.min(pricing?.deposit ?? 0, effectiveTotal);
+  // Deposit can't exceed the discounted total. A form in "deposit" mode uses its
+  // own percent; "none" collects nothing now; otherwise use the tenant deposit.
+  const formDepositPct = formPayMode === "deposit" ? (Number(formConfig?.payment?.depositPercent) || 50) : null;
+  const deposit      = noUpfront ? 0
+    : formDepositPct != null ? Math.min(Math.round((effectiveTotal * formDepositPct) / 100), effectiveTotal)
+    : Math.min(pricing?.deposit ?? 0, effectiveTotal);
   const chargeAmount = (effectivePayFull ? effectiveTotal : deposit) + tip;
 
   // Load catalog for order summary
@@ -307,7 +326,7 @@ export default function TenantPaymentPage() {
 
   async function initPayment() {
     const hasTerms     = !!catalog?.bookingConfig?.terms;
-    const hasAgreement = !!catalog?.bookingConfig?.serviceAgreement?.enabled;
+    const hasAgreement = agreementEnabled;
     const valid = validate();
     if (hasTerms && !agreedToTerms) {
       setFieldErrors((e) => ({ ...e, terms: "You must agree to the Terms of Service to continue." }));
@@ -325,6 +344,7 @@ export default function TenantPaymentPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           packageIds, packageId: packageIds?.[0] ?? null, serviceIds, addonIds, retainerIds, itemOptions,
+          formSlug: formSlug || null,
           address, unit, city, state, zip, squareFootage, propertyType, notes,
           preferredDate, preferredTime, preferredTimeSpecific, twilightTime,
           clientName, clientEmail, clientPhone,
@@ -390,7 +410,7 @@ export default function TenantPaymentPage() {
     <>
       {/* Service Agreement modal — opened from the checkout checkbox. The full
           text lives here, never inline on the checkout page. */}
-      {showAgreement && catalog?.bookingConfig?.serviceAgreement?.enabled && (
+      {showAgreement && agreementEnabled && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           onClick={() => setShowAgreement(false)}
@@ -409,7 +429,7 @@ export default function TenantPaymentPage() {
               >×</button>
             </div>
             <div className="overflow-y-auto px-5 py-4 text-sm text-gray-600 leading-relaxed whitespace-pre-wrap">
-              {catalog.bookingConfig.serviceAgreement.text}
+              {agreementText}
             </div>
             <div className="px-5 py-4 border-t border-gray-200 flex justify-end gap-3">
               <button
@@ -436,7 +456,7 @@ export default function TenantPaymentPage() {
           {/* Left — client info + payment */}
           <div className="space-y-6">
             <div>
-              <span style={{ display: "inline-block", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#A8843F", background: "#F7F0E2", padding: "5px 12px", borderRadius: 99, marginBottom: 14 }}>Step 6 · Deposit</span>
+              <span style={{ display: "inline-block", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#A8843F", background: "#F7F0E2", padding: "5px 12px", borderRadius: 99, marginBottom: 14 }}>Step 6 · {noUpfront ? "Confirm" : effectivePayFull ? "Payment" : "Deposit"}</span>
               <h1 style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em", color: "#181B20", lineHeight: 1.1 }} className="mb-2">Almost there</h1>
               <p className="font-body text-gray-500">Enter your contact info to confirm your booking.</p>
             </div>
@@ -531,8 +551,8 @@ export default function TenantPaymentPage() {
 
               {!clientSecret && (
                 <>
-                  {/* Pay in full toggle — only shown when deposit is configured */}
-                  {!noDeposit && deposit > 0 && deposit < (pricing?.subtotal ?? 0) && (
+                  {/* Pay in full toggle — only when deposit applies and no form fixes the mode */}
+                  {!formPayMode && !noDeposit && deposit > 0 && deposit < (pricing?.subtotal ?? 0) && (
                     <div className="border border-gray-200 rounded-xl p-3 space-y-2">
                       <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Payment option</p>
                       <div className="flex gap-2">
@@ -557,7 +577,8 @@ export default function TenantPaymentPage() {
                     </div>
                   )}
 
-                  {/* Tip selector */}
+                  {/* Tip selector — hidden when the form collects nothing upfront */}
+                  {!noUpfront && (
                   <div className="border border-gray-200 rounded-xl p-3 space-y-2">
                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
                       Add a tip <span className="font-normal text-gray-400">(optional)</span>
@@ -588,6 +609,7 @@ export default function TenantPaymentPage() {
                       </div>
                     </div>
                   </div>
+                  )}
 
                   {/* Terms agreement checkbox */}
                   {catalog?.bookingConfig?.terms && (
@@ -622,7 +644,7 @@ export default function TenantPaymentPage() {
                   )}
 
                   {/* Service Agreement — subtle acceptance checkbox; full text opens in a modal */}
-                  {catalog?.bookingConfig?.serviceAgreement?.enabled && (
+                  {agreementEnabled && (
                     <div className="space-y-1">
                       <label className="flex items-start gap-3 cursor-pointer">
                         <input
@@ -721,7 +743,7 @@ export default function TenantPaymentPage() {
         </div>
 
         <div className="mt-6">
-          <button onClick={() => router.push(`/${params.slug}/book/review`)} className="btn-outline">
+          <button onClick={() => router.push(prevStep("payment"))} className="btn-outline">
             ← Back
           </button>
         </div>

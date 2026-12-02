@@ -122,6 +122,11 @@ function sanitizeItem(body, type) {
             ? body.mediaUrls[0]
             : "")
     ),
+    // Booking-form categories this product belongs to (keys defined on the
+    // tenant). Used to scope which products appear in each custom form.
+    categories: Array.isArray(body.categories)
+      ? [...new Set(body.categories.map((s) => stripTags(String(s)).slice(0, 60)).filter(Boolean))].slice(0, 30)
+      : [],
     assignedPhotographers: Array.isArray(body.assignedPhotographers)
       ? body.assignedPhotographers.map((s) => String(s).slice(0, 100)).slice(0, 50)
       : [],

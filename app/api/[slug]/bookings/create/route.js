@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { adminDb } from "@/lib/firebase-admin";
-import { getTenantBySlug, getTenantCatalog } from "@/lib/tenants";
+import { getTenantBySlug, getTenantCatalog, getTenantForm } from "@/lib/tenants";
 import { calculateTenantPrice, getSqftTier, clampMoney } from "@/lib/catalogUtils";
 import { createConnectedPaymentIntent, paymentDescription } from "@/lib/stripe";
 import { sendBookingConfirmation } from "@/lib/email";
@@ -54,6 +54,7 @@ export async function POST(req, { params }) {
       contractSignerName,
       agreementAccepted, agreementUserAgent,
       unit, promoCode: rawPromoCode, promoId: rawPromoId,
+      formSlug: rawFormSlug,
     } = body;
 
     // Sanitize the selected quantity options: { [itemId]: optionIndex }. Only
@@ -90,6 +91,22 @@ export async function POST(req, { params }) {
     const catalog = await getTenantCatalog(tenant.id);
     const pricing = calculateTenantPrice(packageIds, serviceIds, addonIds, safeTravelFee, catalog, squareFootage || 0, itemOptions);
     const tip = clampMoney(rawTip);
+
+    // ── Booking form (optional) ───────────────────────────────────────────────
+    // When the booking came through a named form, load it to record its identity,
+    // validate its required custom fields, and apply its payment mode. Falls back
+    // to the tenant defaults for the normal /book flow.
+    const bookingForm = rawFormSlug ? await getTenantForm(tenant.id, String(rawFormSlug)) : null;
+    if (bookingForm) {
+      const answers = (customFields && typeof customFields === "object") ? customFields : {};
+      const missing = (bookingForm.customFields || [])
+        .filter((f) => f.required)
+        .filter((f) => !String(answers[f.id] ?? "").trim())
+        .map((f) => f.label);
+      if (missing.length) {
+        return Response.json({ error: `Please complete: ${missing.join(", ")}` }, { status: 400 });
+      }
+    }
 
     // ── Re-validate promo code server-side (never trust client discount) ──────
     let promoDiscount = 0;
@@ -150,11 +167,31 @@ export async function POST(req, { params }) {
     //  - A deposit that works out to $0 (e.g. 0% deposit) is NOT pay-in-full:
     //    it collects nothing now and the full balance is due later. Using
     //    effDeposit === 0 here was the bug that marked $0 bookings "paid in full".
-    const depositType   = tenant.bookingConfig?.deposit?.type;
-    const isFullPayment = payFull || depositType === "none";
+    // A booking form can override the payment mode:
+    //   "full"    → charge the full total now
+    //   "none"    → collect nothing now (booking is a request; balance due later)
+    //   "deposit" → collect the form's deposit percent of the total now
+    // With no form, fall back to the tenant's deposit configuration.
+    const formPayMode = bookingForm?.payment?.mode || null;
+    let isFullPayment, depositNow;
+    if (formPayMode === "full") {
+      isFullPayment = true;
+      depositNow    = effDeposit;
+    } else if (formPayMode === "none") {
+      isFullPayment = false;
+      depositNow    = 0;
+    } else if (formPayMode === "deposit") {
+      isFullPayment = false;
+      const pct     = Math.min(100, Math.max(0, Number(bookingForm.payment?.depositPercent) || 50));
+      depositNow    = Math.min(Math.round((effectiveTotal * pct) / 100), effectiveTotal);
+    } else {
+      const depositType = tenant.bookingConfig?.deposit?.type;
+      isFullPayment     = payFull || depositType === "none";
+      depositNow        = effDeposit;
+    }
     const chargeAmount  = isFullPayment
       ? effectiveTotal + tip
-      : effDeposit + tip;
+      : depositNow + tip;
     const paymentType   = isFullPayment ? "full" : "deposit";
 
     // Stripe's minimum charge is $0.50. When the amount due now is below that —
@@ -204,7 +241,7 @@ export async function POST(req, { params }) {
     const fullyFree = isFreeBooking && (isFullPayment || effectiveTotal < STRIPE_MIN);
     const remainingBalance = isFullPayment
       ? 0
-      : (isFreeBooking ? Math.max(0, effectiveTotal - effDeposit) : Math.max(0, effectiveTotal - effDeposit));
+      : Math.max(0, effectiveTotal - depositNow);
 
     // Resolve suggested photographer pay from product pay rates
     const sqftTier = getSqftTier(squareFootage || 0, catalog.pricingConfig);
@@ -247,8 +284,15 @@ export async function POST(req, { params }) {
     // text and derive a stable version hash from it, plus capture IP, timestamp,
     // and the browser's user-agent so the order keeps a full acceptance record.
     // Legacy typed-name signing (contractSignerName) is still honored if present.
-    const agreementText   = catalog.bookingConfig?.serviceAgreement?.text || null;
-    const agreementOn      = catalog.bookingConfig?.serviceAgreement?.enabled === true;
+    let agreementText   = catalog.bookingConfig?.serviceAgreement?.text || null;
+    let agreementOn      = catalog.bookingConfig?.serviceAgreement?.enabled === true;
+    // A booking form can supply its own agreement, suppress it, or inherit the
+    // tenant's ("tenant" = leave as resolved above).
+    if (bookingForm) {
+      const agMode = bookingForm.agreement?.mode || "tenant";
+      if (agMode === "none") { agreementOn = false; agreementText = null; }
+      else if (agMode === "custom") { agreementOn = true; agreementText = bookingForm.agreement?.text || null; }
+    }
     const acceptedViaCheck = agreementOn && agreementAccepted === true;
     const accepted         = acceptedViaCheck || !!contractSignerName;
     const acceptanceIp     = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || null;
@@ -313,8 +357,11 @@ export async function POST(req, { params }) {
         partnerDiscountLabel:   appliedPartner?.label   || null,
         partnerAgentId:         appliedPartner?.sourceAgentId || null,
         totalPrice:       effectiveTotal,
-        depositAmount:    isFullPayment ? effectiveTotal : effDeposit,
+        depositAmount:    isFullPayment ? effectiveTotal : depositNow,
         remainingBalance,
+        // Which booking form (if any) produced this order — historical record.
+        formSlug:         bookingForm?.slug || null,
+        formName:         bookingForm?.name || null,
         // Free bookings have nothing to collect now → mark the due portion paid.
         depositPaid:      isFreeBooking,
         balancePaid:      isFreeBooking ? fullyFree : false, // else set true by webhook

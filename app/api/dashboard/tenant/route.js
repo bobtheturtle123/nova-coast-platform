@@ -35,7 +35,25 @@ export async function GET(req) {
 }
 
 // Allowed top-level tenant settings fields that can be updated via this route
-const PATCHABLE_FIELDS = new Set(["emailTemplate", "smsSettings", "calendarBlockSync"]);
+const PATCHABLE_FIELDS = new Set(["emailTemplate", "smsSettings", "calendarBlockSync", "productCategories"]);
+
+// Booking-form product categories: [{ key, label }]. Keys are slugified and
+// de-duplicated; labels are plain text.
+function sanitizeCategories(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const c of raw) {
+    const label = String(c?.label || "").replace(/<[^>]*>/g, "").trim().slice(0, 60);
+    let key = String(c?.key || label).toLowerCase().trim()
+      .replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-").replace(/-+/g, "-").slice(0, 40);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ key, label: label || key });
+    if (out.length >= 40) break;
+  }
+  return out;
+}
 
 export async function PATCH(req) {
   const ctx = await getCtx(req);
@@ -48,7 +66,8 @@ export async function PATCH(req) {
   const body = await req.json().catch(() => ({}));
   const update = {};
   for (const [k, v] of Object.entries(body)) {
-    if (PATCHABLE_FIELDS.has(k)) update[k] = v;
+    if (!PATCHABLE_FIELDS.has(k)) continue;
+    update[k] = k === "productCategories" ? sanitizeCategories(v) : v;
   }
   if (Object.keys(update).length === 0) {
     return Response.json({ error: "No valid fields to update" }, { status: 400 });

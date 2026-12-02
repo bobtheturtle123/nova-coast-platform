@@ -23,6 +23,7 @@ export default function TenantPropertyPage() {
     address, unit, city, state, zip, squareFootage, propertyType, notes,
     lat, lng,
     setProperty, customFields, setCustomFields, setServiceZone,
+    formConfig, nextStep, prevStep,
   } = useBookingStore();
 
   const [configFields,       setConfigFields]       = useState([]);
@@ -41,7 +42,11 @@ export default function TenantPropertyPage() {
       .then((r) => r.json())
       .then((data) => {
         setCatalog(data);
-        if (data.bookingConfig?.customFields?.length) {
+        // A booking form's own custom fields take precedence over the
+        // tenant-wide defaults when a form is active.
+        if (Array.isArray(formConfig?.customFields) && formConfig.customFields.length) {
+          setConfigFields(formConfig.customFields);
+        } else if (data.bookingConfig?.customFields?.length) {
           setConfigFields(data.bookingConfig.customFields);
         }
         if (data.bookingConfig?.fields) {
@@ -51,7 +56,7 @@ export default function TenantPropertyPage() {
         if (data.country) setTenantCountry(data.country);
       })
       .catch(() => {});
-  }, [params.slug]);
+  }, [params.slug, formConfig]);
 
   function handleChange(e) {
     setProperty({ [e.target.name]: e.target.value });
@@ -69,8 +74,12 @@ export default function TenantPropertyPage() {
   }
 
   const requiredCustom = configFields.filter((f) => f.required);
-  const allRequiredFilled = requiredCustom.every((f) => (fieldValues[f.id] || "").trim());
-  const isValid = address.trim() && city.trim() && zip.trim() && allRequiredFilled;
+  const allRequiredFilled = requiredCustom.every((f) => String(fieldValues[f.id] ?? "").trim());
+  // A form can mark the address as optional (propertyRequired === false); the
+  // default flow and forms that keep it on still require address/city/zip.
+  const addressRequired = formConfig ? formConfig.propertyRequired !== false : true;
+  const addressValid = addressRequired ? (address.trim() && city.trim() && zip.trim()) : true;
+  const isValid = addressValid && allRequiredFilled;
 
   async function handleContinue() {
     if (!isValid) return;
@@ -109,7 +118,7 @@ export default function TenantPropertyPage() {
       setChecking(false);
     }
 
-    router.push(`/${params.slug}/book/schedule`);
+    router.push(nextStep("property"));
   }
 
   return (
@@ -216,8 +225,25 @@ export default function TenantPropertyPage() {
                     <textarea value={fieldValues[field.id] || ""} rows={2}
                       onChange={(e) => handleCustomField(field.id, e.target.value)}
                       className="input-field resize-none" />
+                  ) : field.type === "select" ? (
+                    <select value={fieldValues[field.id] || ""}
+                      onChange={(e) => handleCustomField(field.id, e.target.value)}
+                      className="input-field">
+                      <option value="">Select…</option>
+                      {(field.options || []).map((o) => (
+                        <option key={o} value={o}>{o}</option>
+                      ))}
+                    </select>
+                  ) : field.type === "checkbox" ? (
+                    <label className="flex items-center gap-2 text-sm text-[#0F172A]">
+                      <input type="checkbox" checked={fieldValues[field.id] === "yes"}
+                        onChange={(e) => handleCustomField(field.id, e.target.checked ? "yes" : "")} />
+                      <span>{field.label}</span>
+                    </label>
                   ) : (
-                    <input type={field.type || "text"} value={fieldValues[field.id] || ""}
+                    <input
+                      type={field.type === "phone" ? "tel" : (["number", "email"].includes(field.type) ? field.type : "text")}
+                      value={fieldValues[field.id] || ""}
                       onChange={(e) => handleCustomField(field.id, e.target.value)}
                       className="input-field" />
                   )}
@@ -302,7 +328,7 @@ export default function TenantPropertyPage() {
             )}
 
             <div className="flex justify-between mt-8">
-              <button onClick={() => router.push(`/${params.slug}/book`)} className="btn-outline">← Back</button>
+              <button onClick={() => router.push(prevStep("property"))} className="btn-outline">← Back</button>
               <button
                 onClick={handleContinue}
                 disabled={!isValid || checking || !!zoneError}

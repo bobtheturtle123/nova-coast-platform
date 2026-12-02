@@ -249,13 +249,13 @@ const CHECK = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeW
 const ARROW = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
 const INFO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 16v-4M12 8h.01" /></svg>;
 
-export default function TenantBookStep1Client({ slug, tenantId, tenantName, catalog }) {
+export default function TenantBookStep1Client({ slug, tenantId, tenantName, catalog, form = null }) {
   const router = useRouter();
   const {
     packageIds, serviceIds, addonIds, retainerIds, squareFootage, travelFee,
     itemOptions, setItemOption,
     togglePackage, toggleService, toggleAddon, toggleRetainer,
-    hasSelections, setTenant, setSquareFootage, setPricing,
+    hasSelections, setTenant, setSquareFootage, setPricing, setForm, nextStep,
   } = useBookingStore();
 
   const pricingConfig = catalog.pricingConfig || {};
@@ -289,8 +289,11 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
 
   useEffect(() => {
     setTenant(slug, tenantId, tenantName);
+    // Record (or clear) the active booking form so later steps honor its
+    // enabled steps / custom fields / payment mode. Default flow passes null.
+    setForm(form?.slug || null, form || null);
     if (!usesGate) { setSquareFootage(""); setConfirmed(true); }
-  }, [slug, tenantId, tenantName, setTenant, usesGate, setSquareFootage]);
+  }, [slug, tenantId, tenantName, setTenant, usesGate, setSquareFootage, setForm, form]);
 
   const tier = getSqftTier(usesGate ? (squareFootage || sqftInput) : 0, pricingConfig);
   const { packages = [], services = [], addons = [] } = catalog;
@@ -385,7 +388,8 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
   function goContinue() {
     if (!hasSelections()) return;
     setPricing(quote);
-    router.push(`/${slug}/book/property`);
+    // Route to the next enabled step (form-aware). Default flow → /book/property.
+    router.push(nextStep("step1"));
   }
 
   // ── Pricing gate ───────────────────────────────────────────────────────────
@@ -471,8 +475,8 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
           <div className="head" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
             <div>
               <span className="eyebrow">Step 1 · {packages.length > 0 ? "Choose your package" : "Choose your services"}</span>
-              <h1>{packages.length > 0 ? "Choose your listing media package" : "Choose the services you need"}</h1>
-              <p>{packages.length > 0 ? "Start with a package, then add any upgrades needed for this property." : "Pick the services for this shoot, then add any upgrades."}</p>
+              <h1>{form?.headline || (packages.length > 0 ? "Choose your listing media package" : "Choose the services you need")}</h1>
+              <p>{form?.intro || (packages.length > 0 ? "Start with a package, then add any upgrades needed for this property." : "Pick the services for this shoot, then add any upgrades.")}</p>
             </div>
             {usesGate && (
               <button className="sqftchip" onClick={() => setConfirmed(false)}>

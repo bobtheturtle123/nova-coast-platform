@@ -50,7 +50,7 @@ function intervalLabel(v) {
 }
 
 // ─── Product edit form ────────────────────────────────────────────────────────
-function ProductForm({ item, type: initialType, allServices, allPackages, allAddons, teamMembers, pricingConfig, onSave, onDelete, onClose }) {
+function ProductForm({ item, type: initialType, allServices, allPackages, allAddons, teamMembers, pricingConfig, categories = [], onSave, onDelete, onClose }) {
   const [type, setType] = useState(initialType);
   const [form, setForm] = useState(() => ({
     name:         item?.name         || "",
@@ -77,6 +77,7 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
     duration:      item?.duration      ?? "",
     durationTiers: item?.durationTiers || {},
     billingInterval: item?.billingInterval || "month",
+    categories:    Array.isArray(item?.categories) ? item.categories : [],
   }));
   const [saving,      setSaving]      = useState(false);
   const [deleting,    setDeleting]    = useState(false);
@@ -114,6 +115,15 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
     setForm((f) => ({
       ...f,
       quantityOptions: f.quantityOptions.length <= 1 ? f.quantityOptions : f.quantityOptions.filter((_, n) => n !== i),
+    }));
+  }
+
+  function toggleCategory(key) {
+    setForm((f) => ({
+      ...f,
+      categories: f.categories.includes(key)
+        ? f.categories.filter((k) => k !== key)
+        : [...f.categories, key],
     }));
   }
 
@@ -200,6 +210,7 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
       price:       Number(form.price),
       active:      form.active,
       assignedPhotographers: type === "retainers" ? [] : form.assignedPhotographers,
+      categories: Array.isArray(form.categories) ? form.categories : [],
       ...(type === "retainers" ? {
         billingInterval: form.billingInterval || "month",
         recurring:       true,
@@ -316,6 +327,27 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
             />
             <p className="text-xs text-gray-400 mt-1">Formatting here is exactly how clients will see it. Ctrl+Z undoes changes.</p>
           </div>
+
+          {/* Booking-form categories */}
+          {categories.length > 0 && (
+            <div>
+              <label className="label-field">Form Categories</label>
+              <p className="text-xs text-gray-400 mb-2">Tag this product so category-filtered booking forms can include it. Untagged products appear in every form.</p>
+              <div className="flex flex-wrap gap-2">
+                {categories.map((c) => {
+                  const on = form.categories.includes(c.key);
+                  return (
+                    <button key={c.key} type="button" onClick={() => toggleCategory(c.key)}
+                      className={`h-8 px-3 rounded-full border text-[12.5px] font-semibold transition-colors ${
+                        on ? "border-[#3486cf] bg-[#3486cf] text-white" : "border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50"
+                      }`}>
+                      {c.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Retainer: billing interval */}
           {type === "retainers" && (
@@ -1859,6 +1891,7 @@ export default function ProductsPage() {
           allAddons={items.addons}
           teamMembers={assignablePhotographers}
           pricingConfig={pricingConfig}
+          categories={Array.isArray(tenant?.productCategories) ? tenant.productCategories : []}
           onSave={saveItem}
           onDelete={deleteItem}
           onClose={() => setEditing(null)}

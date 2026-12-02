@@ -15,6 +15,7 @@ export default function TenantReviewPage() {
     squareFootage, propertyType, notes, travelFee, setTravelFee, setPricing, pricing,
     promoCode, discount, setPromo, clearPromo, customFields,
     preferredDate, preferredTime, preferredTimeSpecific,
+    formConfig, nextStep, prevStep, stepHref,
   } = store;
 
   const scheduleLabel = preferredDate
@@ -27,8 +28,11 @@ export default function TenantReviewPage() {
   const [promoMsg,      setPromoMsg]      = useState(promoCode ? { text: discount > 0 ? `Code applied — $${discount} off` : "Code applied", ok: true } : null);
   const [promoLoading,  setPromoLoading]  = useState(false);
   const fullAddress = [address, unit, city, state, zip].filter(Boolean).join(", ");
-  // Custom questions the agent answered on the property step.
-  const customFieldDefs = catalog?.bookingConfig?.customFields || [];
+  // Custom questions the agent answered on the property step. A booking form's
+  // own fields take precedence over the tenant-wide defaults when active.
+  const customFieldDefs = (Array.isArray(formConfig?.customFields) && formConfig.customFields.length)
+    ? formConfig.customFields
+    : (catalog?.bookingConfig?.customFields || []);
   const answeredCustom = customFieldDefs
     .map((f) => ({ label: f.label, value: (customFields || {})[f.id] }))
     .filter((x) => x.value && String(x.value).trim());
@@ -114,11 +118,12 @@ export default function TenantReviewPage() {
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-10 items-start">
           <div className="space-y-4">
 
-            {/* Property card */}
+            {/* Property card — hidden when the form collected no property details */}
+            {fullAddress && (
             <div className="card">
               <div className="flex items-center justify-between mb-3">
                 <p className="section-label">Property</p>
-                <button onClick={() => router.push(`/${params.slug}/book/property`)}
+                <button onClick={() => router.push(stepHref("property"))}
                   className="text-xs text-[#3486cf] hover:underline">Edit</button>
               </div>
               <p className="font-medium text-[#0F172A]">{fullAddress}</p>
@@ -147,13 +152,14 @@ export default function TenantReviewPage() {
                 </p>
               )}
             </div>
+            )}
 
             {/* Schedule (chosen on the previous step) */}
             {scheduleLabel && (
               <div className="card">
                 <div className="flex items-center justify-between mb-3">
                   <p className="section-label">Schedule</p>
-                  <button onClick={() => router.push(`/${params.slug}/book/schedule`)}
+                  <button onClick={() => router.push(stepHref("schedule"))}
                     className="text-xs text-[#3486cf] hover:underline">Edit</button>
                 </div>
                 <p className="font-medium text-[#0F172A]">{scheduleLabel}</p>
@@ -165,7 +171,7 @@ export default function TenantReviewPage() {
               <div className="card">
                 <div className="flex items-center justify-between mb-3">
                   <p className="section-label">Additional Details</p>
-                  <button onClick={() => router.push(`/${params.slug}/book/property`)}
+                  <button onClick={() => router.push(stepHref("property"))}
                     className="text-xs text-[#3486cf] hover:underline">Edit</button>
                 </div>
                 <div className="space-y-2">
@@ -183,7 +189,7 @@ export default function TenantReviewPage() {
             <div className="card">
               <div className="flex items-center justify-between mb-3">
                 <p className="section-label">Services</p>
-                <button onClick={() => router.push(`/${params.slug}/book`)}
+                <button onClick={() => router.push(stepHref("step1"))}
                   className="text-xs text-[#3486cf] hover:underline">Edit</button>
               </div>
               <div className="space-y-2">
@@ -307,12 +313,12 @@ export default function TenantReviewPage() {
         </div>
 
         <div className="flex justify-between mt-8">
-          <button onClick={() => router.push(`/${params.slug}/book/schedule`)} className="btn-outline">← Back</button>
+          <button onClick={() => router.push(prevStep("review"))} className="btn-outline">← Back</button>
           <button
-            onClick={() => router.push(`/${params.slug}/book/payment`)}
+            onClick={() => router.push(nextStep("review"))}
             className="btn-primary px-12"
           >
-            Continue to Payment →
+            {formConfig?.payment?.mode === "none" ? "Continue →" : "Continue to Payment →"}
           </button>
         </div>
       </div>
