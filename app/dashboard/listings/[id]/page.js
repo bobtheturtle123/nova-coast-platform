@@ -334,6 +334,42 @@ function valToLabel(val) {
   const ampm = h >= 12 ? "PM" : "AM";
   return `${h % 12 || 12}:${String(m).padStart(2,"0")} ${ampm}`;
 }
+// Reliable custom-time entry (discrete selects). A controlled <input type="time">
+// can't accept arbitrary minutes — while the time is incomplete the browser
+// reports an empty value, which resets the field so the minutes never stick.
+// value / onChange use 24-hour "HH:MM".
+function TimeSelects({ value, onChange }) {
+  const has = /^\d{1,2}:\d{2}$/.test(value || "");
+  const h24 = has ? Number(value.split(":")[0]) : null;
+  const mm  = has ? value.split(":")[1] : null;
+  const mer = h24 == null ? "AM" : (h24 >= 12 ? "PM" : "AM");
+  const h12 = h24 == null ? "" : String(h24 % 12 || 12);
+  const compose = (nh12, nmm, nmer) => {
+    if (!nh12 || nmm == null || nmm === "") return;
+    let H = Number(nh12) % 12;
+    if (nmer === "PM") H += 12;
+    onChange(`${String(H).padStart(2, "0")}:${nmm}`);
+  };
+  const selCls = "border border-gray-200 rounded-lg text-sm py-1.5 px-2 text-gray-700 bg-white focus:border-[#3486cf] focus:outline-none";
+  return (
+    <div className="flex items-center gap-1.5 mb-2">
+      <select className={selCls} value={h12} onChange={(e) => compose(e.target.value, mm ?? "00", mer)}>
+        <option value="" disabled>Hr</option>
+        {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+      </select>
+      <span className="text-gray-400 font-semibold">:</span>
+      <select className={selCls} value={mm ?? ""} onChange={(e) => compose(h12 || "12", e.target.value, mer)}>
+        <option value="" disabled>Min</option>
+        {Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0")).map((m) => <option key={m} value={m}>{m}</option>)}
+      </select>
+      <select className={selCls} value={mer} onChange={(e) => compose(h12 || "12", mm ?? "00", e.target.value)}>
+        <option value="AM">AM</option>
+        <option value="PM">PM</option>
+      </select>
+    </div>
+  );
+}
+
 function DateTimePicker({ date, time, onConfirm, onClose }) {
   const today = new Date();
   const initD = date ? new Date(date + "T12:00:00") : today;
@@ -370,9 +406,8 @@ function DateTimePicker({ date, time, onConfirm, onClose }) {
             })}
           </div>
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-widest mb-2">Time</p>
-          {/* Free input for any exact time (e.g. 6:15 AM), plus 30-min presets. */}
-          <input type="time" value={selTime} onChange={(e)=>setSelTime(e.target.value)}
-            className="input-field w-full mb-2 text-sm" />
+          {/* Free entry for any exact time (e.g. 6:15 AM), plus 30-min presets. */}
+          <TimeSelects value={selTime} onChange={setSelTime} />
           <div className="grid grid-cols-4 gap-1 mb-4 max-h-40 overflow-y-auto">
             {TIME_OPTIONS.map((t)=>{
               const v=timeToVal(t);
@@ -1653,16 +1688,33 @@ if (loading) return (
                   </div>
                 )}
                 {/* Additional appointments */}
-                {(booking.additionalAppointments || []).length > 0 && (
-                  <div className="pt-2.5 space-y-1.5">
-                    {(booking.additionalAppointments || []).map((appt, i) => (
-                      <div key={i} className="flex items-center justify-between py-1">
-                        <span className="text-[12px] text-gray-500">Appt {i + 2}: {appt.date ? new Date(appt.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "TBD"}{appt.time ? ` · ${valToLabel(appt.time)}` : ""}</span>
-                        <button type="button" onClick={() => { setReschedApptIdx(i); setReschedDate(""); setReschedTime(""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }} className="text-[11px] text-[#3486cf] font-semibold">Reschedule</button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div className="pt-2.5 space-y-1.5">
+                  {(booking.additionalAppointments || []).map((appt, i) => (
+                    <div key={i} className="flex items-center justify-between py-1">
+                      <span className="text-[12px] text-gray-500">Appt {i + 2}: {appt.date ? new Date(appt.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "TBD"}{appt.time ? ` · ${valToLabel(appt.time)}` : ""}</span>
+                      <span className="flex items-center gap-2.5 flex-shrink-0">
+                        <button type="button" onClick={() => { setReschedApptIdx(i); setReschedDate(appt.date || ""); setReschedTime(appt.time || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }} className="text-[11px] text-[#3486cf] font-semibold">Edit</button>
+                        <button type="button"
+                          onClick={async () => {
+                            if (!confirm(`Remove appointment ${i + 2}?`)) return;
+                            const updated = (booking.additionalAppointments || []).filter((_, idx) => idx !== i);
+                            await patchBooking({ additionalAppointments: updated });
+                            try {
+                              const token = await auth.currentUser?.getIdToken();
+                              await fetch(`/api/dashboard/bookings/${id}/push-gcal`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+                            } catch {}
+                            toast("Appointment removed.");
+                          }}
+                          className="text-gray-300 hover:text-red-400 text-sm leading-none" title="Remove">✕</button>
+                      </span>
+                    </div>
+                  ))}
+                  <button type="button"
+                    onClick={() => { setReschedApptIdx("add"); setReschedDate(""); setReschedTime(""); setWaiveReschedFee(false); setNotifyResched(false); setShowReschedModal(true); }}
+                    className="w-full text-[12px] text-[#3486cf] border border-dashed border-[#3486cf]/30 px-3 py-2 rounded-lg hover:bg-[#3486cf]/5 transition-colors font-semibold">
+                    + Add appointment
+                  </button>
+                </div>
                 {/* Re-push every appointment to the photographer's Google Calendar. */}
                 {booking.photographerId && (booking.shootDate || booking.preferredDate) && (
                   <button type="button" onClick={syncToCalendar} disabled={syncingGcal}
@@ -3768,14 +3820,15 @@ if (loading) return (
       )}
 
       {showReschedModal && (() => {
-        const isAdditional = reschedApptIdx !== null;
+        const isAdd = reschedApptIdx === "add";
+        const isAdditional = reschedApptIdx !== null && !isAdd;
         const cancCfg = catalog?.bookingConfig?.cancellation;
         const reschedEnabled  = cancCfg?.rescheduleEnabled;
         const reschedPct      = cancCfg?.reschedulePercent    || 0;
         const reschedWindowHrs = cancCfg?.rescheduleWindowHrs || 0;
         const currentShootDate = booking.shootDate?.split?.("T")?.[0];
         let fee = 0;
-        if (!isAdditional && reschedEnabled && reschedPct > 0 && reschedWindowHrs > 0 && currentShootDate) {
+        if (!isAdditional && !isAdd && reschedEnabled && reschedPct > 0 && reschedWindowHrs > 0 && currentShootDate) {
           const shootDt    = new Date(`${currentShootDate}T${booking.shootTime || "12:00:00"}`);
           const hoursUntil = (shootDt - new Date()) / (1000 * 60 * 60);
           if (hoursUntil >= 0 && hoursUntil <= reschedWindowHrs) {
@@ -3795,14 +3848,16 @@ if (loading) return (
               <div className="modal-card w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-base font-semibold text-[#0F172A]">
-                    {isAdditional ? `Reschedule Appointment ${reschedApptIdx + 2}` : "Reschedule Appointment"}
+                    {isAdd ? "Add Appointment" : isAdditional ? `Reschedule Appointment ${reschedApptIdx + 2}` : "Reschedule Appointment"}
                   </h3>
                   <button type="button" onClick={() => setShowReschedModal(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
                 </div>
-                <div className="mb-3 p-3 bg-gray-50 rounded-xl">
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Current Date & Time</p>
-                  <p className="text-sm font-medium text-[#0F172A]">{currentLabel}</p>
-                </div>
+                {!isAdd && (
+                  <div className="mb-3 p-3 bg-gray-50 rounded-xl">
+                    <p className="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Current Date & Time</p>
+                    <p className="text-sm font-medium text-[#0F172A]">{currentLabel}</p>
+                  </div>
+                )}
                 <button type="button" onClick={() => setShowReschedDtPicker(true)}
                   className="input-field w-full text-left flex items-center gap-2 mb-3">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-gray-400 flex-shrink-0">
@@ -3828,19 +3883,24 @@ if (loading) return (
                     </label>
                   </div>
                 )}
-                <label className="flex items-start gap-2 mb-3 cursor-pointer">
-                  <input type="checkbox" className="mt-0.5" checked={notifyResched} onChange={(e) => setNotifyResched(e.target.checked)} />
-                  <span className="text-xs text-[#0F172A]">Notify the customer/agent of the new date &amp; time
-                    <span className="block text-[11px] text-gray-400">Sends the email{/* SMS if enabled */} so their calendar stays up to date. Uncheck to reschedule quietly.</span>
-                  </span>
-                </label>
+                {!isAdd && (
+                  <label className="flex items-start gap-2 mb-3 cursor-pointer">
+                    <input type="checkbox" className="mt-0.5" checked={notifyResched} onChange={(e) => setNotifyResched(e.target.checked)} />
+                    <span className="text-xs text-[#0F172A]">Notify the customer/agent of the new date &amp; time
+                      <span className="block text-[11px] text-gray-400">Sends the email{/* SMS if enabled */} so their calendar stays up to date. Uncheck to reschedule quietly.</span>
+                    </span>
+                  </label>
+                )}
                 <div className="flex gap-2 mt-1">
                   <button type="button" onClick={() => setShowReschedModal(false)}
                     className="btn-outline flex-1 py-2 text-sm">Cancel</button>
                   <button type="button"
                     disabled={!reschedDate || saving}
                     onClick={async () => {
-                      if (isAdditional) {
+                      if (isAdd) {
+                        const updated = [...(booking.additionalAppointments || []), { date: reschedDate, time: reschedTime }];
+                        await patchBooking({ additionalAppointments: updated });
+                      } else if (isAdditional) {
                         const updated = (booking.additionalAppointments || []).map((a, i) =>
                           i === reschedApptIdx ? { ...a, date: reschedDate, time: reschedTime } : a
                         );
@@ -3878,14 +3938,14 @@ if (loading) return (
                           if (r.ok) toast(`Customer notified of the new date & time.${feeMsg}${gcalWarn}`); else toast("Rescheduled (notification could not be sent).", "error");
                         } catch { toast("Rescheduled (notification could not be sent).", "error"); }
                       } else {
-                        toast(`Rescheduled.${feeMsg}${gcalWarn}`);
+                        toast(`${isAdd ? "Appointment added." : "Rescheduled."}${feeMsg}${gcalWarn}`);
                       }
                       setShowReschedModal(false);
                       setWaiveReschedFee(false);
                       setNotifyResched(true);
                     }}
                     className="btn-primary flex-1 py-2 text-sm">
-                    {saving ? "Saving…" : "Confirm Reschedule"}
+                    {saving ? "Saving…" : isAdd ? "Add Appointment" : "Confirm Reschedule"}
                   </button>
                 </div>
               </div>

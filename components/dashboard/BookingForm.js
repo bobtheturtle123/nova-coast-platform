@@ -39,6 +39,45 @@ const DURATION_PRESETS = [
 
 const SPECIAL_VALUES = new Set(["golden-hour", "sunset", "twilight"]);
 
+// Reliable custom-time entry. A controlled <input type="time"> is fragile:
+// while the time is incomplete (hour set, minute not) the browser reports an
+// empty value, React forces the field back to empty, and the minutes can never
+// be set. Three discrete selects commit every change immediately. value and
+// onChange both use 24-hour "HH:MM".
+function CustomTimePicker({ value, onChange }) {
+  const has = /^\d{1,2}:\d{2}$/.test(value || "");
+  const h24 = has ? Number(value.split(":")[0]) : null;
+  const mm  = has ? value.split(":")[1] : null;
+  const mer = h24 == null ? "AM" : (h24 >= 12 ? "PM" : "AM");
+  const h12 = h24 == null ? "" : String(h24 % 12 || 12);
+
+  const compose = (nh12, nmm, nmer) => {
+    if (!nh12 || nmm == null || nmm === "") return;
+    let H = Number(nh12) % 12;
+    if (nmer === "PM") H += 12;
+    onChange(`${String(H).padStart(2, "0")}:${nmm}`);
+  };
+
+  const selCls = "border border-gray-200 rounded-lg text-sm py-1.5 px-2 text-gray-700 bg-white focus:border-[#3486cf] focus:outline-none";
+  return (
+    <div className="flex items-center gap-1.5">
+      <select className={selCls} value={h12} onChange={(e) => compose(e.target.value, mm ?? "00", mer)}>
+        <option value="" disabled>Hr</option>
+        {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+      </select>
+      <span className="text-gray-400 font-semibold">:</span>
+      <select className={selCls} value={mm ?? ""} onChange={(e) => compose(h12 || "12", e.target.value, mer)}>
+        <option value="" disabled>Min</option>
+        {Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0")).map((m) => <option key={m} value={m}>{m}</option>)}
+      </select>
+      <select className={selCls} value={mer} onChange={(e) => compose(h12 || "12", mm ?? "00", e.target.value)}>
+        <option value="AM">AM</option>
+        <option value="PM">PM</option>
+      </select>
+    </div>
+  );
+}
+
 function AutocompleteInput({ value, onChange, onSelect, suggestions, placeholder, type = "text", label, required, className }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -1708,9 +1747,7 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                       </div>
                       <div className="flex items-center gap-2 pt-3 border-t border-gray-100">
                         <span className="text-[11px] text-gray-400">Custom:</span>
-                        <input type="time" value={appt.time}
-                          onChange={(e) => setApptField("time", e.target.value)}
-                          className="input-field text-sm py-1" style={{width:"auto"}} />
+                        <CustomTimePicker value={appt.time} onChange={(v) => setApptField("time", v)} />
                       </div>
                     </div>
                   )}
@@ -1907,9 +1944,7 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                       </div>
                       <div className="flex items-center gap-2 pt-3 border-t border-gray-100">
                         <span className="text-[11px] text-gray-400">Custom:</span>
-                        <input type="time" value={form.shootTime}
-                          onChange={(e) => setForm(f => ({ ...f, shootTime: e.target.value }))}
-                          className="input-field text-sm py-1" style={{ width: "auto" }} />
+                        <CustomTimePicker value={form.shootTime} onChange={(v) => setForm(f => ({ ...f, shootTime: v }))} />
                       </div>
                     </div>
                   )}
