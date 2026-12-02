@@ -6,8 +6,8 @@ import { useBookingStore } from "@/store/bookingStore";
 import StepProgress from "@/components/booking/StepProgress";
 import { RichText, stripMarkdown } from "@/components/RichText";
 import {
-  getSqftTier, getItemPrice, SQFT_TIERS, getPricingLabel, getMeasurementUnitLabel,
-  calculateTenantPrice, depositLabel,
+  getSqftTier, getItemPrice, getFromPrice, SQFT_TIERS, getPricingLabel, getMeasurementUnitLabel,
+  calculateTenantPrice, calculateDeposit, depositLabel,
 } from "@/lib/catalogUtils";
 
 // ─── Product Lightbox (detail modal) ────────────────────────────────────────────
@@ -262,7 +262,13 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
 
   const pricingConfig = catalog.pricingConfig || {};
   const pricingMode   = pricingConfig.mode || "sqft";
-  const usesGate      = pricingMode !== "flat";
+  const needsSize     = pricingMode !== "flat";
+  // A booking form can turn OFF the up-front square-footage pricing gate so
+  // clients browse packages immediately. When off on a size-priced catalog we
+  // show "From $…" (lowest-tier) prices here and collect the exact size on the
+  // property step. requireSqft defaults on → unchanged behavior everywhere else.
+  const gateOff       = needsSize && form?.requireSqft === false;
+  const usesGate      = needsSize && !gateOff;
   const gateLabel     = getPricingLabel(pricingConfig) || "Value";
   const unitLabel     = getMeasurementUnitLabel(pricingConfig); // "sq ft" | "m²"
   const isMetric      = pricingConfig.unit === "sqm";
@@ -277,7 +283,9 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
   const [sqftInput,    setSqftInput]    = useState(squareFootage || "");
   const [confirmed,    setConfirmed]    = useState(!usesGate || !!squareFootage);
   const [lightboxItem, setLightboxItem] = useState(null);
-  const [alaOpen,      setAlaOpen]      = useState(!!catalog.bookingConfig?.servicesExpanded);
+  // Auto-open à la carte when the form leads with services (no packages) so the
+  // services — and their detail buttons — aren't hidden behind a collapsed panel.
+  const [alaOpen,      setAlaOpen]      = useState(!!catalog.bookingConfig?.servicesExpanded || (catalog.packages?.length || 0) === 0);
 
   function getImages(item) {
     if (item.mediaUrls?.length) return item.mediaUrls.filter((u) => u && !u.match(/\.(mp4|mov|webm)$/i));
@@ -310,9 +318,16 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
   function optIndex(item) { return itemOptions?.[item.id] ?? 0; }
   function priceOf(item) {
     if (item.quantityOptions?.length) return getItemPrice(item, tier, optIndex(item));
-    return usesGate ? getItemPrice(item, tier) : Number(item.price || 0);
+    if (usesGate) return getItemPrice(item, tier);
+    // Gate off on a size-priced catalog → show the lowest-tier "from" price.
+    if (gateOff) return getFromPrice(item, pricingConfig);
+    return Number(item.price || 0); // flat pricing
   }
-  function displayPrice(item) { const p = priceOf(item); return p ? fmt(p) : ""; }
+  function displayPrice(item) {
+    const p = priceOf(item);
+    if (!p) return "";
+    return (gateOff && !item.quantityOptions?.length) ? `From ${fmt(p)}` : fmt(p);
+  }
   // Compact dropdown for picking a quantity option. Stops card-click propagation
   // so choosing an option doesn't also toggle selection / open the lightbox.
   function QtyOptionSelect({ item }) {
@@ -375,8 +390,18 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
     ? catalog.bookingConfig.trustBadges.filter((t) => t && t.trim())
     : ["Secure checkout — only a deposit is due today"];
 
-  // Live quote
-  const quote = calculateTenantPrice(packageIds, serviceIds, addonIds, travelFee, catalog, usesGate ? (squareFootage || sqftInput) : 0, itemOptions);
+  // Live quote. With the pricing gate off we total the displayed "from" prices
+  // (exact size, and thus the exact price, is captured on the property step).
+  const quote = gateOff
+    ? (() => {
+        const sumSel = (arr, ids) => arr.filter((x) => ids.includes(x.id)).reduce((s, x) => s + priceOf(x), 0);
+        const base = sumSel(packages, packageIds) + sumSel(services, serviceIds);
+        const addonTotal = sumSel(addons, addonIds);
+        const subtotal = base + addonTotal + travelFee;
+        const deposit = calculateDeposit(subtotal, catalog.bookingConfig?.deposit);
+        return { base, addonTotal, travelFee, subtotal, deposit, balance: subtotal - deposit, tier: null };
+      })()
+    : calculateTenantPrice(packageIds, serviceIds, addonIds, travelFee, catalog, usesGate ? (squareFootage || sqftInput) : 0, itemOptions);
   const hasAny = packageIds.length + serviceIds.length + addonIds.length > 0;
 
   function buildLines() {
@@ -434,6 +459,15 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
 
   const lines = buildLines();
 
+  // Label the primary CTA by whichever step actually comes next for this form,
+  // so a form with scheduling (or property) turned off never says the wrong one.
+  const continueLabel = (() => {
+    const s = form?.steps || {};
+    if (s.property !== false) return "Continue to property details";
+    if (s.schedule !== false) return "Continue to scheduling";
+    return "Continue to review";
+  })();
+
   // ── Summary (shared desktop + mobile data) ──────────────────────────────────
   const SummaryInner = () => (
     <div className="summary">
@@ -457,7 +491,12 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
           <div className="d1"><span className="l">Due today (deposit)</span><span className="v">{fmt(quote.deposit)}</span></div>
           <div className="d2"><span>Balance due at delivery</span><span>{fmt(quote.balance)}</span></div>
         </div>
-        <button className="cta" disabled={!hasSelections()} onClick={goContinue}>Continue to scheduling {ARROW}</button>
+        {gateOff && hasAny && (
+          <p style={{ fontSize: 11, color: "var(--muted)", margin: "0 0 6px", lineHeight: 1.45 }}>
+            Prices shown start from the smallest property size — we&apos;ll confirm the exact total from the square footage you enter next.
+          </p>
+        )}
+        <button className="cta" disabled={!hasSelections()} onClick={goContinue}>{continueLabel} {ARROW}</button>
         {trustLines.length > 0 && (
           <div className="trust">
             {trustLines.map((t, i) => <span className="t" key={i}>{CHECK}{t}</span>)}
@@ -603,6 +642,9 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
                       <span className="mid">
                         <span className="anm">{r.name}</span>
                         {r.description && <span className="ab" style={{ display: "block", fontSize: 11.8, color: "var(--muted)", marginTop: 2 }}>{short(r.description, 120)}</span>}
+                        {(r.description || getImages(r).length > 0) && (
+                          <button className="detbtn" onClick={(e) => { e.stopPropagation(); openDetails(r); }}>{INFO}Details</button>
+                        )}
                       </span>
                       {Number(r.price) > 0 && <span className="ap">${Number(r.price).toLocaleString()}/{per}</span>}
                     </div>

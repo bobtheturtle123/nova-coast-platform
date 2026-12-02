@@ -79,10 +79,13 @@ export default function TenantPropertyPage() {
   // default flow and forms that keep it on still require address/city/zip.
   const addressRequired = formConfig ? formConfig.propertyRequired !== false : true;
   const addressValid = addressRequired ? (address.trim() && city.trim() && zip.trim()) : true;
-  // Square footage is mandatory whenever the field is shown and the property
-  // step is required (forms that make the whole property step optional don't
-  // force it). This is what drives accurate sqft-based pricing.
-  const sqftRequired = shownFields.squareFootage && addressRequired;
+  // Square footage is normally captured by the Step-1 pricing gate, so it is NOT
+  // required here. The one exception: a form that turned the gate OFF
+  // (requireSqft === false) on a size-priced catalog — then we must collect the
+  // size here so the final price/deposit can be computed before checkout.
+  const pricingMode  = catalog?.pricingConfig?.mode || "sqft";
+  const gateDeferred = formConfig?.requireSqft === false && pricingMode !== "flat";
+  const sqftRequired = shownFields.squareFootage && gateDeferred;
   const sqftValid = sqftRequired ? String(squareFootage ?? "").trim() !== "" : true;
   const isValid = addressValid && allRequiredFilled && sqftValid;
 

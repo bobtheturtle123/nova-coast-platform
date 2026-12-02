@@ -67,6 +67,7 @@ function FormModal({ form, categories, onSave, onClose }) {
     show:         { packages: true, services: true, addons: true, retainers: true, ...(form?.show || {}) },
     steps:        { addons: true, property: true, schedule: true, ...(form?.steps || {}) },
     propertyRequired: form?.propertyRequired !== false,
+    requireSqft:  form?.requireSqft !== false,
     customFields: Array.isArray(form?.customFields) ? form.customFields.map(x => ({ ...x })) : [],
     agreement:    { mode: form?.agreement?.mode || "tenant", text: form?.agreement?.text || "" },
     payment:      { mode: form?.payment?.mode || "deposit", depositPercent: form?.payment?.depositPercent ?? 50 },
@@ -172,6 +173,14 @@ function FormModal({ form, categories, onSave, onClose }) {
             <Row label="Services"><Toggle on={f.show.services} onChange={v => setShow("services", v)} /></Row>
             <Row label="Add-ons"><Toggle on={f.show.addons} onChange={v => setShow("addons", v)} /></Row>
             <Row label="Retainers"><Toggle on={f.show.retainers} onChange={v => setShow("retainers", v)} /></Row>
+          </div>
+
+          {/* Pricing gate */}
+          <div>
+            <label style={labelStyle}>Pricing</label>
+            <Row label="Ask for square footage first" hint="Off = clients see packages right away (shown as “From $…”); size is collected on the property step">
+              <Toggle on={f.requireSqft} onChange={v => set({ requireSqft: v })} />
+            </Row>
           </div>
 
           {/* Steps */}

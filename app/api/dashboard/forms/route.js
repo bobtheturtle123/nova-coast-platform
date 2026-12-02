@@ -62,6 +62,7 @@ function sanitizeForm(body) {
       schedule: steps.schedule !== false,
     },
     propertyRequired: body.propertyRequired !== false,
+    requireSqft: body.requireSqft !== false,
     customFields: sanitizeCustomFields(body.customFields),
     agreement: { mode: agMode, text: stripTags(String(body.agreement?.text || "")).slice(0, 20000) },
     payment: {

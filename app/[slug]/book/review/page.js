@@ -11,7 +11,7 @@ export default function TenantReviewPage() {
   const router = useRouter();
   const store  = useBookingStore();
   const {
-    packageIds, serviceIds, addonIds, itemOptions, address, unit, city, state, zip, lat, lng,
+    packageIds, serviceIds, addonIds, retainerIds, itemOptions, address, unit, city, state, zip, lat, lng,
     squareFootage, propertyType, notes, travelFee, setTravelFee, setPricing, pricing,
     promoCode, discount, setPromo, clearPromo, customFields,
     preferredDate, preferredTime, preferredTimeSpecific,
@@ -96,6 +96,7 @@ export default function TenantReviewPage() {
   const pkgItems = (packageIds || []).map((id) => catalog?.packages?.find((p) => p.id === id)).filter(Boolean);
   const svcItems = (serviceIds || []).map((id) => catalog?.services?.find((s) => s.id === id)).filter(Boolean);
   const adnItems = (addonIds   || []).map((id) => catalog?.addons?.find((a) => a.id === id)).filter(Boolean);
+  const retItems = (retainerIds || []).map((id) => catalog?.retainers?.find((r) => r.id === id)).filter(Boolean);
 
   if (loading) {
     return (
@@ -224,6 +225,35 @@ export default function TenantReviewPage() {
                 )}
               </div>
             </div>
+
+            {/* Ongoing plans (retainers) — invoiced separately, not in the total */}
+            {retItems.length > 0 && (
+              <div className="card">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="section-label">Ongoing Plans</p>
+                  <button onClick={() => router.push(stepHref("step1"))}
+                    className="text-xs text-[#3486cf] hover:underline">Edit</button>
+                </div>
+                <div className="space-y-2">
+                  {retItems.map((r) => {
+                    const per = r.interval === "year" ? "yr" : r.interval === "quarter" ? "qtr" : "mo";
+                    return (
+                      <div key={r.id} className="flex items-center justify-between">
+                        <p className="text-sm font-medium text-[#0F172A]">{r.name}</p>
+                        {Number(r.price) > 0 && (
+                          <p className="text-sm font-semibold text-[#3486cf] flex-shrink-0 ml-4">
+                            ${Number(r.price).toLocaleString()}/{per}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-gray-400 mt-3 border-t border-dashed border-gray-100 pt-2">
+                  Invoiced separately — not included in the total. We&apos;ll set this up after your booking.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Price summary */}
