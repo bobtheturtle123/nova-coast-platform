@@ -163,8 +163,9 @@ export const useBookingStore = create(
         return [address, city, state, zip].filter(Boolean).join(", ");
       },
       hasSelections: () => {
-        const { packageIds, serviceIds } = get();
-        return packageIds.length > 0 || serviceIds.length > 0;
+        const { packageIds, serviceIds, addonIds, retainerIds } = get();
+        return packageIds.length > 0 || serviceIds.length > 0
+          || (addonIds?.length || 0) > 0 || (retainerIds?.length || 0) > 0;
       },
 
       // Helper: base URL for this tenant's booking flow

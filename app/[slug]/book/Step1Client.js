@@ -199,8 +199,10 @@ const BKG_CSS = `
 /* retainers */
 .bkg .ret{display:flex;align-items:center;gap:13px;padding:13px 15px;border:1.5px solid var(--line-2);background:#fff;border-radius:13px;cursor:pointer;width:100%;text-align:left;}
 .bkg .ret.on{border-color:var(--brand);background:#FCFBF8;}
-.bkg .ret .box{width:20px;height:20px;border-radius:6px;border:1.8px solid var(--line-2);flex-shrink:0;display:flex;align-items:center;justify-content:center;}
+.bkg .ret .box{width:20px;height:20px;border-radius:6px;border:1.8px solid var(--line-2);flex-shrink:0;display:flex;align-items:center;justify-content:center;background:#fff;}
+.bkg .ret .box svg{width:12px;height:12px;color:#fff;opacity:0;}
 .bkg .ret.on .box{background:var(--brand);border-color:var(--brand);color:#fff;}
+.bkg .ret.on .box svg{opacity:1;}
 /* summary */
 .bkg .summary{position:sticky;top:18px;background:#fff;border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden;}
 .bkg .summary .sh{padding:17px 20px 14px;border-bottom:1px solid var(--line);}
@@ -495,7 +497,7 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
                   const images = getImages(pk);
                   const names = pk.includeNames?.length ? pk.includeNames : (pk.includes || []).map((sid) => (services.find((s) => s.id === sid) || addons.find((a) => a.id === sid))?.name).filter(Boolean);
                   return (
-                    <div key={pk.id} className={`pkg${on ? " on" : ""}${pk.featured ? " featured" : ""}`}>
+                    <div key={pk.id} className={`pkg${on ? " on" : ""}${pk.featured ? " featured" : ""}`} style={{ cursor: "pointer" }} onClick={() => openDetails(pk)}>
                       {pk.featured && <span className="ribbon">Recommended for most listings</span>}
                       {anyPkgImages && (
                         images[0]
@@ -511,8 +513,8 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
                         <ul>{names.slice(0, 3).map((n, i) => <li key={i}>{CHECK}<span>{n}</span></li>)}{names.length > 3 && <li className="more">{`+${names.length - 3} more`}</li>}</ul>
                       )}
                       <div className="cardspacer" />
-                      <button className="detlink" onClick={() => openDetails(pk)}>{INFO}See details</button>
-                      <button className="selbtn" onClick={() => togglePackage(pk.id)}>{on ? <>{CHECK}Added</> : "+ Add"}</button>
+                      <button className="detlink" onClick={(e) => { e.stopPropagation(); openDetails(pk); }}>{INFO}See details</button>
+                      <button className="selbtn" onClick={(e) => { e.stopPropagation(); togglePackage(pk.id); }}>{on ? <>{CHECK}Added</> : "+ Add"}</button>
                     </div>
                   );
                 })}
@@ -566,7 +568,7 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
                         const on = serviceIds.includes(s.id);
                         const images = getImages(s);
                         return (
-                          <div key={s.id} className={`svc${on ? " on" : ""}`} onClick={() => toggleService(s.id)}>
+                          <div key={s.id} className={`svc${on ? " on" : ""}`} onClick={() => openDetails(s)}>
                             {images[0] && <div className="sthumb"><img src={images[0]} alt={s.name} /></div>}
                             <div className="meta">
                               <div className="top"><span className="sn">{s.name}</span><span className="sp">{displayPrice(s)}</span></div>
@@ -574,7 +576,7 @@ export default function TenantBookStep1Client({ slug, tenantId, tenantName, cata
                               {s.quantityOptions?.length > 0 && <QtyOptionSelect item={s} />}
                               <div className="foot">
                                 <button className="detbtn" onClick={(e) => { e.stopPropagation(); openDetails(s); }}>{INFO}Details</button>
-                                <button className="addbtn">{on ? <>{CHECK}Added</> : "+ Add"}</button>
+                                <button className="addbtn" onClick={(e) => { e.stopPropagation(); toggleService(s.id); }}>{on ? <>{CHECK}Added</> : "+ Add"}</button>
                               </div>
                             </div>
                           </div>

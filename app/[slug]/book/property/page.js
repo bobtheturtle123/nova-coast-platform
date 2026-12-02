@@ -79,7 +79,12 @@ export default function TenantPropertyPage() {
   // default flow and forms that keep it on still require address/city/zip.
   const addressRequired = formConfig ? formConfig.propertyRequired !== false : true;
   const addressValid = addressRequired ? (address.trim() && city.trim() && zip.trim()) : true;
-  const isValid = addressValid && allRequiredFilled;
+  // Square footage is mandatory whenever the field is shown and the property
+  // step is required (forms that make the whole property step optional don't
+  // force it). This is what drives accurate sqft-based pricing.
+  const sqftRequired = shownFields.squareFootage && addressRequired;
+  const sqftValid = sqftRequired ? String(squareFootage ?? "").trim() !== "" : true;
+  const isValid = addressValid && allRequiredFilled && sqftValid;
 
   async function handleContinue() {
     if (!isValid) return;
@@ -203,6 +208,7 @@ export default function TenantPropertyPage() {
                 <div>
                   <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
                     {catalog?.pricingConfig?.unit === "sqm" ? "Square Meters" : "Square Footage"}{" "}
+                    {sqftRequired && <span className="text-red-400">*</span>}
                     <span className="text-gray-400 font-normal ml-1">
                       (approximate, {getMeasurementUnitLabel(catalog?.pricingConfig)})
                     </span>
