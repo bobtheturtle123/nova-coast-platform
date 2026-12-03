@@ -10,11 +10,21 @@ async function getCtx(req) {
   } catch { return null; }
 }
 
-const ALLOWED_TYPES = ["packages", "services", "addons"];
+// Photographers don't apply to retainers, but categories do — so the two
+// operations have different allowed type sets.
+const PHOTOG_TYPES = ["packages", "services", "addons"];
+const CATEGORY_TYPES = ["packages", "services", "addons", "retainers"];
 
-// POST — bulk-set assigned photographers across many products at once.
-// Body: { type, itemIds?: string[] (omit/empty = all of that type),
-//         photographerIds: string[], mode: "set" | "add" | "remove" }
+function applyMode(current, values, mode) {
+  if (mode === "add")    return [...new Set([...current, ...values])];
+  if (mode === "remove") return current.filter((v) => !values.includes(v));
+  return [...new Set(values)]; // "set" (replace)
+}
+
+// POST — bulk edit a field across many products at once.
+// Photographers: { type, itemIds?, photographerIds: string[], mode }
+// Categories:    { type, itemIds?, categoryKeys: string[], mode, field: "categories" }
+// itemIds omitted/empty = every product of that type. mode = "set"|"add"|"remove".
 export async function POST(req) {
   const ctx = await getCtx(req);
   if (!ctx) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -22,9 +32,17 @@ export async function POST(req) {
     return Response.json({ error: "Insufficient permissions to manage products" }, { status: 403 });
   }
 
-  const { type, itemIds, photographerIds, mode = "set" } = await req.json();
-  if (!ALLOWED_TYPES.includes(type)) return Response.json({ error: "Invalid type" }, { status: 400 });
-  const photogIds = Array.isArray(photographerIds) ? [...new Set(photographerIds.map(String))] : [];
+  const { type, itemIds, photographerIds, categoryKeys, mode = "set", field } = await req.json();
+
+  const isCategories = field === "categories" || Array.isArray(categoryKeys);
+  const docField = isCategories ? "categories" : "assignedPhotographers";
+  const allowed = isCategories ? CATEGORY_TYPES : PHOTOG_TYPES;
+  if (!allowed.includes(type)) return Response.json({ error: "Invalid type" }, { status: 400 });
+
+  const rawValues = isCategories ? categoryKeys : photographerIds;
+  const values = Array.isArray(rawValues)
+    ? [...new Set(rawValues.map((v) => String(v).trim()).filter(Boolean))]
+    : [];
 
   const col = adminDb.collection("tenants").doc(ctx.tenantId).collection(type);
   const snap = await col.get();
@@ -34,12 +52,8 @@ export async function POST(req) {
   let updated = 0;
   snap.docs.forEach((doc) => {
     if (targetIds && !targetIds.has(doc.id)) return;
-    const current = Array.isArray(doc.data().assignedPhotographers) ? doc.data().assignedPhotographers.map(String) : [];
-    let next;
-    if (mode === "add")        next = [...new Set([...current, ...photogIds])];
-    else if (mode === "remove") next = current.filter((id) => !photogIds.includes(id));
-    else                        next = photogIds; // "set" (replace)
-    batch.update(doc.ref, { assignedPhotographers: next });
+    const current = Array.isArray(doc.data()[docField]) ? doc.data()[docField].map(String) : [];
+    batch.update(doc.ref, { [docField]: applyMode(current, values, mode) });
     updated += 1;
   });
 

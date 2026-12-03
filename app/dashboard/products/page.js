@@ -1381,6 +1381,10 @@ export default function ProductsPage() {
   const [bulkPhotogs, setBulkPhotogs] = useState([]);
   const [bulkMode,    setBulkMode]    = useState("add"); // "add" | "remove" | "set"
   const [bulkSaving,  setBulkSaving]  = useState(false);
+  const [bulkCatOpen,  setBulkCatOpen]  = useState(false);
+  const [bulkCats,     setBulkCats]     = useState([]);   // category keys selected
+  const [bulkCatMode,  setBulkCatMode]  = useState("add"); // "add" | "remove" | "set"
+  const [bulkCatSaving, setBulkCatSaving] = useState(false);
   const [items,       setItems]       = useState({ packages: [], services: [], addons: [], retainers: [] });
   const [loading,     setLoading]     = useState(true);
   const [editing,     setEditing]     = useState(null);
@@ -1636,6 +1640,37 @@ export default function ProductsPage() {
     finally { setBulkSaving(false); }
   }
 
+  async function applyBulkCategories() {
+    setBulkCatSaving(true);
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch("/api/dashboard/products/bulk-assign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ type: activeType, field: "categories", categoryKeys: bulkCats, mode: bulkCatMode }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        setItems((prev) => ({
+          ...prev,
+          [activeType]: (prev[activeType] || []).map((it) => {
+            const cur = Array.isArray(it.categories) ? it.categories : [];
+            let next;
+            if (bulkCatMode === "add")    next = [...new Set([...cur, ...bulkCats])];
+            else if (bulkCatMode === "remove") next = cur.filter((k) => !bulkCats.includes(k));
+            else next = [...new Set(bulkCats)];
+            return { ...it, categories: next };
+          }),
+        }));
+        toast(`Updated ${d.updated} ${TYPE_META[activeType].label.toLowerCase()}.`);
+        setBulkCatOpen(false); setBulkCats([]);
+      } else {
+        toast(d.error || "Bulk update failed.", "error");
+      }
+    } catch { toast("Something went wrong.", "error"); }
+    finally { setBulkCatSaving(false); }
+  }
+
   const current = useMemo(() => {
     const list = [...(items[activeType] || [])].sort((a, b) => (a.sortOrder ?? 1e9) - (b.sortOrder ?? 1e9));
     if (!search.trim()) return list;
@@ -1724,9 +1759,15 @@ export default function ProductsPage() {
             pricingConfig={pricingConfig}
           />
           {activeType !== "retainers" && assignablePhotographers.length > 0 && (
-            <button onClick={() => setBulkOpen((v) => !v)}
+            <button onClick={() => { setBulkOpen((v) => !v); setBulkCatOpen(false); }}
               className="text-sm px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:border-gray-300 transition-colors">
               Bulk photographers
+            </button>
+          )}
+          {Array.isArray(tenant?.productCategories) && tenant.productCategories.length > 0 && (
+            <button onClick={() => { setBulkCatOpen((v) => !v); setBulkOpen(false); }}
+              className="text-sm px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:border-gray-300 transition-colors">
+              Bulk categories
             </button>
           )}
           <button
@@ -1767,6 +1808,38 @@ export default function ProductsPage() {
               {bulkSaving ? "Applying…" : `Apply to all ${TYPE_META[activeType].label.toLowerCase()}`}
             </button>
             <button onClick={() => { setBulkOpen(false); setBulkPhotogs([]); }} className="text-sm text-gray-400 hover:text-gray-600 px-2">Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk-set booking-form categories across all items of the current type */}
+      {bulkCatOpen && Array.isArray(tenant?.productCategories) && tenant.productCategories.length > 0 && (
+        <div className="card p-4 mb-4 border-[#3486cf]/30">
+          <p className="text-sm font-semibold text-[#0F172A] mb-1">Bulk-set categories</p>
+          <p className="text-xs text-gray-400 mb-3">Tag <strong>all {TYPE_META[activeType].label.toLowerCase()}</strong> below with booking-form categories at once. Categories control which products appear on each booking form.</p>
+          <div className="flex flex-wrap gap-2 mb-3">
+            {tenant.productCategories.map((c) => {
+              const on = bulkCats.includes(c.key);
+              return (
+                <button key={c.key} type="button"
+                  onClick={() => setBulkCats((p) => on ? p.filter((x) => x !== c.key) : [...p, c.key])}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${on ? "bg-[#3486cf] text-white border-[#3486cf]" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"}`}>
+                  {c.label || c.key}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={bulkCatMode} onChange={(e) => setBulkCatMode(e.target.value)} className="input-field text-sm w-auto">
+              <option value="add">Add to existing</option>
+              <option value="set">Replace with selected</option>
+              <option value="remove">Remove selected</option>
+            </select>
+            <button onClick={applyBulkCategories} disabled={bulkCatSaving || (bulkCatMode !== "set" && bulkCats.length === 0)}
+              className="btn-primary text-sm px-5 py-2 disabled:opacity-50">
+              {bulkCatSaving ? "Applying…" : `Apply to all ${TYPE_META[activeType].label.toLowerCase()}`}
+            </button>
+            <button onClick={() => { setBulkCatOpen(false); setBulkCats([]); }} className="text-sm text-gray-400 hover:text-gray-600 px-2">Cancel</button>
           </div>
         </div>
       )}

@@ -70,7 +70,7 @@ function FormModal({ form, categories, onSave, onClose }) {
     requireSqft:  form?.requireSqft !== false,
     customFields: Array.isArray(form?.customFields) ? form.customFields.map(x => ({ ...x })) : [],
     agreement:    { mode: form?.agreement?.mode || "tenant", text: form?.agreement?.text || "" },
-    payment:      { mode: form?.payment?.mode || "deposit", depositPercent: form?.payment?.depositPercent ?? 50 },
+    payment:      { mode: form?.payment?.mode || "default", depositPercent: form?.payment?.depositPercent ?? 50 },
   }));
   const [saving, setSaving] = useState(false);
 
@@ -250,8 +250,9 @@ function FormModal({ form, categories, onSave, onClose }) {
           {/* Payment */}
           <div>
             <label style={labelStyle}>Payment Requirement</label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               {[
+                { value: "default", label: "Use account default", desc: "Settings → Booking" },
                 { value: "deposit", label: "Deposit", desc: "Pay a % upfront" },
                 { value: "full", label: "Pay in full", desc: "Full amount now" },
                 { value: "none", label: "No payment", desc: "Request only" },
@@ -266,6 +267,11 @@ function FormModal({ form, categories, onSave, onClose }) {
                 );
               })}
             </div>
+            {f.payment.mode === "default" && (
+              <p style={{ margin: "8px 0 0", fontSize: 11.5, color: "#9CA3AF" }}>
+                Inherits the deposit &amp; payment rules from Settings → Booking &amp; deposit. Change them in one place and every form using the default follows.
+              </p>
+            )}
             {f.payment.mode === "deposit" && (
               <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
                 <input type="number" min={1} max={100} value={f.payment.depositPercent} onChange={e => set({ payment: { ...f.payment, depositPercent: e.target.value } })} style={{ ...inputStyle, width: 90 }} onFocus={focusIn} onBlur={focusOut} />
@@ -493,7 +499,7 @@ export default function FormsPage() {
                     <span>·</span>
                     <span>{form.customFields?.length || 0} custom field{(form.customFields?.length || 0) === 1 ? "" : "s"}</span>
                     <span>·</span>
-                    <span>{form.payment?.mode === "none" ? "No payment" : form.payment?.mode === "full" ? "Pay in full" : `${form.payment?.depositPercent ?? 50}% deposit`}</span>
+                    <span>{form.payment?.mode === "none" ? "No payment" : form.payment?.mode === "full" ? "Pay in full" : form.payment?.mode === "deposit" ? `${form.payment?.depositPercent ?? 50}% deposit` : "Account default"}</span>
                   </div>
                 </div>
                 {isOwnerOrAdmin && (

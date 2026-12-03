@@ -40,7 +40,9 @@ function sanitizeForm(body) {
   const show = body.show || {};
   const steps = body.steps || {};
   const agMode = ["tenant", "custom", "none"].includes(body.agreement?.mode) ? body.agreement.mode : "tenant";
-  const payMode = ["deposit", "full", "none"].includes(body.payment?.mode) ? body.payment.mode : "deposit";
+  // "default" = inherit the tenant's Settings → Booking & deposit config at
+  // booking time (no per-form override). Keeps the deposit % in one place.
+  const payMode = ["default", "deposit", "full", "none"].includes(body.payment?.mode) ? body.payment.mode : "default";
   return {
     name:        stripTags(String(body.name || "")).slice(0, 80) || "Booking",
     active:      body.active !== false,
