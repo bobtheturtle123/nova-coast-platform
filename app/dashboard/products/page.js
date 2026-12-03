@@ -1507,7 +1507,11 @@ export default function ProductsPage() {
       return next;
     });
   }
-  function exitSelectMode() { setSelectMode(false); setSelectedIds(new Set()); }
+  function exitSelectMode() {
+    setSelectMode(false); setSelectedIds(new Set());
+    setBulkOpen(false); setBulkPhotogs([]);
+    setBulkCatOpen(false); setBulkCats([]);
+  }
 
   async function bulkDelete() {
     const ids = [...selectedIds];
@@ -1609,20 +1613,24 @@ export default function ProductsPage() {
   }, [items]);
 
   async function applyBulkPhotographers() {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
     setBulkSaving(true);
     try {
       const token = await auth.currentUser.getIdToken();
       const res = await fetch("/api/dashboard/products/bulk-assign", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ type: activeType, photographerIds: bulkPhotogs, mode: bulkMode }),
+        body: JSON.stringify({ type: activeType, itemIds: ids, photographerIds: bulkPhotogs, mode: bulkMode }),
       });
       const d = await res.json();
       if (res.ok) {
-        // Reflect locally without a full reload.
+        // Reflect locally without a full reload — only the selected rows.
+        const sel = new Set(ids);
         setItems((prev) => ({
           ...prev,
           [activeType]: (prev[activeType] || []).map((it) => {
+            if (!sel.has(it.id)) return it;
             const cur = Array.isArray(it.assignedPhotographers) ? it.assignedPhotographers : [];
             let next;
             if (bulkMode === "add")    next = [...new Set([...cur, ...bulkPhotogs])];
@@ -1641,19 +1649,23 @@ export default function ProductsPage() {
   }
 
   async function applyBulkCategories() {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
     setBulkCatSaving(true);
     try {
       const token = await auth.currentUser.getIdToken();
       const res = await fetch("/api/dashboard/products/bulk-assign", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ type: activeType, field: "categories", categoryKeys: bulkCats, mode: bulkCatMode }),
+        body: JSON.stringify({ type: activeType, itemIds: ids, field: "categories", categoryKeys: bulkCats, mode: bulkCatMode }),
       });
       const d = await res.json();
       if (res.ok) {
+        const sel = new Set(ids);
         setItems((prev) => ({
           ...prev,
           [activeType]: (prev[activeType] || []).map((it) => {
+            if (!sel.has(it.id)) return it;
             const cur = Array.isArray(it.categories) ? it.categories : [];
             let next;
             if (bulkCatMode === "add")    next = [...new Set([...cur, ...bulkCats])];
@@ -1758,18 +1770,6 @@ export default function ProductsPage() {
             activeType={activeType}
             pricingConfig={pricingConfig}
           />
-          {activeType !== "retainers" && assignablePhotographers.length > 0 && (
-            <button onClick={() => { setBulkOpen((v) => !v); setBulkCatOpen(false); }}
-              className="text-sm px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:border-gray-300 transition-colors">
-              Bulk photographers
-            </button>
-          )}
-          {Array.isArray(tenant?.productCategories) && tenant.productCategories.length > 0 && (
-            <button onClick={() => { setBulkCatOpen((v) => !v); setBulkOpen(false); }}
-              className="text-sm px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:border-gray-300 transition-colors">
-              Bulk categories
-            </button>
-          )}
           <button
             onClick={() => setEditing({ item: null, type: activeType })}
             className="btn-primary text-sm px-5 py-2 flex items-center gap-2"
@@ -1779,72 +1779,6 @@ export default function ProductsPage() {
           </button>
         </div>
       </div>
-
-      {/* Bulk-assign photographers across all items of the current type */}
-      {bulkOpen && activeType !== "retainers" && (
-        <div className="card p-4 mb-4 border-[#3486cf]/30">
-          <p className="text-sm font-semibold text-[#0F172A] mb-1">Bulk-assign photographers</p>
-          <p className="text-xs text-gray-400 mb-3">Quickly set which photographers can do <strong>all {TYPE_META[activeType].label.toLowerCase()}</strong> below. Useful with many photographers and lots of services.</p>
-          <div className="flex flex-wrap gap-2 mb-3">
-            {assignablePhotographers.map((m) => {
-              const on = bulkPhotogs.includes(m.id);
-              return (
-                <button key={m.id} type="button"
-                  onClick={() => setBulkPhotogs((p) => on ? p.filter((x) => x !== m.id) : [...p, m.id])}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${on ? "bg-[#3486cf] text-white border-[#3486cf]" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"}`}>
-                  {m.name}
-                </button>
-              );
-            })}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select value={bulkMode} onChange={(e) => setBulkMode(e.target.value)} className="input-field text-sm w-auto">
-              <option value="add">Add to existing</option>
-              <option value="set">Replace with selected</option>
-              <option value="remove">Remove selected</option>
-            </select>
-            <button onClick={applyBulkPhotographers} disabled={bulkSaving || (bulkMode !== "set" && bulkPhotogs.length === 0)}
-              className="btn-primary text-sm px-5 py-2 disabled:opacity-50">
-              {bulkSaving ? "Applying…" : `Apply to all ${TYPE_META[activeType].label.toLowerCase()}`}
-            </button>
-            <button onClick={() => { setBulkOpen(false); setBulkPhotogs([]); }} className="text-sm text-gray-400 hover:text-gray-600 px-2">Cancel</button>
-          </div>
-        </div>
-      )}
-
-      {/* Bulk-set booking-form categories across all items of the current type */}
-      {bulkCatOpen && Array.isArray(tenant?.productCategories) && tenant.productCategories.length > 0 && (
-        <div className="card p-4 mb-4 border-[#3486cf]/30">
-          <p className="text-sm font-semibold text-[#0F172A] mb-1">Bulk-set categories</p>
-          <p className="text-xs text-gray-400 mb-3">Tag <strong>all {TYPE_META[activeType].label.toLowerCase()}</strong> below with booking-form categories at once. Categories control which products appear on each booking form.</p>
-          <div className="flex flex-wrap gap-2 mb-3">
-            {tenant.productCategories.map((c) => {
-              const on = bulkCats.includes(c.key);
-              return (
-                <button key={c.key} type="button"
-                  onClick={() => setBulkCats((p) => on ? p.filter((x) => x !== c.key) : [...p, c.key])}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${on ? "bg-[#3486cf] text-white border-[#3486cf]" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"}`}>
-                  {c.label || c.key}
-                </button>
-              );
-            })}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select value={bulkCatMode} onChange={(e) => setBulkCatMode(e.target.value)} className="input-field text-sm w-auto">
-              <option value="add">Add to existing</option>
-              <option value="set">Replace with selected</option>
-              <option value="remove">Remove selected</option>
-            </select>
-            <button onClick={applyBulkCategories} disabled={bulkCatSaving || (bulkCatMode !== "set" && bulkCats.length === 0)}
-              className="btn-primary text-sm px-5 py-2 disabled:opacity-50">
-              {bulkCatSaving ? "Applying…" : `Apply to all ${TYPE_META[activeType].label.toLowerCase()}`}
-            </button>
-            <button onClick={() => { setBulkCatOpen(false); setBulkCats([]); }} className="text-sm text-gray-400 hover:text-gray-600 px-2">Cancel</button>
-          </div>
-        </div>
-      )}
-
-
 
       {/* Type tabs — scrolls horizontally on phones instead of overflowing */}
       <div className="flex gap-1 mb-4 overflow-x-auto whitespace-nowrap" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
@@ -1874,24 +1808,104 @@ export default function ProductsPage() {
         />
       </div>
 
-      {/* Bulk selection bar */}
-      {selectMode && (
-        <div className="flex items-center gap-3 mb-3 px-4 py-2.5 rounded-xl bg-[#0F172A] text-white">
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox"
-              checked={current.length > 0 && current.every((i) => selectedIds.has(i.id))}
-              onChange={(e) => setSelectedIds(e.target.checked ? new Set(current.map((i) => i.id)) : new Set())}
-              className="rounded" />
-            Select all
-          </label>
-          <span className="text-sm text-white/60">{selectedIds.size} selected</span>
-          <div className="flex-1" />
-          <button onClick={bulkDelete} disabled={selectedIds.size === 0 || bulkDeleting}
-            className="text-sm font-semibold px-4 py-1.5 rounded-lg bg-red-500 hover:bg-red-600 transition-colors disabled:opacity-40">
-            {bulkDeleting ? "Deleting…" : `Delete${selectedIds.size ? ` (${selectedIds.size})` : ""}`}
-          </button>
+      {/* Bulk selection bar — one place to act on checked items:
+          assign photographers, set categories, or delete. */}
+      {selectMode && (() => {
+        const n = selectedIds.size;
+        const none = n === 0;
+        const canPhotog = activeType !== "retainers" && assignablePhotographers.length > 0;
+        const canCats = Array.isArray(tenant?.productCategories) && tenant.productCategories.length > 0;
+        const actionBtn = (active) =>
+          `text-sm font-semibold px-3.5 py-1.5 rounded-lg transition-colors disabled:opacity-40 ${
+            active ? "bg-[#3486cf] text-white" : "bg-white/10 text-white hover:bg-white/20"}`;
+        return (
+        <div className="mb-3 rounded-xl bg-[#0F172A] text-white overflow-hidden">
+          <div className="flex items-center gap-3 px-4 py-2.5 flex-wrap">
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input type="checkbox"
+                checked={current.length > 0 && current.every((i) => selectedIds.has(i.id))}
+                onChange={(e) => setSelectedIds(e.target.checked ? new Set(current.map((i) => i.id)) : new Set())}
+                className="rounded" />
+              Select all
+            </label>
+            <span className="text-sm text-white/60">{n} selected</span>
+            <div className="flex-1" />
+            {canPhotog && (
+              <button onClick={() => { setBulkOpen((v) => !v); setBulkCatOpen(false); }} disabled={none}
+                className={actionBtn(bulkOpen)}>Photographers</button>
+            )}
+            {canCats && (
+              <button onClick={() => { setBulkCatOpen((v) => !v); setBulkOpen(false); }} disabled={none}
+                className={actionBtn(bulkCatOpen)}>Categories</button>
+            )}
+            <button onClick={bulkDelete} disabled={none || bulkDeleting}
+              className="text-sm font-semibold px-3.5 py-1.5 rounded-lg bg-red-500 hover:bg-red-600 transition-colors disabled:opacity-40">
+              {bulkDeleting ? "Deleting…" : `Delete${n ? ` (${n})` : ""}`}
+            </button>
+          </div>
+
+          {/* Assign photographers to the selected items */}
+          {bulkOpen && canPhotog && (
+            <div className="bg-white text-[#0F172A] px-4 py-3.5 border-t border-white/10">
+              <p className="text-xs text-gray-400 mb-3">Set which photographers can do the <strong>{none ? "selected" : `${n} selected`} {TYPE_META[activeType].label.toLowerCase()}</strong>.</p>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {assignablePhotographers.map((m) => {
+                  const on = bulkPhotogs.includes(m.id);
+                  return (
+                    <button key={m.id} type="button"
+                      onClick={() => setBulkPhotogs((p) => on ? p.filter((x) => x !== m.id) : [...p, m.id])}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${on ? "bg-[#3486cf] text-white border-[#3486cf]" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"}`}>
+                      {m.name}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select value={bulkMode} onChange={(e) => setBulkMode(e.target.value)} className="input-field text-sm w-auto">
+                  <option value="add">Add to existing</option>
+                  <option value="set">Replace with selected</option>
+                  <option value="remove">Remove selected</option>
+                </select>
+                <button onClick={applyBulkPhotographers} disabled={none || bulkSaving || (bulkMode !== "set" && bulkPhotogs.length === 0)}
+                  className="btn-primary text-sm px-5 py-2 disabled:opacity-50">
+                  {bulkSaving ? "Applying…" : `Apply to ${n} selected`}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Set booking-form categories on the selected items */}
+          {bulkCatOpen && canCats && (
+            <div className="bg-white text-[#0F172A] px-4 py-3.5 border-t border-white/10">
+              <p className="text-xs text-gray-400 mb-3">Tag the <strong>{none ? "selected" : `${n} selected`} {TYPE_META[activeType].label.toLowerCase()}</strong> with booking-form categories. Categories control which products appear on each booking form.</p>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {tenant.productCategories.map((c) => {
+                  const on = bulkCats.includes(c.key);
+                  return (
+                    <button key={c.key} type="button"
+                      onClick={() => setBulkCats((p) => on ? p.filter((x) => x !== c.key) : [...p, c.key])}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${on ? "bg-[#3486cf] text-white border-[#3486cf]" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"}`}>
+                      {c.label || c.key}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select value={bulkCatMode} onChange={(e) => setBulkCatMode(e.target.value)} className="input-field text-sm w-auto">
+                  <option value="add">Add to existing</option>
+                  <option value="set">Replace with selected</option>
+                  <option value="remove">Remove selected</option>
+                </select>
+                <button onClick={applyBulkCategories} disabled={none || bulkCatSaving || (bulkCatMode !== "set" && bulkCats.length === 0)}
+                  className="btn-primary text-sm px-5 py-2 disabled:opacity-50">
+                  {bulkCatSaving ? "Applying…" : `Apply to ${n} selected`}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       {/* Product list */}
       <div className="card-section overflow-hidden">
