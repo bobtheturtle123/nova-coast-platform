@@ -82,11 +82,12 @@ export const useBookingStore = create(
       setForm: (formSlug, formConfig) => set({ formSlug: formSlug || null, formConfig: formConfig || null }),
 
       // ─── Setters ──────────────────────────────────────────────
+      // Packages are mutually exclusive: selecting one replaces any other active
+      // package; selecting the active one again clears it. (À la carte services
+      // and add-ons remain multi-select below.)
       togglePackage: (packageId) =>
         set((state) => ({
-          packageIds: state.packageIds.includes(packageId)
-            ? state.packageIds.filter((id) => id !== packageId)
-            : [...state.packageIds, packageId],
+          packageIds: state.packageIds.includes(packageId) ? [] : [packageId],
         })),
 
       toggleService: (serviceId) =>
@@ -175,32 +176,43 @@ export const useBookingStore = create(
       },
 
       // ─── Step navigation (form-aware) ─────────────────────────────
-      // The step sequence honors the active form's enabled steps. With no
-      // form (or all steps enabled) it matches the original flow exactly:
-      // step1 → property → schedule → review → payment.
+      // Four customer-facing stages in order: property → services → schedule →
+      // checkout. A booking form may disable property and/or schedule; services
+      // and checkout are always present. The FIRST enabled stage renders at the
+      // clean entry URL (/book or /book/f/<slug>); the rest get their own route.
       bookingSteps: () => {
         const { formConfig } = get();
         const s = formConfig?.steps || {};
-        const steps = ["step1"];
+        const steps = [];
         if (s.property !== false) steps.push("property");
+        steps.push("services");
         if (s.schedule !== false) steps.push("schedule");
-        steps.push("review", "payment");
+        steps.push("checkout");
         return steps;
       },
+      // Readable labels for the shared progress bar.
+      stepLabel: (name) => ({
+        property: "Property",
+        services: "Services",
+        schedule: "Schedule",
+        checkout: "Checkout",
+      }[name] || name),
       stepHref: (name) => {
         const { tenantSlug, formSlug } = get();
-        if (name === "step1") return formSlug ? `/${tenantSlug}/book/f/${formSlug}` : `/${tenantSlug}/book`;
+        const first = get().bookingSteps()[0];
+        // The first enabled stage lives at the entry URL.
+        if (name === first) return formSlug ? `/${tenantSlug}/book/f/${formSlug}` : `/${tenantSlug}/book`;
         return `/${tenantSlug}/book/${name}`;
       },
       nextStep: (current) => {
         const steps = get().bookingSteps();
         const i = steps.indexOf(current);
-        return get().stepHref(steps[i + 1] || "review");
+        return get().stepHref(steps[i + 1] || "checkout");
       },
       prevStep: (current) => {
         const steps = get().bookingSteps();
         const i = steps.indexOf(current);
-        return get().stepHref(steps[i - 1] || "step1");
+        return get().stepHref(steps[i - 1] || steps[0]);
       },
 
       // Helper: API base for this tenant

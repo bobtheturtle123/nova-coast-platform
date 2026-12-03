@@ -748,6 +748,8 @@ export default function SettingsPage() {
   const [allowRevisionRequests,   setAllowRevisionRequests]   = useState(false);
   const [requireScheduleApproval, setRequireScheduleApproval] = useState(false);
   const [requireAgentPortal,      setRequireAgentPortal]      = useState(false);
+  // Pre-service tipping on checkout. Default ON (prior behavior); turn off per tenant.
+  const [tipsEnabled,             setTipsEnabled]             = useState(true);
   const [savingBooking, setSavingBooking] = useState(false);
 
   // Global job cost rates
@@ -1193,6 +1195,7 @@ export default function SettingsPage() {
           if (bc.autoConvertToListing !== undefined) setAutoConvertToListing(bc.autoConvertToListing);
           if (bc.allowRevisionRequests !== undefined) setAllowRevisionRequests(bc.allowRevisionRequests);
           if (bc.requireScheduleApproval !== undefined) setRequireScheduleApproval(bc.requireScheduleApproval);
+          if (bc.tipsEnabled !== undefined) setTipsEnabled(bc.tipsEnabled !== false);
           if (bc.requireAgentPortal !== undefined) setRequireAgentPortal(bc.requireAgentPortal);
           if (bc.serviceAgreement) {
             setServiceAgreementEnabled(bc.serviceAgreement.enabled || false);
@@ -1472,6 +1475,7 @@ export default function SettingsPage() {
       allowRevisionRequests,
       requireScheduleApproval,
       requireAgentPortal,
+      tipsEnabled,
       serviceAgreement: { enabled: serviceAgreementEnabled, text: serviceAgreementText },
       terms:        termsText,
       privacy:      privacyText,
@@ -2597,6 +2601,24 @@ export default function SettingsPage() {
                 When ON, the time an agent selects during booking is a preference, not a confirmed appointment.
                 You review and confirm (or propose a new time) from the booking detail page.
                 The agent is notified by email once the time is confirmed or changed.
+              </p>
+            </div>
+          </div>
+
+          {/* Checkout tipping toggle */}
+          <div className="flex items-start gap-3 py-3 border-t border-gray-100">
+            <button
+              type="button"
+              onClick={() => setTipsEnabled((v) => !v)}
+              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors mt-0.5 ${tipsEnabled ? "bg-[#3486cf]" : "bg-gray-200"}`}
+            >
+              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${tipsEnabled ? "translate-x-4" : "translate-x-0"}`} />
+            </button>
+            <div>
+              <p className="text-sm font-medium text-[#0F172A]">Offer tipping at checkout</p>
+              <p className="text-xs text-gray-400 mt-0.5">
+                When ON, customers can add an optional tip on the checkout screen before the shoot.
+                Turn OFF to remove the tip selector entirely.
               </p>
             </div>
           </div>

@@ -27,7 +27,7 @@ export default function PriceSummary({ showDeposit = false, catalog = null }) {
     clientName, clientEmail, photographerId,
   } = useBookingStore();
   const pkgIds = packageIds || [];
-  const tier = getSqftTier(squareFootage);
+  const tier = getSqftTier(squareFootage, catalog?.pricingConfig);
   // Quantity fixed-price items price by their selected option; everything else
   // by sqft tier / flat price.
   const priceOf = (item) => getItemPrice(item, tier, item.quantityOptions?.length ? (itemOptions?.[item.id] ?? 0) : undefined);

@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { useBookingStore } from "@/store/bookingStore";
 import StepProgress from "@/components/booking/StepProgress";
+import { bookingAnalytics } from "@/lib/bookingAnalytics";
 
 const DAYS   = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -47,8 +48,12 @@ export default function TenantSchedulePage() {
     packageIds, serviceIds,
     lat, lng,
     address, city, state, zip,
-    setSchedule, nextStep, prevStep,
+    tenantId,
+    setSchedule, nextStep, prevStep, bookingSteps,
   } = useBookingStore();
+
+  // Position of this stage in the (form-aware) 4-stage flow, for the eyebrow label.
+  const scheduleStepNum = Math.max(1, bookingSteps().indexOf("schedule") + 1);
 
   const [slots,                   setSlots]                   = useState(null);
   const [slotsLoading,            setSlotsLoading]            = useState(false);
@@ -199,12 +204,12 @@ export default function TenantSchedulePage() {
 
   return (
     <div className="min-h-screen">
-      <StepProgress current={4} />
+      <StepProgress current="schedule" />
 
       <div className="max-w-5xl mx-auto px-4 pb-16">
         {/* Page header */}
         <div className="pt-4 pb-8">
-          <span style={{ display: "inline-block", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#A8843F", background: "#F7F0E2", padding: "5px 12px", borderRadius: 99, marginBottom: 14 }}>Step 5 · Schedule</span>
+          <span style={{ display: "inline-block", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#A8843F", background: "#F7F0E2", padding: "5px 12px", borderRadius: 99, marginBottom: 14 }}>Step {scheduleStepNum} · Schedule</span>
           <h1 style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em", color: "#181B20", lineHeight: 1.1 }}>
             When works for you?
           </h1>
@@ -553,10 +558,18 @@ export default function TenantSchedulePage() {
                   )}
 
                   <button
-                    onClick={() => router.push(nextStep("schedule"))}
+                    onClick={() => {
+                      bookingAnalytics.appointmentSelected({
+                        tenantId,
+                        date: preferredDate,
+                        twilight: isTwilightBooking,
+                        approvalRequired: requireScheduleApproval,
+                      });
+                      router.push(nextStep("schedule"));
+                    }}
                     disabled={!canContinue}
                     className="btn-book-primary">
-                    Continue to Review →
+                    Continue to Checkout →
                   </button>
                 </div>
               )}

@@ -1,8 +1,9 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { useBookingStore } from "@/store/bookingStore";
+import { formatPrice } from "@/lib/catalogUtils";
 
 function ConfirmationContent() {
   const params       = useParams();
@@ -14,6 +15,23 @@ function ConfirmationContent() {
 
   const bId = searchParams.get("bookingId") || bookingId;
 
+  // Is the chosen time confirmed instantly, or does it await team approval?
+  // Real-availability tenants with no manual approval confirm on the spot.
+  const [status, setStatus] = useState(null); // "confirmed" | "requested" | null (unknown)
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/tenant-public/${params.slug}/catalog`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!active) return;
+        const av = data?.bookingConfig?.availability;
+        const instant = av?.mode === "real" && !data?.bookingConfig?.requireScheduleApproval;
+        setStatus(instant ? "confirmed" : "requested");
+      })
+      .catch(() => { if (active) setStatus("requested"); });
+    return () => { active = false; };
+  }, [params.slug]);
+
   const formattedDate = preferredDate
     ? new Date(preferredDate + "T12:00:00").toLocaleDateString("en-US", {
         weekday: "long", month: "long", day: "numeric",
@@ -21,7 +39,13 @@ function ConfirmationContent() {
     : "To be confirmed";
 
   const fullAddress = [address, city, state, zip].filter(Boolean).join(", ");
-  const selectionCount = (packageIds?.length || 0) + (serviceIds?.length || 0) + (addonIds?.length || 0);
+  const finalTotal  = pricing?.finalTotal ?? pricing?.subtotal ?? 0;
+
+  const confirmed = status === "confirmed";
+  const heading   = confirmed ? "You're booked." : "Booking received.";
+  const subline   = confirmed
+    ? "Your shoot is confirmed."
+    : "We'll review your request and confirm your time within 24 hours.";
 
   return (
     <div className="step-container py-16">
@@ -33,21 +57,26 @@ function ConfirmationContent() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
             </svg>
           </div>
-          <h1 className="font-display text-4xl text-[#3486cf] mb-3">Booking received.</h1>
+          <h1 className="font-display text-4xl text-[#3486cf] mb-3">{heading}</h1>
           <p className="text-gray-500 max-w-sm">
             {clientEmail
               ? <>A confirmation has been sent to <span className="font-medium text-[#0F172A]">{clientEmail}</span>.</>
               : "You'll receive an email confirmation shortly."
             }
-            {" "}We'll reach out within 24 hours to confirm your shoot.
+            {" "}{subline}
           </p>
         </div>
 
         {/* Booking details card */}
         <div className="card space-y-3 mb-6">
-          <p className="font-semibold text-[#0F172A] text-sm uppercase tracking-wider border-b border-gray-100 pb-3">
-            Booking Details
-          </p>
+          <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+            <p className="font-semibold text-[#0F172A] text-sm uppercase tracking-wider">Booking Details</p>
+            {status && (
+              <span className={`text-xs px-2 py-0.5 rounded-xl font-medium border ${confirmed ? "bg-green-50 text-green-700 border-green-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
+                {confirmed ? "Confirmed" : "Requested"}
+              </span>
+            )}
+          </div>
 
           {clientName && (
             <div className="flex justify-between text-sm">
@@ -62,7 +91,7 @@ function ConfirmationContent() {
             </div>
           )}
           <div className="flex justify-between text-sm">
-            <span className="text-gray-400">Requested date</span>
+            <span className="text-gray-400">{confirmed ? "Shoot date" : "Requested date"}</span>
             <span className="font-medium text-[#0F172A]">{formattedDate}</span>
           </div>
           {bId && (
@@ -78,18 +107,18 @@ function ConfirmationContent() {
               {paidInFull ? (
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-400">Paid in full</span>
-                  <span className="font-semibold text-green-600">${pricing.subtotal?.toLocaleString()}</span>
+                  <span className="font-semibold text-green-600">{formatPrice(finalTotal)}</span>
                 </div>
               ) : pricing.deposit > 0 ? (
                 <>
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-400">Deposit paid</span>
-                    <span className="font-semibold text-green-600">${pricing.deposit?.toLocaleString()}</span>
+                    <span className="font-semibold text-green-600">{formatPrice(pricing.deposit)}</span>
                   </div>
                   {pricing.balance > 0 && (
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-400">Balance due at delivery</span>
-                      <span className="font-medium text-[#0F172A]">${pricing.balance?.toLocaleString()}</span>
+                      <span className="font-medium text-[#0F172A]">{formatPrice(pricing.balance)}</span>
                     </div>
                   )}
                 </>
@@ -102,12 +131,20 @@ function ConfirmationContent() {
         <div className="bg-[#3486cf]/4 rounded-xl p-5 mb-8 space-y-3">
           <p className="font-semibold text-[#3486cf] text-sm">What happens next?</p>
           <ol className="space-y-2 text-sm text-gray-600">
-            {[
-              "We'll review your booking and confirm availability.",
-              "You'll receive a confirmation email with your scheduled shoot time.",
-              "Your photographer will arrive and capture the property.",
-              "Media will be delivered to your gallery link — balance due upon delivery.",
-            ].map((step, i) => (
+            {(confirmed
+              ? [
+                  "Your shoot is confirmed for the date and time above.",
+                  "You'll receive a calendar confirmation and reminders by email.",
+                  "Your photographer will arrive and capture the property.",
+                  "Media will be delivered to your gallery link — balance due upon delivery.",
+                ]
+              : [
+                  "We'll review your request and confirm availability.",
+                  "You'll receive a confirmation email with your scheduled shoot time.",
+                  "Your photographer will arrive and capture the property.",
+                  "Media will be delivered to your gallery link — balance due upon delivery.",
+                ]
+            ).map((step, i) => (
               <li key={i} className="flex gap-3">
                 <span className="w-5 h-5 rounded-full bg-[#3486cf]/10 text-[#3486cf] text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
                   {i + 1}

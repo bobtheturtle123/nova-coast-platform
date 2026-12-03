@@ -1,15 +1,18 @@
 import { getTenantBySlug, getTenantCatalog } from "@/lib/tenants";
 import { notFound } from "next/navigation";
-import TenantBookStep1Client from "./Step1Client";
+import PropertyClient from "./PropertyClient";
 
-export default async function TenantBookStep1({ params }) {
+// Booking entry (default flow, whole catalog). Stage 1 is Property; renders the
+// Property stage first. (A booking form can disable Property — that lives under
+// /book/f/[formSlug] — so the default flow always starts at Property.)
+export default async function TenantBookEntry({ params }) {
   const tenant = await getTenantBySlug(params.slug);
   if (!tenant) notFound();
 
   const catalog = await getTenantCatalog(tenant.id);
 
   return (
-    <TenantBookStep1Client
+    <PropertyClient
       slug={params.slug}
       tenantId={tenant.id}
       tenantName={tenant.businessName}

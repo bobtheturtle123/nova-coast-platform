@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { adminDb } from "@/lib/firebase-admin";
 import { getTenantBySlug, getTenantCatalog, getTenantForm } from "@/lib/tenants";
-import { calculateTenantPrice, getSqftTier, clampMoney } from "@/lib/catalogUtils";
+import { calculateTenantPrice, getSqftTier, clampMoney, roundMoney } from "@/lib/catalogUtils";
 import { createConnectedPaymentIntent, paymentDescription } from "@/lib/stripe";
 import { sendBookingConfirmation } from "@/lib/email";
 import { v4 as uuidv4 } from "uuid";
@@ -183,7 +183,8 @@ export async function POST(req, { params }) {
     } else if (formPayMode === "deposit") {
       isFullPayment = false;
       const pct     = Math.min(100, Math.max(0, Number(bookingForm.payment?.depositPercent) || 50));
-      depositNow    = Math.min(Math.round((effectiveTotal * pct) / 100), effectiveTotal);
+      // Keep cents: a 50% deposit on $265 is $132.50, never rounded to $133.
+      depositNow    = Math.min(roundMoney((effectiveTotal * pct) / 100), effectiveTotal);
     } else {
       const depositType = tenant.bookingConfig?.deposit?.type;
       isFullPayment     = payFull || depositType === "none";
