@@ -262,6 +262,14 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   const [catalog, setCatalog] = useState(catalogProp);
   const isEntry = !!catalogProp;
 
+  // NOTE: every hook must run on every render. These two live here (above the
+  // `if (!catalog)` loading return below) so the hook order stays identical
+  // before and after the catalog fetch resolves — otherwise React throws
+  // "Rendered more hooks than during the previous render" and the whole flow
+  // crashes to the global error screen.
+  const [lightboxItem, setLightboxItem] = useState(null);
+  const [view, setView] = useState("packages");
+
   useEffect(() => {
     if (isEntry) {
       setTenant(slugProp, tenantId, tenantName);
@@ -303,9 +311,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   const fromMode = needsSize && !hasSqft; // show "From" pricing
   const tier    = getSqftTier(hasSqft ? sqft : 0, pricingConfig);
 
-  const [lightboxItem, setLightboxItem] = useState(null);
   const { packages = [], services = [], addons = [] } = catalog;
-  const [view, setView] = useState(packages.length > 0 ? "packages" : "services");
 
   function getImages(item) {
     if (item.mediaUrls?.length) return item.mediaUrls.filter((u) => u && !u.match(/\.(mp4|mov|webm)$/i));

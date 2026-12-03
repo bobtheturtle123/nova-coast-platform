@@ -96,6 +96,17 @@ export default function PlacesAutocomplete({
 
   function handleSelect(result) {
     const parsed = parseResult(result);
+    // Autocomplete providers frequently return a street-level match with no house
+    // number (e.g. "Camino De La Siesta" for a typed "5075 Camino De La Siesta").
+    // If the user clearly typed a leading house number and the chosen result
+    // dropped it, preserve the one they typed so the address stays accurate.
+    const typedNum = (inputVal.match(/^\s*(\d+[A-Za-z]?(?:-\d+)?)\b/) || [])[1];
+    if (typedNum && !/^\d/.test(parsed.address || "")) {
+      parsed.address = `${typedNum} ${parsed.address}`.trim();
+      if (parsed.fullAddress && !/^\d/.test(parsed.fullAddress)) {
+        parsed.fullAddress = `${typedNum} ${parsed.fullAddress}`.trim();
+      }
+    }
     // Set input to just the street address ("1234 Main St"), not the full verbose
     // display_name. City / state / zip fill into their own fields via onSelect.
     setInputVal(parsed.address);
