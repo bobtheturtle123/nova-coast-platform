@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useBookingStore } from "@/store/bookingStore";
 
 const P = "var(--color-primary, #3486cf)";
@@ -10,8 +11,10 @@ const P = "var(--color-primary, #3486cf)";
 // collapses the bar automatically. `current` is a step KEY ("property" |
 // "services" | "schedule" | "checkout").
 export default function StepProgress({ current }) {
+  const router    = useRouter();
   const steps     = useBookingStore((s) => s.bookingSteps());
   const stepLabel = useBookingStore((s) => s.stepLabel);
+  const stepHref  = useBookingStore((s) => s.stepHref);
 
   const currentIdx = Math.max(0, steps.indexOf(current));
   const total      = steps.length;
@@ -41,8 +44,15 @@ export default function StepProgress({ current }) {
           const done    = i < currentIdx;
           const active  = i === currentIdx;
 
+          // Completed stages are navigable — click to jump back and edit; data
+          // is preserved by the store, so the earlier stage reopens pre-filled.
+          const goBack = () => { if (done) router.push(stepHref(key)); };
+
           return (
-            <div key={key} className="flex flex-col items-center z-10 gap-2">
+            <div key={key} onClick={goBack}
+              className="flex flex-col items-center z-10 gap-2"
+              style={done ? { cursor: "pointer" } : undefined}
+              title={done ? `Edit ${stepLabel(key)}` : undefined}>
               <div
                 className="w-5 h-5 rounded-full flex items-center justify-center transition-all duration-300"
                 style={

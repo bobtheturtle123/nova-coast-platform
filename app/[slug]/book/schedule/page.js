@@ -49,11 +49,8 @@ export default function TenantSchedulePage() {
     lat, lng,
     address, city, state, zip,
     tenantId,
-    setSchedule, nextStep, prevStep, bookingSteps,
+    setSchedule, nextStep, prevStep,
   } = useBookingStore();
-
-  // Position of this stage in the (form-aware) 4-stage flow, for the eyebrow label.
-  const scheduleStepNum = Math.max(1, bookingSteps().indexOf("schedule") + 1);
 
   const [slots,                   setSlots]                   = useState(null);
   const [slotsLoading,            setSlotsLoading]            = useState(false);
@@ -209,7 +206,6 @@ export default function TenantSchedulePage() {
       <div className="max-w-5xl mx-auto px-4 pb-16">
         {/* Page header */}
         <div className="pt-4 pb-8">
-          <span style={{ display: "inline-block", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#A8843F", background: "#F7F0E2", padding: "5px 12px", borderRadius: 99, marginBottom: 14 }}>Step {scheduleStepNum} · Schedule</span>
           <h1 style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em", color: "#181B20", lineHeight: 1.1 }}>
             When works for you?
           </h1>
@@ -337,11 +333,11 @@ export default function TenantSchedulePage() {
                       No available times on this date. Please choose another day.
                     </div>
                   ) : slots ? (
-                    <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
                       {slots.map((t) => (
                         <button key={t} type="button"
                           onClick={() => setSchedule({ preferredTime: t })}
-                          className="w-full py-3.5 px-5 rounded-xl text-sm font-medium border text-center transition-all duration-150"
+                          className="w-full py-3 px-3 rounded-xl text-sm font-medium border text-center transition-all duration-150"
                           style={preferredTime === t
                             ? { borderColor: P, backgroundColor: P, color: "white" }
                             : { borderColor: "#e5e7eb", color: "#374151" }}

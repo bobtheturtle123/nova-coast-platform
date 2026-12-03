@@ -1040,6 +1040,8 @@ export default function SettingsPage() {
   const [showNotesField,   setShowNotesField]   = useState(true);
   const [servicesExpanded, setServicesExpanded] = useState(false);
   const [showSavings,      setShowSavings]      = useState(true);
+  const [showPackageImages, setShowPackageImages] = useState(true);
+  const [showRetainers,     setShowRetainers]     = useState(true);
 
   // Cancel / reschedule fee state
   const [cancelFeeEnabled,    setCancelFeeEnabled]    = useState(false);
@@ -1233,6 +1235,8 @@ export default function SettingsPage() {
           }
           if (bc.servicesExpanded !== undefined) setServicesExpanded(bc.servicesExpanded);
           if (bc.showSavings !== undefined) setShowSavings(bc.showSavings);
+          if (bc.showPackageImages !== undefined) setShowPackageImages(bc.showPackageImages !== false);
+          if (bc.showRetainers !== undefined) setShowRetainers(bc.showRetainers !== false);
           if (bc.cancellation) {
             const c = bc.cancellation;
             if (c.feeEnabled    !== undefined) setCancelFeeEnabled(c.feeEnabled);
@@ -1469,6 +1473,8 @@ export default function SettingsPage() {
       fields: { propertyType: showPropertyType, squareFootage: showSqftField, notes: showNotesField },
       servicesExpanded,
       showSavings,
+      showPackageImages,
+      showRetainers,
       enableApn,
       requireServiceArea,
       autoConvertToListing,
@@ -2501,6 +2507,38 @@ export default function SettingsPage() {
             <button type="button" onClick={() => setShowSavings((v) => !v)}
               className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors ${showSavings ? "bg-[#3486cf]" : "bg-gray-200"}`}>
               <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${showSavings ? "translate-x-4" : "translate-x-0"}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Package step: show images */}
+        <div className="pt-4 border-t border-gray-100 mt-2">
+          <div className="flex items-center justify-between">
+            <div className="pr-4">
+              <span className="text-sm text-[#0F172A]">Show photos on package &amp; service cards</span>
+              <p className="text-xs text-gray-400 mt-0.5">
+                When on, package and service cards show any photos you&apos;ve uploaded for that product. Turn off for a cleaner, text-only layout. (Cards never show a photo unless one is uploaded for the product.)
+              </p>
+            </div>
+            <button type="button" onClick={() => setShowPackageImages((v) => !v)}
+              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors ${showPackageImages ? "bg-[#3486cf]" : "bg-gray-200"}`}>
+              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${showPackageImages ? "translate-x-4" : "translate-x-0"}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Package step: show ongoing plans */}
+        <div className="pt-4 border-t border-gray-100 mt-2">
+          <div className="flex items-center justify-between">
+            <div className="pr-4">
+              <span className="text-sm text-[#0F172A]">Show ongoing plans (retainers) on the booking form</span>
+              <p className="text-xs text-gray-400 mt-0.5">
+                When on, any active recurring plans appear as an optional section on the services step. Turn off to keep ongoing plans out of the standard booking flow (your plans and subscriptions are not deleted).
+              </p>
+            </div>
+            <button type="button" onClick={() => setShowRetainers((v) => !v)}
+              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors ${showRetainers ? "bg-[#3486cf]" : "bg-gray-200"}`}>
+              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${showRetainers ? "translate-x-4" : "translate-x-0"}`} />
             </button>
           </div>
         </div>

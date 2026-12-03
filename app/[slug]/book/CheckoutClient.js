@@ -115,7 +115,6 @@ export default function CheckoutClient() {
   const initLoadingRef = useRef(false);
   const beginFiredRef  = useRef(false);
 
-  const checkoutStepNum = Math.max(1, bookingSteps().indexOf("checkout") + 1);
   const fullAddress = [address, unit, city, state, zip].filter(Boolean).join(", ");
 
   // Business name that signs SMS / appears on consent (never "KyoriaOS").
@@ -418,7 +417,6 @@ export default function CheckoutClient() {
       <StepProgress current="checkout" />
       <div className="max-w-6xl mx-auto px-6 py-10 animate-fade-up">
         <div className="mb-8">
-          <span style={{ display: "inline-block", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#A8843F", background: "#F7F0E2", padding: "5px 12px", borderRadius: 99, marginBottom: 14 }}>Step {checkoutStepNum} · Checkout</span>
           <h1 style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em", color: "#181B20", lineHeight: 1.1 }} className="mb-2">Review &amp; confirm</h1>
           <p className="font-body text-gray-500">Confirm your details below — then {noUpfront ? "submit your request" : effectivePayFull ? "pay to lock in your shoot" : "pay your deposit to reserve your shoot"}.</p>
         </div>

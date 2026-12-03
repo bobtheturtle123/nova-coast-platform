@@ -16,10 +16,10 @@ const PROPERTY_TYPES = [
   { value: "luxury",      label: "Luxury Estate" },
 ];
 
-// Stage 1 of 4 — Property. The opening screen of the booking flow: address +
-// square footage captured together, no account required. Rendered by the entry
-// server component with the tenant catalog + optional booking form as props, so
-// it is the component that initializes the booking store for the whole flow.
+// Stage 1 of 4 — Property. The opening screen of the booking flow. Deliberately
+// minimal: a single address autocomplete + the interior square footage. Once an
+// address is chosen (or the customer opts into manual entry) the full address
+// fields reveal, pre-filled and editable. No account required.
 export default function PropertyClient({ slug, tenantId, tenantName, catalog, form = null }) {
   const router = useRouter();
   const {
@@ -37,6 +37,10 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
   const [zoneError,          setZoneError]          = useState(null);
   const [geocodeError,       setGeocodeError]       = useState(false);
   const [shownFields,        setShownFields]        = useState({ propertyType: true, squareFootage: true, notes: true });
+  // Progressive disclosure: the detail fields appear after an address is chosen,
+  // or when the customer chooses manual entry, or when they already have one
+  // (returning from a later step with city/zip already filled).
+  const [detailsOpen,        setDetailsOpen]        = useState(false);
 
   // Initialize the store for the whole flow + configure fields from the catalog.
   useEffect(() => {
@@ -56,6 +60,15 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
     if (catalog?.country) setTenantCountry(catalog.country);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, tenantId, tenantName, form, catalog]);
+
+  // Reveal the detail fields automatically when state already carries an address
+  // (e.g. the customer navigated back from Services).
+  useEffect(() => {
+    if ((city && city.trim()) || (zip && zip.trim()) || (address && address.trim())) {
+      setDetailsOpen(true);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function handleChange(e) {
     setProperty({ [e.target.name]: e.target.value });
@@ -78,16 +91,21 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
   const addressRequired = form ? form.propertyRequired !== false : true;
   const addressValid = addressRequired ? (address.trim() && city.trim() && zip.trim()) : true;
 
-  // Square footage is captured HERE now (stage 1). It's required for size-priced
-  // catalogs unless the form explicitly turns the sqft gate off (requireSqft ===
-  // false), in which case Services shows "From $…" prices and we confirm later.
+  // Square footage is a primary field, captured here. Required for size-priced
+  // catalogs unless the form explicitly disables the gate (requireSqft === false).
   const pricingMode  = catalog?.pricingConfig?.mode || "sqft";
   const needsSize    = pricingMode !== "flat";
-  const sqftRequired = shownFields.squareFootage && needsSize && form?.requireSqft !== false;
+  const showSqft     = shownFields.squareFootage && needsSize;
+  const sqftRequired = showSqft && form?.requireSqft !== false;
   const sqftValid    = sqftRequired ? String(squareFootage ?? "").trim() !== "" : true;
   const isValid      = addressValid && allRequiredFilled && sqftValid;
 
-  const sizeLabel = catalog?.pricingConfig?.unit === "sqm" ? "Square Meters" : "Square Footage";
+  const unitLabel = getMeasurementUnitLabel(catalog?.pricingConfig); // "sq ft" | "m²"
+  const sizeLabel = catalog?.pricingConfig?.unit === "sqm" ? "Property size" : "Property square footage";
+  const sizePlaceholder = catalog?.pricingConfig?.unit === "sqm" ? "e.g. 220" : "e.g. 2,400";
+
+  // Reveal detail fields on an address pick or manual-entry request.
+  const revealDetails = () => setDetailsOpen(true);
 
   async function handleContinue() {
     if (!isValid) return;
@@ -123,20 +141,23 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
     router.push(nextStep("property"));
   }
 
+  const stateLabel = tenantCountry === "CA" ? "Province" : tenantCountry === "AU" ? "State/Territory" : "State";
+  const zipLabel   = tenantCountry === "US" ? "ZIP" : "Postal Code";
+
   return (
     <>
       <StepProgress current="property" />
-      <div className="max-w-2xl mx-auto px-6 py-10 animate-fade-up">
-        <div className="mb-8">
-          <span style={{ display: "inline-block", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#A8843F", background: "#F7F0E2", padding: "5px 12px", borderRadius: 99, marginBottom: 14 }}>Step 1 · Property</span>
-          <h1 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", color: "#181B20", lineHeight: 1.08 }} className="mb-2">Let&apos;s book your shoot.</h1>
-          <p className="font-body text-gray-500">Tell us where the property is{needsSize ? " and roughly how big it is" : ""} — no account needed.</p>
+      <div className="max-w-xl mx-auto px-5 py-10 animate-fade-up">
+        <div className="mb-7 text-center">
+          <h1 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", color: "#181B20", lineHeight: 1.08 }} className="mb-2.5">Let&apos;s book your shoot.</h1>
+          <p className="font-body text-gray-500">Tell us a little about your listing to get started.</p>
         </div>
 
         <div className="card space-y-5">
+          {/* Address — single autocomplete first, details reveal after a pick */}
           <div>
             <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-              Street Address {addressRequired && <span className="text-red-400">*</span>}
+              Property address {addressRequired && <span className="text-red-400">*</span>}
             </label>
             <PlacesAutocomplete
               value={address}
@@ -152,46 +173,74 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
                 });
                 setZoneError(null);
                 setGeocodeError(false);
+                revealDetails();
               }}
-              placeholder="123 Sunset Blvd"
+              placeholder="Enter property address"
             />
-            <p className="text-xs text-gray-400 mt-1">Don&apos;t see your address? Just type it in — you can fill the city, state &amp; ZIP below.</p>
+            {!detailsOpen && (
+              <button type="button" onClick={revealDetails}
+                className="text-xs font-medium mt-1.5 hover:underline"
+                style={{ color: "var(--color-primary, #3486cf)" }}>
+                Can&apos;t find it? Enter address manually
+              </button>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                Apt / Unit <span className="text-gray-400 font-normal">(opt.)</span>
-              </label>
-              <input name="unit" value={unit} onChange={handleChange} placeholder="Apt 4B" className="input-field" />
+          {/* Revealed, pre-filled, editable detail fields */}
+          {detailsOpen && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 animate-fade-up">
+              <div className="col-span-2 sm:col-span-1">
+                <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
+                  Apt / Unit <span className="text-gray-400 font-normal">(opt.)</span>
+                </label>
+                <input name="unit" value={unit} onChange={handleChange} placeholder="Apt 4B" className="input-field" />
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
+                  City {addressRequired && <span className="text-red-400">*</span>}
+                </label>
+                <input name="city" value={city} onChange={handleChange} placeholder="San Diego" className="input-field" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-[#0F172A] mb-1.5">{stateLabel}</label>
+                <input name="state" value={state} onChange={handleChange}
+                  placeholder={tenantCountry === "CA" ? "ON" : tenantCountry === "GB" ? "" : "CA"}
+                  maxLength={tenantCountry === "US" ? 2 : 50} className="input-field uppercase" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
+                  {zipLabel} {addressRequired && <span className="text-red-400">*</span>}
+                </label>
+                <input name="zip" value={zip} onChange={handleChange}
+                  placeholder={tenantCountry === "CA" ? "M5V 3A5" : tenantCountry === "GB" ? "SW1A 1AA" : tenantCountry === "AU" ? "2000" : "92101"}
+                  maxLength={tenantCountry === "US" ? 5 : 10} className="input-field" />
+              </div>
             </div>
-            <div>
-              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                City {addressRequired && <span className="text-red-400">*</span>}
-              </label>
-              <input name="city" value={city} onChange={handleChange} placeholder="San Diego" className="input-field" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                {tenantCountry === "CA" ? "Province" : tenantCountry === "AU" ? "State/Territory" : "State"}
-              </label>
-              <input name="state" value={state} onChange={handleChange}
-                placeholder={tenantCountry === "CA" ? "ON" : tenantCountry === "GB" ? "" : "CA"}
-                maxLength={tenantCountry === "US" ? 2 : 50} className="input-field uppercase" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                {tenantCountry === "US" ? "ZIP" : "Postal Code"} {addressRequired && <span className="text-red-400">*</span>}
-              </label>
-              <input name="zip" value={zip} onChange={handleChange}
-                placeholder={tenantCountry === "CA" ? "M5V 3A5" : tenantCountry === "GB" ? "SW1A 1AA" : tenantCountry === "AU" ? "2000" : "92101"}
-                maxLength={tenantCountry === "US" ? 5 : 10} className="input-field" />
-            </div>
-          </div>
+          )}
 
-          {shownFields.propertyType && (
+          {/* Square footage — always visible primary field, with unit suffix */}
+          {showSqft && (
             <div>
-              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">Property Type</label>
+              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
+                {sizeLabel}{" "}
+                {sqftRequired && <span className="text-red-400">*</span>}
+              </label>
+              <div className="relative">
+                <input name="squareFootage" value={squareFootage} onChange={handleChange}
+                  placeholder={sizePlaceholder} type="number" inputMode="numeric"
+                  className="input-field pr-14" />
+                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-sm text-gray-400 font-medium pointer-events-none">
+                  {unitLabel}
+                </span>
+              </div>
+              <p className="text-xs text-gray-400 mt-1">Interior size — we use this to show exact pricing on the next step.</p>
+            </div>
+          )}
+
+          {/* Optional, config-driven fields — only once an address is in play */}
+          {detailsOpen && shownFields.propertyType && (
+            <div>
+              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">Property type</label>
               <select name="propertyType" value={propertyType} onChange={handleChange} className="input-field">
                 {PROPERTY_TYPES.map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>
@@ -200,23 +249,7 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
             </div>
           )}
 
-          {shownFields.squareFootage && needsSize && (
-            <div>
-              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                {sizeLabel}{" "}
-                {sqftRequired && <span className="text-red-400">*</span>}
-                <span className="text-gray-400 font-normal ml-1">
-                  (approximate, {getMeasurementUnitLabel(catalog?.pricingConfig)})
-                </span>
-              </label>
-              <input name="squareFootage" value={squareFootage} onChange={handleChange}
-                placeholder={catalog?.pricingConfig?.unit === "sqm" ? "220" : "2,400"} type="number" className="input-field" />
-              <p className="text-xs text-gray-400 mt-1">We use this to show exact pricing on the next step.</p>
-            </div>
-          )}
-
-          {/* Admin-configured custom fields */}
-          {configFields.map((field) => (
+          {detailsOpen && configFields.map((field) => (
             <div key={field.id}>
               <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
                 {field.label}
@@ -253,10 +286,10 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
             </div>
           ))}
 
-          {shownFields.notes && (
+          {detailsOpen && shownFields.notes && (
             <div>
               <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                Notes for the Photographer <span className="text-gray-400 font-normal ml-1">(optional)</span>
+                Notes for the photographer <span className="text-gray-400 font-normal ml-1">(optional)</span>
               </label>
               <textarea name="notes" value={notes} onChange={handleChange} rows={3}
                 placeholder="Gate code, parking instructions, anything we should know..."
@@ -264,26 +297,6 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
             </div>
           )}
         </div>
-
-        {/* Map preview */}
-        {lat && lng && (
-          <div className="mt-5 rounded-2xl overflow-hidden border border-gray-100 shadow-sm bg-white">
-            <iframe
-              title="Property location" width="100%" height="240"
-              style={{ border: 0, display: "block" }} loading="lazy"
-              src={`https://www.openstreetmap.org/export/embed.html?bbox=${lng - 0.008}%2C${lat - 0.005}%2C${lng + 0.008}%2C${lat + 0.005}&layer=mapnik&marker=${lat}%2C${lng}`}
-            />
-            <div className="flex items-center gap-2 px-4 py-3 border-t border-gray-100">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#A8843F" strokeWidth="2" className="flex-shrink-0">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a2 2 0 01-2.828 0l-4.243-4.243a8 8 0 1111.314 0z" />
-                <circle cx="12" cy="11" r="2.5" />
-              </svg>
-              <p className="text-sm font-medium text-[#181B20] truncate">
-                {address}{city ? `, ${city}` : ""}{state ? `, ${state}` : ""}
-              </p>
-            </div>
-          </div>
-        )}
 
         {geocodeError && (
           <div className="mt-4 bg-amber-50 border border-amber-200 rounded-lg p-4">
@@ -315,15 +328,16 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
           </div>
         )}
 
-        <div className="flex justify-end mt-8">
+        <div className="mt-7">
           <button
             onClick={handleContinue}
             disabled={!isValid || checking || !!zoneError}
-            className="btn-primary px-12 flex items-center gap-2"
+            className="btn-primary w-full flex items-center justify-center gap-2"
           >
             {checking && <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />}
             {checking ? "Checking…" : "View Services →"}
           </button>
+          <p className="text-center text-xs text-gray-400 mt-3">No account required. No payment until checkout.</p>
         </div>
       </div>
     </>
