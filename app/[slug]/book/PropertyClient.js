@@ -36,7 +36,11 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
   const [tenantCountry,      setTenantCountry]      = useState(catalog?.country || "US");
   const [zoneError,          setZoneError]          = useState(null);
   const [geocodeError,       setGeocodeError]       = useState(false);
-  const [shownFields,        setShownFields]        = useState({ propertyType: true, squareFootage: true, notes: true });
+  // Step 1 stays minimal by default: address + square footage only. Property
+  // type and photographer notes are OFF unless a tenant opts in via
+  // bookingConfig.fields ({ propertyType: true, notes: true }). Custom per-form
+  // fields are controlled entirely by the form's own customFields config.
+  const [shownFields,        setShownFields]        = useState({ propertyType: false, squareFootage: true, notes: false });
   // Progressive disclosure: the detail fields appear after an address is chosen,
   // or when the customer chooses manual entry, or when they already have one
   // (returning from a later step with city/zip already filled).

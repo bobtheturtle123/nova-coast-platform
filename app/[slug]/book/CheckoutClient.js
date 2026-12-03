@@ -127,8 +127,9 @@ export default function CheckoutClient() {
   const noUpfront     = formPayMode === "none";
   const effectivePayFull = formPayMode === "full" ? true : noUpfront ? false : (payFull || noDeposit);
 
-  // Tipping is tenant-configurable (default on). Nova Coast turns it off.
-  const tipsEnabled = catalog?.bookingConfig?.tipsEnabled !== false;
+  // Tipping is tenant-configurable and OFF by default — a studio opts in from
+  // Settings → Booking. Only ever offered before delivery (at checkout).
+  const tipsEnabled = catalog?.bookingConfig?.tipsEnabled === true;
 
   // Service agreement: form may supply its own, suppress it, or inherit tenant's.
   const formAgMode       = formConfig?.agreement?.mode || null;

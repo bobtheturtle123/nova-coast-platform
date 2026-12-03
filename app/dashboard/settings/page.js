@@ -748,8 +748,8 @@ export default function SettingsPage() {
   const [allowRevisionRequests,   setAllowRevisionRequests]   = useState(false);
   const [requireScheduleApproval, setRequireScheduleApproval] = useState(false);
   const [requireAgentPortal,      setRequireAgentPortal]      = useState(false);
-  // Pre-service tipping on checkout. Default ON (prior behavior); turn off per tenant.
-  const [tipsEnabled,             setTipsEnabled]             = useState(true);
+  // Pre-service tipping on checkout. Default OFF; a studio opts in per tenant.
+  const [tipsEnabled,             setTipsEnabled]             = useState(false);
   const [savingBooking, setSavingBooking] = useState(false);
 
   // Global job cost rates
@@ -1197,7 +1197,7 @@ export default function SettingsPage() {
           if (bc.autoConvertToListing !== undefined) setAutoConvertToListing(bc.autoConvertToListing);
           if (bc.allowRevisionRequests !== undefined) setAllowRevisionRequests(bc.allowRevisionRequests);
           if (bc.requireScheduleApproval !== undefined) setRequireScheduleApproval(bc.requireScheduleApproval);
-          if (bc.tipsEnabled !== undefined) setTipsEnabled(bc.tipsEnabled !== false);
+          if (bc.tipsEnabled !== undefined) setTipsEnabled(bc.tipsEnabled === true);
           if (bc.requireAgentPortal !== undefined) setRequireAgentPortal(bc.requireAgentPortal);
           if (bc.serviceAgreement) {
             setServiceAgreementEnabled(bc.serviceAgreement.enabled || false);

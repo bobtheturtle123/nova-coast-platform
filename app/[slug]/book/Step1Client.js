@@ -16,8 +16,12 @@ import { bookingAnalytics } from "@/lib/bookingAnalytics";
 // or records are involved, only the card heading.
 const displayName = (item) => (item?.displayName && item.displayName.trim()) || item?.name || "";
 
-// ─── Product details modal (opened only on demand via "View full details") ────
-function ProductLightbox({ item, images, price, services, onClose }) {
+// ─── Product details modal ───────────────────────────────────────────────────
+// Opens when a package is selected (or via "View full details"). Shows the full
+// deliverables list and — for packages — the eligible add-on upgrades inline, so
+// the customer can tack on extras without leaving the panel. `addonList` is the
+// set of upgrades for this item; selection state + toggling are live props.
+function ProductLightbox({ item, images, price, services, addonList = [], addonIds = [], onToggleAddon, priceFor, onClose }) {
   const [idx, setIdx] = useState(0);
   const includeNames = item.includeNames?.length
     ? item.includeNames
@@ -31,6 +35,9 @@ function ProductLightbox({ item, images, price, services, onClose }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [images.length, onClose]);
+
+  const BRAND = "var(--color-primary, #3486cf)";
+  const addonCount = addonList.filter((a) => addonIds.includes(a.id)).length;
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50" onClick={onClose} style={{ backdropFilter: "blur(3px)" }}>
@@ -63,12 +70,42 @@ function ProductLightbox({ item, images, price, services, onClose }) {
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {includeNames.map((name, i) => (
                   <li key={i} className="flex items-center gap-2 text-sm text-[#3C4046]">
-                    <span className="font-bold" style={{ color: "var(--color-primary, #3486cf)" }}>✓</span>{name}
+                    <span className="font-bold" style={{ color: BRAND }}>✓</span>{name}
                   </li>
                 ))}
               </ul>
             </div>
           )}
+
+          {/* Inline add-on upgrades — click to add/remove without leaving. */}
+          {addonList.length > 0 && (
+            <div className="mt-5 pt-5 border-t border-gray-100">
+              <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-wider mb-1">Optional upgrades</p>
+              <p className="text-xs text-gray-500 mb-3">Tap any upgrade to add it to your order.</p>
+              <div className="flex flex-col gap-2">
+                {addonList.map((a) => {
+                  const on = addonIds.includes(a.id);
+                  return (
+                    <button key={a.id} type="button" onClick={() => onToggleAddon && onToggleAddon(a)}
+                      className="flex items-center gap-3 w-full text-left p-3 rounded-xl border transition-colors"
+                      style={on ? { borderColor: BRAND, background: "color-mix(in srgb, var(--color-primary,#3486cf) 7%, #fff)" } : { borderColor: "#E5E7EB" }}>
+                      <span className="w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 text-white text-xs font-bold"
+                        style={on ? { background: BRAND } : { background: "#fff", border: "1.8px solid #D1D5DB", color: "transparent" }}>✓</span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-semibold text-[#181B20]">{displayName(a)}</span>
+                        {a.description && <span className="block text-xs text-gray-500 mt-0.5 line-clamp-2">{a.description}</span>}
+                      </span>
+                      {priceFor && <span className="text-sm font-bold text-[#181B20] flex-shrink-0">+{priceFor(a)}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <button onClick={onClose} className="mt-5 w-full h-12 rounded-xl text-white text-sm font-bold" style={{ background: BRAND }}>
+            {addonCount > 0 ? `Done — ${addonCount} upgrade${addonCount > 1 ? "s" : ""} added` : "Done"}
+          </button>
         </div>
       </div>
     </div>
@@ -204,7 +241,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   const store = useBookingStore();
   const {
     packageIds, serviceIds, addonIds, retainerIds, squareFootage, travelFee,
-    itemOptions, setItemOption,
+    itemOptions, setItemOption, setSquareFootage,
     togglePackage, toggleService, toggleAddon, toggleRetainer,
     hasSelections, setTenant, setForm, nextStep, prevStep, bookingSteps, setPricing,
   } = store;
@@ -274,8 +311,25 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
     if (item.mediaUrls?.length) return item.mediaUrls.filter((u) => u && !u.match(/\.(mp4|mov|webm)$/i));
     return [];
   }
-  function openDetails(item) {
-    setLightboxItem({ item, images: getImages(item), price: displayPrice(item) });
+  // Add-ons eligible to upsell alongside a specific package: anything the package
+  // doesn't already include, honoring an explicit showWith restriction.
+  function addonsForPackage(pk) {
+    const inc = new Set(pk.includes || []);
+    return (addons || []).filter((a) => {
+      if (inc.has(a.id)) return false;
+      const sw = Array.isArray(a.showWith) ? a.showWith.filter(Boolean) : [];
+      if (sw.length === 0) return true;
+      return sw.includes(pk.id);
+    });
+  }
+  // withAddons → surface the item's upgrade suggestions inside the panel.
+  function openDetails(item, withAddons = false) {
+    setLightboxItem({
+      item,
+      images: getImages(item),
+      price: displayPrice(item),
+      addonList: withAddons ? addonsForPackage(item) : [],
+    });
   }
 
   const anyPkgImages = packages.some((p) => getImages(p)[0]);
@@ -335,8 +389,13 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
 
   // Packages are mutually exclusive (single-select); services/add-ons multi.
   function selectPackage(pk) {
+    const wasOn = packageIds.includes(pk.id);
     togglePackage(pk.id);
-    if (!packageIds.includes(pk.id)) bookingAnalytics.packageSelected({ id: pk.id, amount: priceOf(pk) });
+    if (!wasOn) {
+      bookingAnalytics.packageSelected({ id: pk.id, amount: priceOf(pk) });
+      // Selecting opens the details panel with this package's upgrade options.
+      openDetails(pk, true);
+    }
   }
   function selectService(s) {
     toggleService(s.id);
@@ -437,6 +496,31 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
           )}
         </div>
 
+        {/* Size prompt — shown only when the catalog prices by size and none was
+            captured yet (e.g. a form that skips the Property step). When Property
+            runs, size arrives pre-filled and this is hidden. */}
+        {needsSize && !hasSqft && (
+          <section className="block first" style={{ marginTop: 22 }}>
+            <div style={{ border: "1.5px solid var(--line-2)", borderRadius: "var(--r)", background: "var(--brand-soft)", padding: "18px 20px", display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <div style={{ fontSize: 15, fontWeight: 800, color: "var(--ink)" }}>See pricing for your property</div>
+                <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 3 }}>
+                  Enter the {pricingMode === "photos" ? "number of photos" : pricingMode === "custom" ? customLabel : "interior square footage"} to show exact prices.
+                </div>
+              </div>
+              <div style={{ position: "relative", width: 190 }}>
+                <input type="number" inputMode="numeric" value={squareFootage}
+                  onChange={(e) => setSquareFootage(e.target.value)}
+                  placeholder={pricingMode === "photos" ? "e.g. 30" : isMetric ? "e.g. 220" : "e.g. 2,400"}
+                  style={{ width: "100%", height: 46, borderRadius: 11, border: "1.5px solid var(--line-2)", padding: "0 52px 0 14px", fontSize: 15, fontWeight: 600, background: "#fff", color: "var(--ink)" }} />
+                <span style={{ position: "absolute", right: 14, top: "50%", transform: "translateY(-50%)", fontSize: 13, color: "var(--muted)", fontWeight: 600, pointerEvents: "none" }}>
+                  {pricingMode === "photos" ? "photos" : pricingMode === "custom" ? customLabel : unitLabel}
+                </span>
+              </div>
+            </div>
+          </section>
+        )}
+
         {packages.length > 0 && services.length > 0 && (
           <div className="segctl" role="tablist">
             <button className={view === "packages" ? "on" : ""} onClick={() => setView("packages")}>Packages</button>
@@ -466,7 +550,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
                       <ul>{names.map((n, i) => <li key={i}>{CHECK}<span>{n}</span></li>)}</ul>
                     )}
                     <div className="cardspacer" />
-                    {hasDetails && <button className="detlink" onClick={() => openDetails(pk)}>{INFO}View full details</button>}
+                    {hasDetails && <button className="detlink" onClick={() => openDetails(pk, true)}>{INFO}View full details</button>}
                     <button className="selbtn" onClick={() => selectPackage(pk)}>{on ? <>{CHECK}Selected</> : "Select Package"}</button>
                   </div>
                 );
@@ -607,7 +691,17 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
       </div>
 
       {lightboxItem && (
-        <ProductLightbox item={lightboxItem.item} images={lightboxItem.images} price={lightboxItem.price} services={[...services, ...addons]} onClose={() => setLightboxItem(null)} />
+        <ProductLightbox
+          item={lightboxItem.item}
+          images={lightboxItem.images}
+          price={lightboxItem.price}
+          services={[...services, ...addons]}
+          addonList={lightboxItem.addonList || []}
+          addonIds={addonIds}
+          onToggleAddon={selectAddon}
+          priceFor={displayPrice}
+          onClose={() => setLightboxItem(null)}
+        />
       )}
     </div>
   );
