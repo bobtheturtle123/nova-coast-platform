@@ -44,36 +44,60 @@ const SPECIAL_VALUES = new Set(["golden-hour", "sunset", "twilight"]);
 // empty value, React forces the field back to empty, and the minutes can never
 // be set. Three discrete selects commit every change immediately. value and
 // onChange both use 24-hour "HH:MM".
-function CustomTimePicker({ value, onChange }) {
-  const has = /^\d{1,2}:\d{2}$/.test(value || "");
-  const h24 = has ? Number(value.split(":")[0]) : null;
-  const mm  = has ? value.split(":")[1] : null;
-  const mer = h24 == null ? "AM" : (h24 >= 12 ? "PM" : "AM");
-  const h12 = h24 == null ? "" : String(h24 % 12 || 12);
+function parseTimeParts(value) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(value || "");
+  if (!m) return { h12: "", mm: "", mer: "AM" };
+  const h24 = Number(m[1]);
+  return { h12: String(h24 % 12 || 12), mm: m[2], mer: h24 >= 12 ? "PM" : "AM" };
+}
 
-  const compose = (nh12, nmm, nmer) => {
-    if (!nh12 || nmm == null || nmm === "") return;
-    let H = Number(nh12) % 12;
-    if (nmer === "PM") H += 12;
-    onChange(`${String(H).padStart(2, "0")}:${nmm}`);
+// Discrete Hour / Minute / AM-PM picker. Holds its own draft state and only
+// commits (onChange) when the user clicks "Set", so a partial selection never
+// fires onChange — which previously let the parent step advance mid-pick and
+// unmount this control after a single selection.
+function CustomTimePicker({ value, onChange }) {
+  const init = parseTimeParts(value);
+  const [h12, setH12] = useState(init.h12);
+  const [mm, setMm]   = useState(init.mm);
+  const [mer, setMer] = useState(init.mer);
+
+  // Re-seed the draft whenever the committed value changes externally
+  // (e.g. the field is cleared via a "Change" button, or a preset slot is picked).
+  useEffect(() => {
+    const p = parseTimeParts(value);
+    setH12(p.h12); setMm(p.mm); setMer(p.mer);
+  }, [value]);
+
+  const ready = !!h12 && !!mm;
+  const commit = () => {
+    if (!ready) return;
+    let H = Number(h12) % 12;
+    if (mer === "PM") H += 12;
+    onChange(`${String(H).padStart(2, "0")}:${mm}`);
   };
 
   const selCls = "border border-gray-200 rounded-lg text-sm py-1.5 px-2 text-gray-700 bg-white focus:border-[#3486cf] focus:outline-none";
   return (
-    <div className="flex items-center gap-1.5">
-      <select className={selCls} value={h12} onChange={(e) => compose(e.target.value, mm ?? "00", mer)}>
+    <div className="flex items-center gap-1.5 flex-wrap">
+      <select className={selCls} value={h12} onChange={(e) => setH12(e.target.value)}>
         <option value="" disabled>Hr</option>
         {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
       </select>
       <span className="text-gray-400 font-semibold">:</span>
-      <select className={selCls} value={mm ?? ""} onChange={(e) => compose(h12 || "12", e.target.value, mer)}>
+      <select className={selCls} value={mm} onChange={(e) => setMm(e.target.value)}>
         <option value="" disabled>Min</option>
         {Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0")).map((m) => <option key={m} value={m}>{m}</option>)}
       </select>
-      <select className={selCls} value={mer} onChange={(e) => compose(h12 || "12", mm ?? "00", e.target.value)}>
+      <select className={selCls} value={mer} onChange={(e) => setMer(e.target.value)}>
         <option value="AM">AM</option>
         <option value="PM">PM</option>
       </select>
+      <button type="button" onClick={commit} disabled={!ready}
+        className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors ${
+          ready ? "bg-[#3486cf] text-white hover:bg-[#2b6fac]" : "bg-gray-100 text-gray-400 cursor-not-allowed"
+        }`}>
+        Set
+      </button>
     </div>
   );
 }

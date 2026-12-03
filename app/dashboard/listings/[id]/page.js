@@ -1687,8 +1687,20 @@ if (loading) return (
                       lat={booking.lat || undefined} lng={booking.lng || undefined} unit={tempUnit} />
                   </div>
                 )}
-                {/* Additional appointments */}
+                {/* Appointments — the primary shoot (Appt 1) plus any additional,
+                    numbered together so multi-appointment bookings read clearly. */}
                 <div className="pt-2.5 space-y-1.5">
+                  {(booking.additionalAppointments || []).length > 0 && (
+                    <>
+                      <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Appointments</p>
+                      <div className="flex items-center justify-between py-1">
+                        <span className="text-[12px] text-gray-600"><span className="font-semibold text-gray-400">Appt 1:</span> {booking.shootDate ? `${new Date(booking.shootDate.split("T")[0] + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}${booking.shootTime ? ` · ${valToLabel(booking.shootTime)}` : ""}` : "Not set"}</span>
+                        <button type="button"
+                          onClick={() => { setReschedApptIdx(null); setReschedDate(booking.shootDate?.split?.("T")?.[0] || ""); setReschedTime(booking.shootTime || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
+                          className="text-[11px] text-[#3486cf] font-semibold flex-shrink-0">Edit</button>
+                      </div>
+                    </>
+                  )}
                   {(booking.additionalAppointments || []).map((appt, i) => (
                     <div key={i} className="flex items-center justify-between py-1">
                       <span className="text-[12px] text-gray-500">Appt {i + 2}: {appt.date ? new Date(appt.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "TBD"}{appt.time ? ` · ${valToLabel(appt.time)}` : ""}</span>
