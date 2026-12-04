@@ -464,6 +464,7 @@ export default function ListingDetailPage() {
   const [agents,        setAgents]        = useState([]); // customer list for additional-agent autofill
   const [showAssignPicker, setShowAssignPicker] = useState(false);
   const [tab,        setTab]       = useState("overview");
+  const [wfExpanded, setWfExpanded] = useState(false); // mobile workflow timeline toggle
   const [showDeliver,  setShowDeliver]  = useState(false);
   const [delivering,   setDelivering]  = useState(false);
   const [emailSubject, setEmailSubject] = useState("");
@@ -1316,13 +1317,36 @@ if (loading) return (
   ];
   const readinessPct = Math.round((readinessItems.filter((x) => x.done).length / readinessItems.length) * 100);
 
+  // Section tabs — hoisted so both the desktop strip and the mobile <select>
+  // render from one source and share the same lazy-load side effects.
+  const listingTabs = [
+    { id: "overview",  label: "Overview" },
+    { id: "orders",    label: "Payments" },
+    { id: "gallery",   label: "Gallery" },
+    { id: "property",  label: "Property Site" },
+    { id: "marketing", label: "Marketing" },
+    { id: "revisions", label: "Revisions", badge: revisions ? revisions.filter((r) => r.status === "pending").length : 0 },
+    { id: "activity",  label: "Activity" },
+  ];
+  function selectTab(t) {
+    setTab(t);
+    if (t === "marketing" && !analytics) loadAnalytics();
+    if (t === "activity" && activityLog.length === 0) loadActivity();
+    if (t === "revisions" && revisions === null) loadRevisions();
+  }
+  // Progress for the collapsed mobile workflow summary.
+  const wfDoneCount = isDelivered ? STEPS.length : activeIdx;
+  const wfPct = Math.round((wfDoneCount / STEPS.length) * 100);
+
   return (
     <div className="min-h-screen" style={{ background: "#F7F8FA" }}>
-      {/* Breadcrumb */}
-      <div className="flex items-center gap-2 px-7 pt-4 pb-0" style={{ fontSize: 12, color: "#9CA3AF" }}>
-        <Link href="/dashboard/listings" className="hover:text-[#3486cf] transition-colors">Listings</Link>
-        <span style={{ color: "#D1D5DB" }}>/</span>
-        <span className="text-[#0F172A] font-medium truncate max-w-xs">{address}</span>
+      {/* Breadcrumb / Back to Listings */}
+      <div className="flex items-center gap-2 px-4 sm:px-7 pt-4 pb-0" style={{ fontSize: 13, color: "#9CA3AF" }}>
+        <Link href="/dashboard/listings" className="inline-flex items-center gap-1 hover:text-[#3486cf] transition-colors font-medium">
+          <span className="lg:hidden">←</span> <span>Listings</span>
+        </Link>
+        <span className="hidden lg:inline" style={{ color: "#D1D5DB" }}>/</span>
+        <span className="hidden lg:inline text-[#0F172A] font-medium truncate max-w-xs">{address}</span>
       </div>
 
       {/* Demo notice — sets expectations that this is a sample, view-only listing */}
@@ -1339,8 +1363,77 @@ if (loading) return (
         </div>
       )}
 
-      {/* Hero */}
-      <div className="mx-7 mt-3.5 rounded-[18px] overflow-hidden relative" style={{ height: 240, background: "#1f2733" }}>
+      {/* ── Mobile property header — all meta/actions OFF the cover photo ── */}
+      <div className="lg:hidden px-4 pt-3">
+        <div className="rounded-2xl overflow-hidden relative w-full" style={{ aspectRatio: "16 / 10", background: "#1f2733" }}>
+          {coverUrl
+            ? <img src={coverUrl} alt={address} className="absolute inset-0 w-full h-full object-cover" />
+            : <div className="absolute inset-0" style={{ background: "linear-gradient(135deg,#2c3a4d,#1a2230)" }} />}
+        </div>
+
+        {/* Listing ID + status */}
+        <div className="flex items-center gap-2 flex-wrap mt-3">
+          {booking.id && (
+            <span className="font-semibold rounded-full text-gray-600 bg-gray-100" style={{ fontSize: 11, padding: "4px 11px" }}>
+              #{booking.id.slice(-6).toUpperCase()}
+            </span>
+          )}
+          <WorkflowStatusBadge status={wfStatus} size="xs" />
+          {balanceDue && booking.remainingBalance > 0 && (
+            <span className="font-semibold rounded-full text-amber-700 bg-amber-50 border border-amber-200" style={{ fontSize: 11, padding: "4px 11px" }}>
+              Balance {formatCurrency(booking.remainingBalance, currency, locale)}
+            </span>
+          )}
+        </div>
+
+        {/* Address */}
+        <h1 className="mt-2 break-words [overflow-wrap:anywhere]" style={{ fontFamily: "'Playfair Display',serif", fontSize: 24, fontWeight: 700, color: "#0F172A", lineHeight: 1.15, letterSpacing: "-0.3px" }}>
+          {address}
+        </h1>
+
+        {/* sqft / beds / baths */}
+        <div className="flex items-center gap-2 mt-1.5 flex-wrap text-gray-500" style={{ fontSize: 14 }}>
+          {(booking.squareFootage || booking.sqft) && <span>{(booking.squareFootage || booking.sqft).toLocaleString()} sqft</span>}
+          {propSite.beds && <span>· {propSite.beds} BD</span>}
+          {propSite.baths && <span>· {propSite.baths} BA</span>}
+        </div>
+
+        {/* Action group — Upload Media lives here on mobile (out of the tabs) */}
+        <div className="flex flex-col gap-2 mt-3.5">
+          <div className="flex gap-2">
+            <button onClick={() => setShowDeliver(true)}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#3486cf] text-white font-semibold active:opacity-90"
+              style={{ minHeight: 44, fontSize: 14 }}>
+              {isDelivered ? "Re-Deliver" : "Deliver"}
+            </button>
+            <button onClick={openGalleryEditor}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white text-[#0F172A] font-semibold active:bg-gray-50"
+              style={{ minHeight: 44, fontSize: 14 }}>
+              <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+              Upload Media
+            </button>
+          </div>
+          <div className="flex gap-2">
+            <a href={`mailto:${booking.clientEmail}`} target="_blank" rel="noopener noreferrer"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white text-[#0F172A] font-semibold active:bg-gray-50"
+              style={{ minHeight: 44, fontSize: 14 }}>
+              <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
+              Email Client
+            </a>
+            {propSite.published && tenantSlug && (
+              <a href={`/${tenantSlug}/property/${id}`} target="_blank" rel="noopener noreferrer"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white text-[#0F172A] font-semibold active:bg-gray-50"
+                style={{ minHeight: 44, fontSize: 14 }}>
+                <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
+                View Site
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Hero (desktop) */}
+      <div className="hidden lg:block mx-7 mt-3.5 rounded-[18px] overflow-hidden relative" style={{ height: 240, background: "#1f2733" }}>
         {coverUrl
           ? <img src={coverUrl} alt={address} className="absolute inset-0 w-full h-full object-cover" />
           : <div className="absolute inset-0" style={{ background: "linear-gradient(135deg,#2c3a4d,#1a2230)" }} />}
@@ -1404,12 +1497,58 @@ if (loading) return (
       </div>
 
       {/* Workflow Stepper */}
-      <div className="mx-7 mt-4 bg-white rounded-2xl border border-gray-200" style={{ padding: "18px 22px" }}>
-        <div className="flex items-center justify-between mb-4">
+      <div className="mx-4 lg:mx-7 mt-4 bg-white rounded-2xl border border-gray-200 p-4 lg:p-[18px_22px]">
+        <div className="hidden lg:flex items-center justify-between mb-4">
           <span style={{ fontSize: 11, fontWeight: 700, color: "#6B7280", letterSpacing: "0.08em", textTransform: "uppercase" }}>Workflow</span>
           <span style={{ fontSize: 12, color: "#6B7280" }}>Next: <b style={{ color: "#0F172A" }}>{nextHint}</b></span>
         </div>
-        <div className="flex items-start">
+
+        {/* ── Mobile: collapsible workflow ── */}
+        <div className="lg:hidden">
+          {!wfExpanded ? (
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <span style={{ fontSize: 15, fontWeight: 600, color: "#0F172A" }}>
+                  {isDelivered ? "Workflow completed" : (STEPS[activeIdx]?.label || "Workflow")}
+                </span>
+                <span style={{ fontSize: 13, color: "#6B7280" }}>{wfDoneCount}/{STEPS.length}</span>
+              </div>
+              <div className="w-full rounded-full bg-gray-100 overflow-hidden" style={{ height: 6 }}>
+                <div style={{ height: "100%", borderRadius: 9999, background: "#059669", width: `${wfPct}%`, transition: "width .3s" }} />
+              </div>
+              {!isDelivered && <p className="mt-2.5" style={{ fontSize: 13, color: "#6B7280" }}>Next: <b style={{ color: "#0F172A" }}>{nextHint}</b></p>}
+              <button onClick={() => setWfExpanded(true)} className="mt-2 font-semibold text-[#3486cf]" style={{ fontSize: 13 }}>View workflow →</button>
+            </div>
+          ) : (
+            <div>
+              <ol>
+                {STEPS.map((step, i) => {
+                  const state = isDelivered ? "done" : i < activeIdx ? "done" : i === activeIdx ? "active" : "none";
+                  return (
+                    <li key={i} className="flex gap-3 relative pb-4 last:pb-0">
+                      {i < STEPS.length - 1 && (
+                        <div className="absolute" style={{ left: 13, top: 26, bottom: 0, width: 1.6, background: state === "done" ? "#059669" : "#E5E7EB" }} />
+                      )}
+                      <div className="w-7 h-7 rounded-full flex items-center justify-center relative z-10 text-xs font-bold flex-shrink-0" style={{
+                        background: state === "done" ? "#059669" : "#fff",
+                        border: state === "done" ? "1.6px solid #059669" : state === "active" ? "1.6px solid #3486cf" : "1.6px solid #E5E7EB",
+                        color: state === "done" ? "#fff" : state === "active" ? "#3486cf" : "#9CA3AF",
+                      }}>{state === "done" ? "✓" : i + 1}</div>
+                      <div className="min-w-0 pt-0.5">
+                        <p className="break-words" style={{ fontSize: 15, fontWeight: 600, color: state === "none" ? "#9CA3AF" : "#0F172A" }}>{step.label}</p>
+                        {step.sub && <p className="text-gray-400 break-words [overflow-wrap:anywhere]" style={{ fontSize: 12 }}>{step.sub}</p>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+              <button onClick={() => setWfExpanded(false)} className="mt-1 font-semibold text-[#3486cf]" style={{ fontSize: 13 }}>Collapse ↑</button>
+            </div>
+          )}
+        </div>
+
+        {/* ── Desktop: horizontal stepper ── */}
+        <div className="hidden lg:flex items-start">
           {STEPS.map((step, i) => {
             const state = isDelivered ? "done" : i < activeIdx ? "done" : i === activeIdx ? "active" : "none";
             return (
@@ -1436,23 +1575,20 @@ if (loading) return (
       {/* Sticky Tabs — the strip scrolls horizontally on phones instead of
           overflowing the page; Upload wraps below when space runs out. */}
       <div className="bg-white border-b border-gray-200 sticky top-0 z-10 mt-4 px-4 sm:px-7">
-        <div className="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+        {/* Mobile: full-width section selector (preserves every tab + active state) */}
+        <div className="lg:hidden py-2.5">
+          <select value={tab} onChange={(e) => selectTab(e.target.value)}
+            className="input-field w-full" style={{ fontSize: 16 }} aria-label="Listing section">
+            {listingTabs.map((t) => (
+              <option key={t.id} value={t.id}>{t.label}{t.badge > 0 ? ` (${t.badge})` : ""}</option>
+            ))}
+          </select>
+        </div>
+        {/* Desktop: horizontal tab strip */}
+        <div className="hidden lg:flex items-center justify-between gap-2">
           <div className="flex gap-0 overflow-x-auto whitespace-nowrap min-w-0 flex-1 -mb-px">
-            {[
-              { id: "overview",  label: "Overview" },
-              { id: "orders",    label: "Payments" },
-              { id: "gallery",   label: "Gallery" },
-              { id: "property",  label: "Property Site" },
-              { id: "marketing", label: "Marketing" },
-              { id: "revisions", label: "Revisions", badge: revisions ? revisions.filter((r) => r.status === "pending").length : 0 },
-              { id: "activity",  label: "Activity" },
-            ].map((t) => (
-              <button key={t.id} onClick={() => {
-                setTab(t.id);
-                if (t.id === "marketing" && !analytics) loadAnalytics();
-                if (t.id === "activity" && activityLog.length === 0) loadActivity();
-                if (t.id === "revisions" && revisions === null) loadRevisions();
-              }}
+            {listingTabs.map((t) => (
+              <button key={t.id} onClick={() => selectTab(t.id)}
                 className={`flex-shrink-0 px-4 py-3.5 text-sm font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${tab === t.id ? "border-[#3486cf] text-[#3486cf]" : "border-transparent text-gray-400 hover:text-gray-600"}`}>
                 {t.label}
                 {t.badge > 0 && <span style={{ background: "#ef4444", color: "#fff", fontSize: 10, fontWeight: 700, borderRadius: 9999, padding: "1px 6px" }}>{t.badge}</span>}
@@ -1467,7 +1603,7 @@ if (loading) return (
         </div>
       </div>
 
-      <div className="px-7 py-5 max-w-[1200px]">
+      <div className="px-4 sm:px-7 py-5 max-w-[1200px]">
         {/* Scheduled delivery banner */}
         {gallery?.scheduledDelivery && ["pending", "processing", "error"].includes(gallery.scheduledDelivery.status) && (() => {
           const status = gallery.scheduledDelivery.status;
@@ -1544,24 +1680,28 @@ if (loading) return (
                     {booking.clientPhone && <p className="text-gray-500" style={{ fontSize: 12.5 }}>{booking.clientPhone}</p>}
                   </div>
                 </div>
-                <div className="flex gap-2 mt-3.5">
-                  {booking.clientEmail && (
-                    <a href={`mailto:${booking.clientEmail}`} target="_blank" rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
-                      <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
-                      Email
-                    </a>
-                  )}
-                  {booking.clientPhone && (
-                    <a href={`tel:${booking.clientPhone}`}
-                      className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
-                      <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>
-                      Call
-                    </a>
+                <div className="mt-3.5 space-y-2">
+                  {(booking.clientEmail || booking.clientPhone) && (
+                    <div className="flex gap-2">
+                      {booking.clientEmail && (
+                        <a href={`mailto:${booking.clientEmail}`} target="_blank" rel="noopener noreferrer"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold px-3 py-2.5 sm:py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
+                          <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
+                          Email
+                        </a>
+                      )}
+                      {booking.clientPhone && (
+                        <a href={`tel:${booking.clientPhone}`}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold px-3 py-2.5 sm:py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
+                          <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>
+                          Call
+                        </a>
+                      )}
+                    </div>
                   )}
                   <button onClick={() => sendAgentAccess(true)} disabled={sendingAgentAccess}
-                    className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
-                    <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
+                    className="w-full inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold px-3 py-2.5 sm:py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
+                    <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
                     {sendingAgentAccess ? "Sending…" : "Send Portal Access"}
                   </button>
                 </div>

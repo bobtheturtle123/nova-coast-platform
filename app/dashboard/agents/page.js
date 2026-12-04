@@ -699,11 +699,11 @@ export default function AgentsPage() {
       : `Group: ${teams.find((t) => t.id === selectedGroup)?.name || ""}`;
 
   return (
-    <div style={{ maxWidth: 1280, margin: "0 auto", padding: "24px 28px 40px" }}>
+    <div className="px-4 sm:px-7 pt-6 pb-10" style={{ maxWidth: 1280, margin: "0 auto" }}>
 
       {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <div className="flex items-start justify-between gap-4 mb-5">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-5">
+        <div className="min-w-0">
           <h1 className="page-title">Customers</h1>
           <p className="page-subtitle">
             {agents.length} customer{agents.length !== 1 ? "s" : ""}
@@ -711,25 +711,34 @@ export default function AgentsPage() {
             {addedThisMonth > 0 && ` · ${addedThisMonth} added this month`}
           </p>
         </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
+
+        {/* Desktop: full action row */}
+        <div className="hidden sm:flex items-center gap-2 flex-shrink-0">
           {agents.length > 0 && (
-            <button onClick={exportCustomersCSV}
-              className="btn-outline text-sm px-3.5 py-2">
-              Export CSV
-            </button>
+            <button onClick={exportCustomersCSV} className="btn-outline text-sm px-3.5 py-2">Export CSV</button>
           )}
-          <button onClick={() => setShowImport(true)}
-            className="btn-outline text-sm px-3.5 py-2">
-            Import Customers
-          </button>
-          <button onClick={() => { setEditingTeam(null); setShowTeamModal(true); }}
-            className="btn-outline text-sm px-3.5 py-2">
-            + New team
-          </button>
+          <button onClick={() => setShowImport(true)} className="btn-outline text-sm px-3.5 py-2">Import Customers</button>
+          <button onClick={() => { setEditingTeam(null); setShowTeamModal(true); }} className="btn-outline text-sm px-3.5 py-2">+ New team</button>
+          <button onClick={() => { setEditing(null); setShowModal(true); }} className="btn-primary text-sm px-3.5 py-2">+ New customer</button>
+        </div>
+
+        {/* Mobile: primary action + overflow menu */}
+        <div className="flex sm:hidden items-center gap-2">
           <button onClick={() => { setEditing(null); setShowModal(true); }}
-            className="btn-primary text-sm px-3.5 py-2">
+            className="btn-primary flex-1 justify-center" style={{ minHeight: 44, fontSize: 14 }}>
             + New customer
           </button>
+          <details className="relative">
+            <summary className="btn-outline list-none cursor-pointer select-none flex items-center justify-center [&::-webkit-details-marker]:hidden"
+              style={{ minHeight: 44, minWidth: 44, padding: "0 12px", fontSize: 18 }} aria-label="More actions">⋯</summary>
+            <div className="absolute right-0 mt-1 z-30 bg-white border border-gray-200 rounded-xl shadow-lg py-1 w-52 overflow-hidden">
+              {agents.length > 0 && (
+                <button onClick={exportCustomersCSV} className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50">Export CSV</button>
+              )}
+              <button onClick={() => setShowImport(true)} className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50">Import Customers</button>
+              <button onClick={() => { setEditingTeam(null); setShowTeamModal(true); }} className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50">+ New team</button>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -746,7 +755,7 @@ export default function AgentsPage() {
           <button onClick={() => setShowModal(true)} className="btn-primary text-sm px-5 py-2">+ Add First Customer</button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:[grid-template-columns:1.1fr_1.1fr_1.6fr]" style={{ gap: 14, marginBottom: 20 }}>
+        <div className="grid grid-cols-2 md:[grid-template-columns:1.1fr_1.1fr_1.6fr]" style={{ gap: 14, marginBottom: 20 }}>
 
           {/* Navy — Total Customers */}
           <div style={{
@@ -784,6 +793,7 @@ export default function AgentsPage() {
           {topAgent ? (
             <button
               onClick={() => { setEditing(topAgent); setShowModal(true); }}
+              className="col-span-2 md:col-span-1"
               style={{
                 position: "relative", overflow: "hidden",
                 background: "#fff", border: "1px solid #E9ECF0", borderRadius: 16,
@@ -819,7 +829,7 @@ export default function AgentsPage() {
               </div>
             </button>
           ) : (
-            <div style={{ background: "#fff", border: "1px solid #E9ECF0", borderRadius: 16, padding: "18px 20px" }}>
+            <div className="col-span-2 md:col-span-1" style={{ background: "#fff", border: "1px solid #E9ECF0", borderRadius: 16, padding: "18px 20px" }}>
               <p style={{ fontSize: 10.5, fontWeight: 700, color: "#6B7280", letterSpacing: "0.08em", textTransform: "uppercase" }}>Top Customer</p>
               <p style={{ fontSize: 13, color: "#9CA3AF", marginTop: 8 }}>No data yet</p>
             </div>
@@ -831,8 +841,8 @@ export default function AgentsPage() {
       {agents.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-[18px] items-start">
 
-          {/* Groups rail */}
-          <div style={{ background: "#fff", border: "1px solid var(--border-subtle)", borderRadius: 14, padding: 14 }}>
+          {/* Groups rail (desktop; mobile uses the group selector in the toolbar) */}
+          <div className="hidden md:block" style={{ background: "#fff", border: "1px solid var(--border-subtle)", borderRadius: 14, padding: 14 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 6px 10px" }}>
               <span style={{ fontSize: 10.5, fontWeight: 700, color: "#6B7280", letterSpacing: "0.08em", textTransform: "uppercase" }}>Groups</span>
               <button onClick={() => { setEditingTeam(null); setShowTeamModal(true); }}
@@ -886,11 +896,11 @@ export default function AgentsPage() {
           {/* Table area */}
           <div>
             {/* Toolbar */}
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 mb-3">
               {/* Search */}
-              <div style={{
-                flex: 1, maxWidth: 420, display: "flex", alignItems: "center", gap: 9,
-                height: 36, padding: "0 14px",
+              <div className="w-full sm:w-auto sm:flex-1 sm:max-w-[420px] h-11 sm:h-9" style={{
+                display: "flex", alignItems: "center", gap: 9,
+                padding: "0 14px",
                 background: "#fff", border: "1px solid var(--border-subtle)", borderRadius: 9,
               }}>
                 <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" style={{ color: "#9CA3AF", flexShrink: 0 }}>
@@ -900,16 +910,18 @@ export default function AgentsPage() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search by name, email, or company…"
-                  style={{ flex: 1, border: "none", outline: "none", fontSize: 13, color: "#0F172A", background: "transparent", fontFamily: "inherit" }}
+                  className="text-base sm:text-[13px]"
+                  style={{ flex: 1, minWidth: 0, border: "none", outline: "none", color: "#0F172A", background: "transparent", fontFamily: "inherit" }}
                 />
               </div>
 
               {/* Sort */}
               <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}
+                className="w-full sm:w-auto h-11 sm:h-9 text-base sm:text-[12.5px]"
                 style={{
-                  height: 36, padding: "0 14px", background: "#fff",
+                  padding: "0 14px", background: "#fff",
                   border: "1px solid var(--border-subtle)", borderRadius: 9,
-                  fontSize: 12.5, color: "#0F172A", cursor: "pointer",
+                  color: "#0F172A", cursor: "pointer",
                   fontFamily: "inherit", outline: "none",
                 }}>
                 <option value="orders">Sort: Most orders</option>
@@ -923,10 +935,11 @@ export default function AgentsPage() {
               <select
                 value={selectedGroup === null ? "" : selectedGroup}
                 onChange={(e) => setSelectedGroup(e.target.value === "" ? null : e.target.value)}
+                className="w-full sm:w-auto h-11 sm:h-9 text-base sm:text-[12.5px]"
                 style={{
-                  height: 36, padding: "0 14px", background: "#fff",
+                  padding: "0 14px", background: "#fff",
                   border: "1px solid var(--border-subtle)", borderRadius: 9,
-                  fontSize: 12.5, color: "#0F172A", cursor: "pointer",
+                  color: "#0F172A", cursor: "pointer",
                   fontFamily: "inherit", outline: "none",
                 }}>
                 <option value="">Group: All</option>
@@ -946,7 +959,8 @@ export default function AgentsPage() {
                 </button>
               </div>
             ) : (
-              <div style={{ background: "#fff", border: "1px solid var(--border-subtle)", borderRadius: 14, overflow: "hidden" }}>
+              <>
+              <div className="hidden md:block" style={{ background: "#fff", border: "1px solid var(--border-subtle)", borderRadius: 14, overflow: "hidden" }}>
                 {/* Table header */}
                 <div style={{
                   display: "grid", gridTemplateColumns: COLS,
@@ -1040,6 +1054,42 @@ export default function AgentsPage() {
                   );
                 })}
               </div>
+
+              {/* ── Mobile: customer list (one container, separated rows) ── */}
+              <div className="md:hidden bg-white overflow-hidden" style={{ border: "1px solid var(--border-subtle)", borderRadius: 14 }}>
+                {filtered.map((agent) => {
+                  const groupName = agentGroupName(agent.id);
+                  return (
+                    <button
+                      key={agent.id}
+                      onClick={() => { setEditing(agent); setShowModal(true); }}
+                      className="w-full text-left flex items-start gap-3 px-4 py-3 border-b last:border-b-0 active:bg-gray-50"
+                      style={{ borderColor: "#F4F6F8" }}>
+                      <div className="flex-shrink-0 rounded-full flex items-center justify-center text-white font-bold"
+                        style={{ width: 40, height: 40, background: avatarColor(agent.name || ""), fontSize: 14 }}>
+                        {initials(agent.name || "?")}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-[#0F172A] truncate" style={{ fontSize: 15 }}>{agent.name}</p>
+                        <p className="text-gray-400 truncate" style={{ fontSize: 13 }}>{agent.company || agent.email}</p>
+                        <div className="flex items-center gap-x-2 gap-y-1 mt-1.5 flex-wrap" style={{ fontSize: 12.5, color: "#6B7280" }}>
+                          {groupName && (
+                            <span style={{
+                              display: "inline-flex", alignItems: "center", padding: "2px 9px", borderRadius: 99,
+                              fontSize: 11, fontWeight: 600, background: "var(--accent-50)",
+                              color: "var(--info-text, #1E5A8A)", border: "1px solid var(--accent-100)",
+                            }}>{groupName}</span>
+                          )}
+                          <span>{agent.totalOrders || 0} order{(agent.totalOrders || 0) !== 1 ? "s" : ""}</span>
+                          {canViewRevenue && <span>· ${(agent.totalSpent || 0).toLocaleString()}</span>}
+                        </div>
+                      </div>
+                      <span className="flex-shrink-0 self-center text-gray-300" style={{ fontSize: 22, lineHeight: 1 }}>›</span>
+                    </button>
+                  );
+                })}
+              </div>
+              </>
             )}
           </div>
         </div>

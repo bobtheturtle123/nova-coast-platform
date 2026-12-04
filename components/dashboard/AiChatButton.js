@@ -67,8 +67,8 @@ export default function AiChatButton() {
     <>
       {/* Chat panel */}
       {open && (
-        <div className="fixed bottom-20 right-5 z-50 w-80 sm:w-96 bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col"
-          style={{ maxHeight: "calc(100vh - 120px)" }}>
+        <div className="fixed right-3 sm:right-5 z-50 w-[calc(100vw-1.5rem)] sm:w-96 max-w-sm bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col"
+          style={{ bottom: "calc(5rem + env(safe-area-inset-bottom))", maxHeight: "calc(100dvh - 140px)" }}>
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 bg-[#3486cf] rounded-t-xl">
             <div className="flex items-center gap-2">
@@ -161,7 +161,8 @@ export default function AiChatButton() {
       {/* Floating button */}
       <button
         onClick={() => setOpen((v) => !v)}
-        className="fixed bottom-5 right-5 z-50 w-12 h-12 bg-[#3486cf] text-white rounded-full shadow-lg hover:bg-[#3486cf]/90 transition-all flex items-center justify-center"
+        className="fixed right-5 z-50 w-12 h-12 bg-[#3486cf] text-white rounded-full shadow-lg hover:bg-[#3486cf]/90 transition-all flex items-center justify-center"
+        style={{ bottom: "calc(1.25rem + env(safe-area-inset-bottom))" }}
         title="KyoriaOS Assistant"
       >
         {open ? (
