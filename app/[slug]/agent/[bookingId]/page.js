@@ -1,8 +1,13 @@
 import { adminDb } from "@/lib/firebase-admin";
 import { getTenantBySlug } from "@/lib/tenants";
+import { bookingBelongsToAgent } from "@/lib/bookingContacts";
+import { getSqftTier, getItemPrice, roundMoney } from "@/lib/catalogUtils";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import AgentBookingClient from "./AgentBookingClient";
+
+// Private portal page — never let search engines index it or cache a token.
+export const metadata = { robots: { index: false, follow: false } };
 
 export default async function AgentBookingPage({ params, searchParams }) {
   const { slug, bookingId } = params;
@@ -34,8 +39,11 @@ export default async function AgentBookingPage({ params, searchParams }) {
   if (!bookingDoc.exists) return <ErrorScreen message="Listing not found." />;
 
   const bookingData = bookingDoc.data();
-  // Verify the agent owns this booking
-  if (bookingData.clientEmail?.toLowerCase() !== agent.email?.toLowerCase()) {
+  // Verify the agent owns this booking. Use the shared ownership check (primary
+  // client email + denormalized clientEmails[] + additional clients) so an
+  // additional agent who sees this listing on the hub can also open it — the
+  // old clientEmail-only check wrongly denied those agents.
+  if (!bookingBelongsToAgent(bookingData, agent.email)) {
     return <ErrorScreen message="You don't have access to this listing." />;
   }
 
@@ -89,8 +97,73 @@ export default async function AgentBookingPage({ params, searchParams }) {
     depositAmount:    bookingData.depositAmount    || 0,
     remainingBalance: bookingData.remainingBalance || 0,
     packageId:       bookingData.packageId   || null,
+    packageIds:      bookingData.packageIds  || [],
     serviceIds:      bookingData.serviceIds  || [],
     addonIds:        bookingData.addonIds    || [],
+  };
+
+  // ── Resolve invoice line items to real product names ───────────────────────
+  // The invoice tab used to print raw Firestore IDs (e.g. "Package — a3f9…").
+  // Resolve every package/service/add-on id to its actual catalog name and
+  // price, reading ALL products (including inactive/retired ones) so historical
+  // orders still name the exact item purchased. Prices are recomputed with the
+  // same sqft tier + quantity option the order was priced on, then reconciled
+  // against the authoritative stored totals.
+  const [pkgSnap, svcSnap, addonSnap] = await Promise.all([
+    adminDb.collection("tenants").doc(tenant.id).collection("packages").get(),
+    adminDb.collection("tenants").doc(tenant.id).collection("services").get(),
+    adminDb.collection("tenants").doc(tenant.id).collection("addons").get(),
+  ]);
+  const catalogItem = {};
+  const indexDocs = (snap, type) => snap.docs.forEach((d) => {
+    const x = d.data();
+    const entry = { name: x.name || null, price: x.price, priceTiers: x.priceTiers || null, quantityOptions: x.quantityOptions || null, type };
+    catalogItem[d.id] = entry;
+    if (x.id) catalogItem[x.id] = entry; // some ids are stored on the doc body too
+  });
+  indexDocs(pkgSnap, "package");
+  indexDocs(svcSnap, "service");
+  indexDocs(addonSnap, "addon");
+  // Synthetic "custom-domain" add-on isn't in the addons collection.
+  const dc = tenant.customDomainCharge;
+  if (dc?.enabled && Number(dc.amount) > 0) {
+    catalogItem["custom-domain"] = { name: "Custom Website Domain", price: Math.round(Number(dc.amount)), type: "addon" };
+  }
+
+  const tier         = getSqftTier(bookingData.squareFootage, tenant.pricingConfig);
+  const itemOptions  = bookingData.itemOptions      || {};
+  const optionLabels = bookingData.itemOptionLabels || {};
+  const typeLabel    = { package: "Package", service: "Service", addon: "Add-on" };
+  const resolveLine  = (id, kind) => {
+    const it = catalogItem[id];
+    const base = it?.name || typeLabel[kind] || "Item";
+    const label = optionLabels[id] ? `${base} — ${optionLabels[id]}` : base;
+    const amount = it ? roundMoney(getItemPrice(it, tier, itemOptions[id])) : null;
+    return { type: kind, label, amount };
+  };
+  const pkgIds = (bookingData.packageIds && bookingData.packageIds.length)
+    ? bookingData.packageIds
+    : (bookingData.packageId ? [bookingData.packageId] : []);
+  const lineItems = [
+    ...pkgIds.map((id) => resolveLine(id, "package")),
+    ...(bookingData.serviceIds || []).map((id) => resolveLine(id, "service")),
+    ...(bookingData.addonIds   || []).map((id) => resolveLine(id, "addon")),
+  ];
+
+  const discountAmt = roundMoney((bookingData.promoDiscount || 0) + (bookingData.partnerDiscount || 0));
+  const invoice = {
+    lineItems,
+    travelFee:        roundMoney(bookingData.travelFee || 0),
+    discount:         discountAmt,
+    discountLabel:    bookingData.promoCode
+      ? `Promo (${bookingData.promoCode})`
+      : (bookingData.partnerDiscountLabel || (bookingData.partnerDiscount > 0 ? "Partner discount" : "Discount")),
+    total:            roundMoney(bookingData.totalPrice || 0),
+    deposit:          roundMoney(bookingData.depositAmount || 0),
+    remainingBalance: roundMoney(bookingData.remainingBalance || 0),
+    depositPaid:      !!bookingData.depositPaid,
+    balancePaid:      !!bookingData.balancePaid,
+    paidInFull:       !!bookingData.paidInFull,
   };
 
   // Check if revision requests are enabled
@@ -160,6 +233,7 @@ export default async function AgentBookingPage({ params, searchParams }) {
   return (
     <AgentBookingClient
       booking={booking}
+      invoice={invoice}
       gallery={gallery}
       branding={branding}
       slug={slug}

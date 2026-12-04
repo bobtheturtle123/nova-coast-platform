@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { LISTING_STATUSES } from "@/lib/listingFields";
 
 /*
   PrintStudio — self-service print marketing for agents.
-  3 postcard designs (6×4") + 3 flyer/brochure designs (8.5×11"), each live-
+  3 postcard designs (6×4") + 4 flyer/brochure designs (8.5×11"), each live-
   editable, exported to PDF via the browser's print dialog ("Save as PDF").
 
   Every template is built with CSS *container query units* (cqw/cqh) so the
@@ -16,13 +17,14 @@ const TEMPLATES = [
   { id: "pc-just-listed", kind: "postcard", name: "Just Listed",  w: 6,   h: 4,    desc: "Bold photo + info bar" },
   { id: "pc-split",       kind: "postcard", name: "Split",        w: 6,   h: 4,    desc: "Photo left, details right" },
   { id: "pc-overlay",     kind: "postcard", name: "Overlay",      w: 6,   h: 4,    desc: "Full-bleed with text" },
+  { id: "fl-brochure",    kind: "flyer",    name: "Brochure",     w: 8.5, h: 11,   desc: "Luxury serif layout" },
   { id: "fl-classic",     kind: "flyer",    name: "Classic",      w: 8.5, h: 11,   desc: "Hero + photo strip" },
   { id: "fl-grid",        kind: "flyer",    name: "Gallery Grid", w: 8.5, h: 11,   desc: "Photo grid + rail" },
   { id: "fl-editorial",   kind: "flyer",    name: "Editorial",    w: 8.5, h: 11,   desc: "Big type, features" },
 ];
 
-export default function PrintStudio({ pw = {}, address = "", photos = [], qrUrl = "", websiteUrl = "", primary = "#3486cf" }) {
-  const [tplId, setTplId] = useState(TEMPLATES[3].id); // default to a flyer
+export default function PrintStudio({ pw = {}, address = "", photos = [], qrUrl = "", websiteUrl = "", primary = "#3486cf", accent = "#c9a96e" }) {
+  const [tplId, setTplId] = useState(TEMPLATES[3].id); // default to the Brochure
   const tpl = TEMPLATES.find((t) => t.id === tplId) || TEMPLATES[0];
 
   const [data, setData] = useState({
@@ -32,6 +34,8 @@ export default function PrintStudio({ pw = {}, address = "", photos = [], qrUrl 
     beds:     pw.beds || "",
     baths:    pw.baths || "",
     sqft:     pw.sqft || "",
+    lotAcres: pw.lotAcres || "",
+    parking:  pw.parking || "",
     address:  address || [pw.address, pw.city, pw.state].filter(Boolean).join(", "),
     description: pw.description || "",
     agentName:   pw.agentName || "",
@@ -60,7 +64,7 @@ export default function PrintStudio({ pw = {}, address = "", photos = [], qrUrl 
   const inputCls = "w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#3486cf]/25";
   const sqftFmt = data.sqft ? Number(String(data.sqft).replace(/[^0-9.]/g, "")).toLocaleString() : "";
 
-  const tplData = { ...data, sqftFmt, features, photos, qrUrl, websiteUrl, primary };
+  const tplData = { ...data, sqftFmt, features, photos, qrUrl, websiteUrl, primary, accent, agentPhoto: pw.agentPhoto || "", agentLogoUrl: pw.agentLogoUrl || "" };
 
   return (
     <div>
@@ -87,11 +91,18 @@ export default function PrintStudio({ pw = {}, address = "", photos = [], qrUrl 
         <div className="space-y-3 order-2 md:order-1">
           <div className="grid grid-cols-2 gap-3">
             <Field full label="Headline"><input className={inputCls} value={data.headline} onChange={(e) => set("headline", e.target.value)} /></Field>
-            <Field label="Status"><input className={inputCls} value={data.status} onChange={(e) => set("status", e.target.value)} /></Field>
+            <Field label="Status">
+              <select className={inputCls} value={data.status} onChange={(e) => set("status", e.target.value)}>
+                <option value="">—</option>
+                {LISTING_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </Field>
             <Field label="Price"><input className={inputCls} value={data.price} onChange={(e) => set("price", e.target.value)} placeholder="$1,250,000" /></Field>
             <Field label="Beds"><input className={inputCls} value={data.beds} onChange={(e) => set("beds", e.target.value)} /></Field>
             <Field label="Baths"><input className={inputCls} value={data.baths} onChange={(e) => set("baths", e.target.value)} /></Field>
             <Field label="Sq Ft"><input className={inputCls} value={data.sqft} onChange={(e) => set("sqft", e.target.value)} /></Field>
+            <Field label="Lot size"><input className={inputCls} value={data.lotAcres} onChange={(e) => set("lotAcres", e.target.value)} placeholder="0.25 acres" /></Field>
+            <Field label="Parking"><input className={inputCls} value={data.parking} onChange={(e) => set("parking", e.target.value)} placeholder="2-car garage" /></Field>
             <Field full label="Address"><input className={inputCls} value={data.address} onChange={(e) => set("address", e.target.value)} /></Field>
           </div>
           <Field label="Description"><textarea rows={3} className={`${inputCls} resize-none`} value={data.description} onChange={(e) => set("description", e.target.value)} /></Field>
@@ -239,6 +250,82 @@ function Template({ id, d }) {
       );
 
     /* ───── FLYERS (portrait 8.5×11) ───── */
+    // The original luxury brochure layout agents asked to keep: Cormorant-style
+    // serif, warm paper, ink = primary, gold = accent, hero + title band + stat
+    // row + description + features + 2-photo grid + agent block with QR.
+    case "fl-brochure": {
+      const INK = P;
+      const GOLD = d.accent || "#c9a96e";
+      const PAPER = "#FBFAF7";
+      const metaStats = [
+        { v: d.beds, label: "Bedrooms" },
+        { v: d.baths, label: "Bathrooms" },
+        { v: d.sqftFmt, label: "Sq Ft" },
+        { v: d.lotAcres, label: "Lot" },
+        { v: d.parking, label: "Parking" },
+      ].filter((s) => s.v);
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", fontFamily: "'Cormorant Garamond', Georgia, serif", color: INK, background: PAPER }}>
+          {/* Hero */}
+          <div style={{ height: "40%", position: "relative" }}>
+            {img(ph(d, 0))}
+            <div style={{ position: "absolute", top: "3.5cqw", left: "3.5cqw", background: GOLD, color: "#fff", padding: "1.2cqw 3cqw", fontSize: "2.4cqw", fontWeight: 600, letterSpacing: ".18em", textTransform: "uppercase", fontFamily: "'Jost', Arial, sans-serif" }}>
+              {d.status || "For Sale"}
+            </div>
+          </div>
+          {/* Title band */}
+          <div style={{ textAlign: "center", padding: "3.5cqw 6cqw 2cqw" }}>
+            <div style={{ width: "10cqw", height: "0.35cqw", background: GOLD, margin: "0 auto 2cqw" }} />
+            <div style={{ fontSize: "6cqw", fontWeight: 600, lineHeight: 1.02, letterSpacing: ".01em" }}>{d.headline}</div>
+            <div style={{ fontSize: "2.7cqw", opacity: 0.6, marginTop: "1cqw", fontFamily: "'Jost', Arial, sans-serif", letterSpacing: ".04em" }}>{d.address}</div>
+            {d.price && <div style={{ fontSize: "4.8cqw", fontWeight: 600, color: GOLD, marginTop: "1.2cqw" }}>{d.price}</div>}
+          </div>
+          {/* Stat row */}
+          {metaStats.length > 0 && (
+            <div style={{ display: "flex", justifyContent: "center", gap: "6cqw", padding: "1cqw 5cqw 2.5cqw", borderBottom: `0.25cqw solid ${GOLD}33`, fontFamily: "'Jost', Arial, sans-serif" }}>
+              {metaStats.map((s, i) => (
+                <div key={i} style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "3.6cqw", fontWeight: 600 }}>{s.v}</div>
+                  <div style={{ fontSize: "1.7cqw", letterSpacing: ".12em", textTransform: "uppercase", opacity: 0.55, marginTop: ".4cqw" }}>{s.label}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          {/* Description + features */}
+          <div style={{ padding: "3cqw 6cqw", flex: 1, display: "flex", gap: "5cqw" }}>
+            <div style={{ flex: 1.5, fontSize: "2.5cqw", lineHeight: 1.6, opacity: 0.85 }}>{d.description?.slice(0, 460)}</div>
+            {d.features?.length > 0 && (
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: "2cqw", fontWeight: 600, letterSpacing: ".14em", textTransform: "uppercase", color: GOLD, marginBottom: "1.4cqw", fontFamily: "'Jost', Arial, sans-serif" }}>Features</div>
+                {d.features.slice(0, 7).map((f, i) => (
+                  <div key={i} style={{ fontSize: "2.3cqw", display: "flex", gap: "1.2cqw", marginBottom: "1cqw", lineHeight: 1.3 }}>
+                    <span style={{ color: GOLD }}>◆</span><span style={{ opacity: 0.85 }}>{f}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          {/* 2-photo grid */}
+          <div style={{ display: "flex", height: "16%", gap: "0.5cqw", padding: "0 6cqw 2cqw" }}>
+            <div style={{ flex: 1, position: "relative" }}>{img(ph(d, 1))}</div>
+            <div style={{ flex: 1, position: "relative" }}>{img(ph(d, 2))}</div>
+          </div>
+          {/* Agent block */}
+          <div style={{ background: INK, color: "#fff", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "2.6cqw 6cqw", fontFamily: "'Jost', Arial, sans-serif" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "3cqw" }}>
+              {d.agentPhoto && <img src={d.agentPhoto} alt="" style={{ width: "10cqw", height: "10cqw", borderRadius: "50%", objectFit: "cover", border: `0.3cqw solid ${GOLD}` }} />}
+              <div>
+                <div style={{ fontSize: "3cqw", fontWeight: 600 }}>{d.agentName || "Your Name"}</div>
+                <div style={{ fontSize: "2.1cqw", opacity: 0.75 }}>{d.agentBrokerage}</div>
+                <div style={{ fontSize: "2.1cqw", opacity: 0.9, marginTop: ".4cqw" }}>{[d.agentPhone, d.agentEmail].filter(Boolean).join("  ·  ")}</div>
+              </div>
+            </div>
+            {d.qrUrl && <img src={d.qrUrl} alt="" style={{ height: "9cqw", width: "9cqw", borderRadius: "1cqw", background: "#fff", padding: "0.6cqw" }} />}
+          </div>
+        </div>
+      );
+    }
+
     case "fl-classic":
       return (
         <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", fontFamily: "Georgia, serif", color: "#1a1a1a", background: "#fff" }}>

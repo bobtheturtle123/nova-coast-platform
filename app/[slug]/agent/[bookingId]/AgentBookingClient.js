@@ -1,15 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useBookingStore } from "@/store/bookingStore";
 import { getAppUrl } from "@/lib/appUrl";
+import { formatLocalDate } from "@/lib/dateUtils";
+import { formatPrice } from "@/lib/catalogUtils";
 
 const PrintStudio = dynamic(() => import("@/components/marketing/PrintStudio"), { ssr: false });
 import BrochureImagePicker from "@/components/brochure/BrochureImagePicker";
 import ListingEditor from "@/components/agent/ListingEditor";
+
+const roundTo2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 const REVISION_STATUS = {
   pending:      { label: "Pending",      cls: "bg-amber-100 text-amber-700" },
@@ -18,7 +22,7 @@ const REVISION_STATUS = {
   cancelled:    { label: "Cancelled",    cls: "bg-gray-100 text-gray-500" },
 };
 
-export default function AgentBookingClient({ booking, gallery, branding, slug, token, allowRevisions, revisions: initialRevisions }) {
+export default function AgentBookingClient({ booking, invoice, gallery, branding, slug, token, allowRevisions, revisions: initialRevisions }) {
   const router         = useRouter();
   const preloadReorder = useBookingStore((s) => s.preloadReorder);
   const [tab,      setTab]      = useState("overview");
@@ -58,6 +62,21 @@ export default function AgentBookingClient({ booking, gallery, branding, slug, t
   const brochureUrl    = `/${slug}/property/${booking.id}/brochure`;
   const galleryUrl  = gallery?.accessToken ? `/${slug}/gallery/${gallery.accessToken}` : null;
   const qrUrl       = `https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(listingUrl)}&size=200x200&color=${branding.primary.replace("#", "")}&bgcolor=FFFFFF`;
+
+  // Photos for the print studio / brochure previews. Lead with the agent's
+  // hand-picked brochure photos (in their chosen order), then append the rest
+  // of the gallery, then fall back to a property-website hero image. This is
+  // why the previews were blank: nothing was ordering or falling back here.
+  const studioPhotos = useMemo(() => {
+    const imgs = gallery?.images || [];
+    const byKey = new Map(imgs.filter((m) => m.key).map((m) => [m.key, m.url]));
+    const picked = (brochureKeys || []).map((k) => byKey.get(k)).filter(Boolean);
+    const pickedSet = new Set(picked);
+    const rest = imgs.map((m) => m.url).filter((u) => u && !pickedSet.has(u));
+    const all = [...picked, ...rest];
+    if (all.length) return all;
+    return [pw?.heroImageUrl, pw?.heroImage].filter(Boolean);
+  }, [gallery, brochureKeys, pw]);
 
   async function submitRevision() {
     if (!revText.trim()) return;
@@ -138,7 +157,7 @@ export default function AgentBookingClient({ booking, gallery, branding, slug, t
         <h1 className="font-display text-2xl text-gray-900 mt-2">{booking.address}</h1>
         {booking.shootDate && (
           <p className="text-sm text-gray-400 mt-1">
-            Shoot: {new Date(booking.shootDate).toLocaleDateString("en-US", { weekday: "short", month: "long", day: "numeric", year: "numeric" })}
+            Shoot: {formatLocalDate(booking.shootDate)}
           </p>
         )}
       </div>
@@ -352,10 +371,11 @@ export default function AgentBookingClient({ booking, gallery, branding, slug, t
             <PrintStudio
               pw={pw}
               address={booking.address}
-              photos={(gallery?.images || []).map((m) => m.url).filter(Boolean)}
+              photos={studioPhotos}
               qrUrl={pw?.published && gallery?.showPropertyWebsiteLink !== false ? qrUrl : ""}
               websiteUrl={listingUrl}
               primary={branding.primary}
+              accent={branding.accent}
             />
           </div>
         </div>
@@ -430,27 +450,60 @@ export default function AgentBookingClient({ booking, gallery, branding, slug, t
       )}
 
       {/* ── INVOICE TAB ────────────────────────────────────────────── */}
-      {tab === "invoice" && (
+      {tab === "invoice" && invoice && (() => {
+        const items   = invoice.lineItems || [];
+        // Sum only line items whose price we could resolve.
+        const itemsSum = items.reduce((s, it) => s + (Number.isFinite(it.amount) ? it.amount : 0), 0);
+        const subtotal = itemsSum + (invoice.travelFee || 0);
+        // Reconcile the displayed lines against the authoritative stored total:
+        // after items + travel − discount, any residual (rounding, manual
+        // adjustments, or an unresolved item price) is shown as one line so the
+        // breakdown always foots to the real total the client was charged.
+        const expected = subtotal - (invoice.discount || 0);
+        const adjustment = roundTo2(invoice.total - expected);
+        const total   = invoice.total;
+        const deposit = invoice.deposit;
+        const paid    = invoice.paidInFull ? total
+                        : (invoice.depositPaid ? deposit : 0) + (invoice.balancePaid ? (total - deposit) : 0);
+        const outstanding = Math.max(0, roundTo2(total - paid));
+        return (
         <div className="space-y-4">
           {/* Services */}
           <div className="bg-white border border-gray-200 rounded-xl p-6">
             <p className="text-xs text-gray-400 uppercase tracking-wide mb-4">Services</p>
             <div className="space-y-2.5">
-              {booking.packageId && (
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-600">Package — {booking.packageId}</span>
-                  <span className="font-medium text-gray-900">${Number(booking.totalPrice).toLocaleString()}</span>
-                </div>
+              {items.length === 0 && (
+                <p className="text-sm text-gray-400">No itemized services on record.</p>
               )}
-              {(booking.serviceIds || []).map((s) => (
-                <div key={s} className="flex justify-between text-sm">
-                  <span className="text-gray-600">{s}</span>
-                  <span className="text-gray-400">—</span>
+              {items.map((it, i) => (
+                <div key={i} className="flex justify-between text-sm gap-4">
+                  <span className="text-gray-600">{it.label}</span>
+                  <span className={Number.isFinite(it.amount) ? "font-medium text-gray-900 flex-shrink-0" : "text-gray-400 flex-shrink-0"}>
+                    {Number.isFinite(it.amount) ? formatPrice(it.amount) : "—"}
+                  </span>
                 </div>
               ))}
+              {invoice.travelFee > 0 && (
+                <div className="flex justify-between text-sm gap-4">
+                  <span className="text-gray-600">Travel fee</span>
+                  <span className="font-medium text-gray-900 flex-shrink-0">{formatPrice(invoice.travelFee)}</span>
+                </div>
+              )}
+              {invoice.discount > 0 && (
+                <div className="flex justify-between text-sm gap-4">
+                  <span className="text-gray-600">{invoice.discountLabel}</span>
+                  <span className="font-medium text-emerald-700 flex-shrink-0">−{formatPrice(invoice.discount)}</span>
+                </div>
+              )}
+              {Math.abs(adjustment) >= 0.01 && (
+                <div className="flex justify-between text-sm gap-4">
+                  <span className="text-gray-600">Adjustment</span>
+                  <span className="font-medium text-gray-900 flex-shrink-0">{adjustment < 0 ? "−" : ""}{formatPrice(Math.abs(adjustment))}</span>
+                </div>
+              )}
               <div className="pt-3 border-t border-gray-100 flex justify-between font-semibold text-sm">
                 <span className="text-gray-800">Total</span>
-                <span className="text-gray-900">${Number(booking.totalPrice).toFixed(2)}</span>
+                <span className="text-gray-900">{formatPrice(total)}</span>
               </div>
             </div>
           </div>
@@ -460,34 +513,34 @@ export default function AgentBookingClient({ booking, gallery, branding, slug, t
             <p className="text-xs text-gray-400 uppercase tracking-wide mb-4">Payment Status</p>
             <div className="space-y-3">
               {/* Deposit row */}
-              {booking.depositAmount > 0 && (
+              {deposit > 0 && (
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full flex-shrink-0 ${booking.depositPaid ? "bg-emerald-500" : "bg-amber-400"}`} />
+                    <div className={`w-2 h-2 rounded-full flex-shrink-0 ${invoice.depositPaid || invoice.paidInFull ? "bg-emerald-500" : "bg-amber-400"}`} />
                     <span className="text-sm text-gray-600">Deposit</span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="text-sm font-medium text-gray-900">${Number(booking.depositAmount).toFixed(2)}</span>
-                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${booking.depositPaid ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
-                      {booking.depositPaid ? "Paid" : "Pending"}
+                    <span className="text-sm font-medium text-gray-900">{formatPrice(deposit)}</span>
+                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${invoice.depositPaid || invoice.paidInFull ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+                      {invoice.depositPaid || invoice.paidInFull ? "Paid" : "Pending"}
                     </span>
                   </div>
                 </div>
               )}
 
               {/* Balance row */}
-              {booking.totalPrice > 0 && (
+              {total > 0 && (
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full flex-shrink-0 ${booking.balancePaid ? "bg-emerald-500" : "bg-amber-400"}`} />
+                    <div className={`w-2 h-2 rounded-full flex-shrink-0 ${invoice.balancePaid || invoice.paidInFull ? "bg-emerald-500" : "bg-amber-400"}`} />
                     <span className="text-sm text-gray-600">Remaining balance</span>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-medium text-gray-900">
-                      ${Number(booking.depositAmount > 0 ? (booking.totalPrice - booking.depositAmount) : booking.totalPrice).toFixed(2)}
+                      {formatPrice(deposit > 0 ? roundTo2(total - deposit) : total)}
                     </span>
-                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${booking.balancePaid ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
-                      {booking.balancePaid ? "Paid" : "Pending"}
+                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${invoice.balancePaid || invoice.paidInFull ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+                      {invoice.balancePaid || invoice.paidInFull ? "Paid" : "Pending"}
                     </span>
                   </div>
                 </div>
@@ -495,39 +548,30 @@ export default function AgentBookingClient({ booking, gallery, branding, slug, t
 
               {/* Total paid / outstanding summary */}
               <div className="pt-3 mt-1 border-t border-gray-100 space-y-2">
-                {(() => {
-                  const total    = Number(booking.totalPrice) || 0;
-                  const deposit  = Number(booking.depositAmount) || 0;
-                  const paid     = (booking.depositPaid ? deposit : 0) + (booking.balancePaid ? (total - deposit) : 0);
-                  const outstanding = Math.max(0, total - paid);
-                  return (
-                    <>
-                      <div className="flex justify-between text-sm">
-                        <span className="text-gray-500">Total paid</span>
-                        <span className="font-semibold text-emerald-700">${paid.toFixed(2)}</span>
-                      </div>
-                      {outstanding > 0 && (
-                        <div className="flex justify-between text-sm">
-                          <span className="text-amber-700 font-medium">Outstanding balance</span>
-                          <span className="font-bold text-amber-700">${outstanding.toFixed(2)}</span>
-                        </div>
-                      )}
-                      {outstanding === 0 && total > 0 && (
-                        <div className="flex items-center gap-2 text-sm text-emerald-700 font-semibold">
-                          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
-                          Paid in full
-                        </div>
-                      )}
-                    </>
-                  );
-                })()}
+                <div className="flex justify-between text-sm">
+                  <span className="text-gray-500">Total paid</span>
+                  <span className="font-semibold text-emerald-700">{formatPrice(paid)}</span>
+                </div>
+                {outstanding > 0 && (
+                  <div className="flex justify-between text-sm">
+                    <span className="text-amber-700 font-medium">Outstanding balance</span>
+                    <span className="font-bold text-amber-700">{formatPrice(outstanding)}</span>
+                  </div>
+                )}
+                {outstanding === 0 && total > 0 && (
+                  <div className="flex items-center gap-2 text-sm text-emerald-700 font-semibold">
+                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
+                    Paid in full
+                  </div>
+                )}
               </div>
             </div>
           </div>
 
           <p className="text-xs text-gray-400">For payment questions, contact your photographer directly.</p>
         </div>
-      )}
+        );
+      })()}
 
       {/* ── PROPERTY WEBSITE TAB ───────────────────────────────────── */}
       {tab === "website" && pw?.published && gallery?.showPropertyWebsiteLink !== false && (
