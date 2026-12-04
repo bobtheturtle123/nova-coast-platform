@@ -27,6 +27,10 @@ export default function AgentPortalShell({ slug, brand, bookHref, children }) {
   const pathname = usePathname();
   const [loggingOut, setLoggingOut] = useState(false);
   const [unread, setUnread] = useState(null);
+  const [navOpen, setNavOpen] = useState(false);
+
+  // Close the mobile nav drawer on route change.
+  useEffect(() => { setNavOpen(false); }, [pathname]);
 
   const onAuthScreen = /\/agent\/(login|register|signup|sign-up|verify|reset)/.test(pathname || "");
 
@@ -85,7 +89,24 @@ export default function AgentPortalShell({ slug, brand, bookHref, children }) {
 
   return (
     <div className="kportal" style={{ "--blue": primary }}>
-      <div className="app">
+      <div className={`app ${navOpen ? "navopen" : ""}`}>
+        {/* Mobile top bar — hamburger opens the nav drawer; desktop hides it. */}
+        <div className="mobilebar">
+          <button className="hamburger" onClick={() => setNavOpen(true)} aria-label="Open menu" aria-expanded={navOpen}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+          </button>
+          <Link href={base} className="mbrand" aria-label={name}>
+            <div className="logo">{logo ? <img src={logo} alt={name} /> : initial}</div>
+            <b>{name}</b>
+          </Link>
+          <Link href={bookHref || `/${slug}/book`} className="button sm primary" aria-label="Book New Shoot">
+            <b style={{ fontSize: 17, lineHeight: 1 }}>+</b>
+          </Link>
+        </div>
+
+        {/* Scrim behind the open drawer (mobile only). */}
+        <div className="navscrim" onClick={() => setNavOpen(false)} aria-hidden="true" />
+
         <aside className="side">
           <div className="brand">
             <Link href={base} aria-label={name}>
@@ -95,6 +116,9 @@ export default function AgentPortalShell({ slug, brand, bookHref, children }) {
                 <small>Client Portal</small>
               </div>
             </Link>
+            <button className="drawerclose" onClick={() => setNavOpen(false)} aria-label="Close menu">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
           </div>
 
           <nav>

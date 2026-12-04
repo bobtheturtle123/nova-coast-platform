@@ -46,6 +46,10 @@
 .kportal .legal a{color:inherit;text-decoration:none}
 .kportal .legal a:hover{text-decoration:underline}
 .kportal .workspace{min-width:0;display:flex;flex-direction:column}
+/* Mobile top bar + drawer chrome — hidden on desktop, shown under the breakpoint. */
+.kportal .mobilebar{display:none}
+.kportal .navscrim{display:none}
+.kportal .drawerclose{display:none;margin-left:auto;border:0;background:none;color:#64738a;padding:4px}
 .kportal .top{background:#fff;height:54px;border-bottom:1px solid var(--border);padding:0 32px;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#73808f}
 .kportal .top a{color:inherit;text-decoration:none}
 .kportal .main{padding:30px 32px;max-width:1280px;width:100%;margin:0 auto;flex:1}
@@ -193,28 +197,38 @@
 .kportal .split,.kportal .split-70{grid-template-columns:1fr}
 .kportal .fieldgroup{grid-template-columns:1fr}
 .kportal .grid3{grid-template-columns:1fr 1fr}
-}
-@media(max-width:650px){
-.kportal .app{grid-template-columns:58px minmax(0,1fr)}
-.kportal .side{padding:16px 7px}
-.kportal .brand{padding:2px 5px 18px}
-.kportal .brand div:last-child,.kportal .nav span,.kportal .side .primary span,.kportal .profiletext,.kportal .legal{display:none}
-.kportal .nav{justify-content:center;padding:12px 7px}
-.kportal .side .primary{padding:10px 3px}
-.kportal .profile{justify-content:center}
-.kportal .main{padding:20px 14px}
-.kportal .top{padding:0 14px}
-.kportal .head{gap:10px}
-.kportal .head h1,.kportal .detailhead h1{font-size:22px}
-.kportal .head .button{font-size:12px;padding:8px 11px}
-.kportal .listing{padding:12px;gap:10px}
-.kportal .thumb{width:84px;height:62px}
-.kportal .listingtext b{font-size:14px}
-.kportal .grid2,.kportal .grid3{grid-template-columns:1fr}
-.kportal .gridlisting{grid-template-columns:1fr}
-.kportal .tablehead{font-size:10px}
-.kportal .tab{font-size:14px;padding:10px 11px}
-.kportal .photos{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
+
+/* ── Off-canvas nav: content goes full width, the sidebar becomes a drawer. ── */
+.kportal .app{grid-template-columns:1fr}
+.kportal .top{display:none}
+.kportal .mobilebar{display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:40;
+  background:#fff;border-bottom:1px solid var(--border);padding:9px 14px;min-height:56px}
+.kportal .hamburger{border:1px solid var(--border);background:#fff;color:#36495f;border-radius:9px;
+  width:42px;height:42px;display:grid;place-items:center;flex-shrink:0}
+.kportal .mbrand{display:flex;align-items:center;gap:9px;text-decoration:none;color:inherit;flex:1;min-width:0}
+.kportal .mbrand .logo{width:30px;height:30px}
+.kportal .mbrand b{font-size:14.5px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kportal .mobilebar .button.sm{min-height:42px;width:46px;padding:0;flex-shrink:0}
+
+/* Drawer: fixed, slides in from the left over a scrim. Full labels restored. */
+.kportal .side{position:fixed;top:0;left:0;height:100%;width:270px;max-width:84vw;z-index:60;
+  transform:translateX(-100%);transition:transform .22s ease;box-shadow:0 0 50px -10px rgba(10,20,34,.4);
+  padding:18px 14px;background:#f0f4f9}
+.kportal .app.navopen .side{transform:translateX(0)}
+.kportal .navscrim{display:block;position:fixed;inset:0;z-index:55;background:rgba(10,20,34,.4);
+  opacity:0;pointer-events:none;transition:opacity .22s ease}
+.kportal .app.navopen .navscrim{opacity:1;pointer-events:auto}
+.kportal .drawerclose{display:inline-grid;place-items:center}
+.kportal .brand{justify-content:space-between}
+.kportal .side .primary{margin-top:14px}
+
+.kportal .main{padding:22px 16px;max-width:none}
+
+/* Detail tabs become wrapping pills so every tab is visible at a glance. */
+.kportal .tabs{flex-wrap:wrap;overflow:visible;gap:7px;border-bottom:1px solid var(--border);padding-bottom:12px}
+.kportal .tab{border:1px solid var(--border);border-radius:99px;padding:8px 14px;background:#fff}
+.kportal .tab.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+
 /* Rows + button clusters wrap to a new line rather than running off-screen. */
 .kportal .krow{flex-wrap:wrap}
 .kportal .detailhead{flex-direction:column}
@@ -222,10 +236,23 @@
 .kportal .copyrow input{flex:1 1 100%}
 .kportal .copyrow .button{flex:1}
 }
+
+@media(max-width:650px){
+.kportal .head{gap:10px}
+.kportal .head h1,.kportal .detailhead h1{font-size:22px}
+.kportal .head .button{font-size:13px;padding:9px 13px}
+.kportal .listing{padding:12px;gap:10px}
+.kportal .thumb{width:84px;height:62px}
+.kportal .listingtext b{font-size:14px}
+.kportal .grid2,.kportal .grid3{grid-template-columns:1fr}
+.kportal .gridlisting{grid-template-columns:1fr}
+.kportal .tablehead{font-size:10px}
+.kportal .photos{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
+}
+
 /* iPhone-class widths: give the content every pixel and stack tightly. */
 @media(max-width:430px){
-.kportal .app{grid-template-columns:52px minmax(0,1fr)}
-.kportal .main{padding:16px 12px}
+.kportal .main{padding:18px 13px}
 .kportal .pad{padding:16px}
 .kportal .pad-sm{padding:13px}
 .kportal .head{flex-wrap:wrap}
