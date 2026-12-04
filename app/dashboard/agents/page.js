@@ -7,6 +7,10 @@ import Link from "next/link";
 import { avatarColor, initials } from "@/lib/avatar";
 import { useDashboardPermissions } from "@/lib/dashboardPermissions";
 
+// Currency with cents + thousands separator ($7,506.5 -> $7,506.50)
+const money = (n) =>
+  `$${(Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 // Column template — computed inside component when canViewRevenue is known
 
 // ─── Team group modal ──────────────────────────────────────────────────────────
@@ -221,8 +225,8 @@ function CustomerModal({ agent, teams, onClose, onSaved, onDelete }) {
   return (
     <div className="modal-backdrop">
       <div className="absolute inset-0" onClick={onClose} />
-      <div className="modal-card relative w-full max-w-[480px]">
-        <div className="flex items-center justify-between px-6 py-4" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+      <div className="modal-card relative w-full max-w-[480px] max-h-[90dvh] overflow-y-auto">
+        <div className="sticky top-0 bg-white z-10 flex items-center justify-between px-6 py-4" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
           <h2 className="text-[15px] font-semibold text-[#0F172A]">{isEdit ? "Edit Customer" : "New Customer"}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
         </div>
@@ -393,8 +397,8 @@ function ImportModal({ onClose, onImported }) {
   return (
     <div className="modal-backdrop">
       <div className="absolute inset-0" onClick={onClose} />
-      <div className="modal-card relative w-full max-w-[560px]">
-        <div className="flex items-center justify-between px-6 py-4" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+      <div className="modal-card relative w-full max-w-[560px] max-h-[90dvh] overflow-y-auto">
+        <div className="sticky top-0 bg-white z-10 flex items-center justify-between px-6 py-4" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
           <div>
             <h2 className="text-[15px] font-semibold text-[#0F172A]">Import Customer Data</h2>
             <p className="text-xs text-gray-400 mt-0.5">Upload a CSV exported from Aryeo, HD Photo Hub, or any tool — or use the template below.</p>
@@ -443,8 +447,8 @@ function ImportModal({ onClose, onImported }) {
               {rows.length > 0 && (
                 <div>
                   <p className="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wide">Preview (first 3)</p>
-                  <div className="border border-gray-100 rounded-xl overflow-hidden text-xs">
-                    <table className="w-full">
+                  <div className="border border-gray-100 rounded-xl overflow-x-auto text-xs">
+                    <table className="w-full min-w-[420px]">
                       <thead className="bg-gray-50">
                         <tr>
                           {["Name", "Email", "Phone", "Company"].map((h) => (
@@ -707,7 +711,7 @@ export default function AgentsPage() {
           <h1 className="page-title">Customers</h1>
           <p className="page-subtitle">
             {agents.length} customer{agents.length !== 1 ? "s" : ""}
-            {canViewRevenue && ` · $${totalRevenue.toLocaleString()} total revenue`}
+            {canViewRevenue && ` · ${money(totalRevenue)} total revenue`}
             {addedThisMonth > 0 && ` · ${addedThisMonth} added this month`}
           </p>
         </div>
@@ -781,10 +785,10 @@ export default function AgentsPage() {
             display: "flex", flexDirection: "column", gap: 4,
           }}>
             <p style={{ fontSize: 10.5, fontWeight: 700, color: "#A8843F", letterSpacing: "0.08em", textTransform: "uppercase" }}>
-              Total Revenue
+              Lifetime Revenue
             </p>
             <p style={{ fontSize: 32, fontWeight: 700, color: "#A8843F", letterSpacing: -0.7, lineHeight: 1.05, marginTop: 4 }}>
-              {canViewRevenue ? `$${totalRevenue.toLocaleString()}` : "—"}
+              {canViewRevenue ? money(totalRevenue) : "—"}
             </p>
             <p style={{ fontSize: 12, color: "#A8843F", opacity: 0.7 }}>lifetime · all customers</p>
           </div>
@@ -793,7 +797,7 @@ export default function AgentsPage() {
           {topAgent ? (
             <button
               onClick={() => { setEditing(topAgent); setShowModal(true); }}
-              className="col-span-2 md:col-span-1"
+              className="hidden md:block"
               style={{
                 position: "relative", overflow: "hidden",
                 background: "#fff", border: "1px solid #E9ECF0", borderRadius: 16,
@@ -814,8 +818,9 @@ export default function AgentsPage() {
                 {topAgent.name}
               </p>
               <p style={{ fontSize: 12, color: "#6B7280", marginTop: 2 }}>
-                {topAgent.totalOrders} order{topAgent.totalOrders !== 1 ? "s" : ""}
-                {canViewRevenue && ` · $${(topAgent.totalSpent || 0).toLocaleString()} lifetime`}
+                {canViewRevenue
+                  ? `Highest lifetime spend · ${money(topAgent.totalSpent || 0)}`
+                  : `Most orders · ${topAgent.totalOrders} order${topAgent.totalOrders !== 1 ? "s" : ""}`}
                 {canViewRevenue && topPct > 0 && ` · ${topPct}% of revenue`}
               </p>
               <div style={{
@@ -829,12 +834,58 @@ export default function AgentsPage() {
               </div>
             </button>
           ) : (
-            <div className="col-span-2 md:col-span-1" style={{ background: "#fff", border: "1px solid #E9ECF0", borderRadius: 16, padding: "18px 20px" }}>
+            <div className="hidden md:block" style={{ background: "#fff", border: "1px solid #E9ECF0", borderRadius: 16, padding: "18px 20px" }}>
               <p style={{ fontSize: 10.5, fontWeight: 700, color: "#6B7280", letterSpacing: "0.08em", textTransform: "uppercase" }}>Top Customer</p>
               <p style={{ fontSize: 13, color: "#9CA3AF", marginTop: 8 }}>No data yet</p>
             </div>
           )}
         </div>
+      )}
+
+      {/* Customer Insights — mobile-only collapsible (Top Customer lives here on small screens) */}
+      {agents.length > 0 && topAgent && (
+        <details className="md:hidden [&::-webkit-details-marker]:hidden group" style={{ marginTop: -8, marginBottom: 20 }}>
+          <summary
+            className="list-none [&::-webkit-details-marker]:hidden"
+            style={{
+              display: "flex", alignItems: "center", justifyContent: "space-between",
+              background: "#fff", border: "1px solid #E9ECF0", borderRadius: 14,
+              padding: "12px 16px", minHeight: 44, cursor: "pointer",
+            }}
+          >
+            <span style={{ fontSize: 13, fontWeight: 700, color: "#0F172A" }}>Customer Insights</span>
+            <span className="transition-transform group-open:rotate-180" style={{ fontSize: 12, color: "#9CA3AF" }}>▾</span>
+          </summary>
+          <button
+            onClick={() => { setEditing(topAgent); setShowModal(true); }}
+            className="w-full text-left"
+            style={{
+              display: "flex", alignItems: "center", gap: 12,
+              background: "#fff", border: "1px solid #E9ECF0", borderTop: "none",
+              borderRadius: "0 0 14px 14px", padding: "14px 16px", cursor: "pointer",
+            }}
+          >
+            <div style={{
+              flex: "0 0 auto", width: 44, height: 44, borderRadius: "50%",
+              background: avatarColor(topAgent.name || ""), color: "#fff",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: 16, fontWeight: 700,
+            }}>
+              {initials(topAgent.name || "")}
+            </div>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <p style={{ fontSize: 9.5, fontWeight: 700, color: "#A8843F", letterSpacing: "0.06em", textTransform: "uppercase" }}>★ Top customer</p>
+              <p className="break-words" style={{ fontSize: 15, fontWeight: 700, color: "#0F172A", lineHeight: 1.2 }}>{topAgent.name}</p>
+              <p className="break-words" style={{ fontSize: 12, color: "#6B7280", marginTop: 2 }}>
+                {canViewRevenue
+                  ? `Highest lifetime spend · ${money(topAgent.totalSpent || 0)}`
+                  : `Most orders · ${topAgent.totalOrders} order${topAgent.totalOrders !== 1 ? "s" : ""}`}
+                {canViewRevenue && topPct > 0 && ` · ${topPct}% of revenue`}
+              </p>
+            </div>
+            <span style={{ flex: "0 0 auto", fontSize: 18, color: "#CBD5E1" }}>›</span>
+          </button>
+        </details>
       )}
 
       {/* ── Body grid: groups rail + table ─────────────────────────────────── */}
@@ -1032,7 +1083,7 @@ export default function AgentsPage() {
                       {/* Revenue */}
                       {canViewRevenue && (
                         <p style={{ fontSize: 13, fontWeight: 700, color: "#0F172A" }}>
-                          ${(agent.totalSpent || 0).toLocaleString()}
+                          {money(agent.totalSpent || 0)}
                         </p>
                       )}
 
@@ -1081,7 +1132,7 @@ export default function AgentsPage() {
                             }}>{groupName}</span>
                           )}
                           <span>{agent.totalOrders || 0} order{(agent.totalOrders || 0) !== 1 ? "s" : ""}</span>
-                          {canViewRevenue && <span>· ${(agent.totalSpent || 0).toLocaleString()}</span>}
+                          {canViewRevenue && <span>· {money(agent.totalSpent || 0)}</span>}
                         </div>
                       </div>
                       <span className="flex-shrink-0 self-center text-gray-300" style={{ fontSize: 22, lineHeight: 1 }}>›</span>

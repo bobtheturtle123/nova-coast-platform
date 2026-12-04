@@ -2288,11 +2288,11 @@ if (loading) return (
                   { k: "Photographer", v: booking.photographerName },
                   { k: "Source",       v: booking.source, muted: true },
                 ].filter((r) => r.v).map((row) => (
-                  <div key={row.k} className="flex justify-between items-start gap-4 py-2.5 border-b last:border-b-0" style={{ borderColor: "#F4F0E3", fontSize: 13 }}>
+                  <div key={row.k} className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-0.5 sm:gap-4 py-2.5 border-b last:border-b-0" style={{ borderColor: "#F4F0E3", fontSize: 13 }}>
                     <span className="flex-shrink-0" style={{ color: "#6B7280" }}>{row.k}</span>
                     {row.link
-                      ? <a href={row.link} className="text-right break-words min-w-0" style={{ color: "#3486cf", fontWeight: 600 }}>{row.v}</a>
-                      : <span className="text-right break-words min-w-0" style={{ fontWeight: row.muted ? 400 : 600, color: row.muted ? "#9CA3AF" : "#0F172A" }}>{row.v}</span>}
+                      ? <a href={row.link} className="text-left sm:text-right break-words [overflow-wrap:anywhere] min-w-0" style={{ color: "#3486cf", fontWeight: 600 }}>{row.v}</a>
+                      : <span className="text-left sm:text-right break-words [overflow-wrap:anywhere] min-w-0" style={{ fontWeight: row.muted ? 400 : 600, color: row.muted ? "#9CA3AF" : "#0F172A" }}>{row.v}</span>}
                   </div>
                 ))}
                 {booking.notes && (
