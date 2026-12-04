@@ -423,15 +423,15 @@ export default function CheckoutClient() {
       )}
 
       <StepProgress current="checkout" />
-      <div className="max-w-6xl mx-auto px-6 py-10 animate-fade-up">
-        <div className="mb-8">
-          <h1 style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em", color: "#181B20", lineHeight: 1.1 }} className="mb-2">Review &amp; confirm</h1>
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 animate-fade-up">
+        <div className="mb-6 sm:mb-8">
+          <h1 style={{ fontWeight: 800, letterSpacing: "-0.03em", color: "#181B20", lineHeight: 1.1 }} className="mb-2 text-[26px] sm:text-[30px]">Review &amp; confirm</h1>
           <p className="font-body text-gray-500">Confirm your details below — then {noUpfront ? "submit your request" : effectivePayFull ? "pay to lock in your shoot" : "pay your deposit to reserve your shoot"}.</p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-10 items-start">
-          {/* ── Left: contact + payment ── */}
-          <div className="space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 lg:gap-10 items-start">
+          {/* ── Left: contact + payment ── (summary shows first on mobile) */}
+          <div className="space-y-6 order-2 lg:order-1">
             {/* Contact info */}
             <div className="card space-y-4">
               <div className="flex items-center justify-between">
@@ -595,9 +595,9 @@ export default function CheckoutClient() {
             )}
           </div>
 
-          {/* ── Right: editable order summary ── */}
-          <div className="space-y-4">
-            <div className="card sticky top-6 space-y-4">
+          {/* ── Right: editable order summary (first on mobile so the total is visible before the pay button) ── */}
+          <div className="space-y-4 order-1 lg:order-2">
+            <div className="card lg:sticky lg:top-6 space-y-4">
               <p className="font-semibold text-[#0F172A] text-sm uppercase tracking-wider">Order Summary</p>
 
               {/* Property (editable) */}

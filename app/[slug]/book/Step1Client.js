@@ -228,6 +228,11 @@ const BKG_CSS = `
   .bkg .head h1{font-size:26px;}
   .bkg .sbar .ml .tot b{font-size:19px;}
   .bkg .sbar .mcta{padding:0 18px;font-size:14px;}
+  /* size-prompt input fills the row instead of leaving a 190px gap */
+  .bkg .szin{width:100% !important;}
+  /* keep the Packages/Services tabs from overflowing a 320px screen */
+  .bkg .segctl{display:flex;width:100%;}
+  .bkg .segctl button{flex:1;padding:9px 12px;}
 }
 `;
 
@@ -508,7 +513,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
                   Enter the {pricingMode === "photos" ? "number of photos" : pricingMode === "custom" ? customLabel : "interior square footage"} to show exact prices.
                 </div>
               </div>
-              <div style={{ position: "relative", width: 190 }}>
+              <div className="szin" style={{ position: "relative", width: 190 }}>
                 <input type="number" inputMode="numeric" value={squareFootage}
                   onChange={(e) => setSquareFootage(e.target.value)}
                   placeholder={pricingMode === "photos" ? "e.g. 30" : isMetric ? "e.g. 220" : "e.g. 2,400"}
