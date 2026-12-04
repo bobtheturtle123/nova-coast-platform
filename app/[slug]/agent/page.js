@@ -6,6 +6,7 @@ import Link from "next/link";
 import AgentShareButtons from "@/components/AgentShareButtons";
 import AgentTokenPersist from "@/components/AgentTokenPersist";
 import AgentSessionCheck from "@/components/AgentSessionCheck";
+import LeadsSection from "@/components/agent/LeadsSection";
 
 export default async function AgentPortalPage({ params, searchParams }) {
   const { slug }    = params;
@@ -96,6 +97,47 @@ export default async function AgentPortalPage({ params, searchParams }) {
         }
       })
     );
+  }
+
+  // Leads: every buyer inquiry sent from this agent's property websites,
+  // tagged by the listing address. Universal across all their listings.
+  // Firestore `in` is capped at 30 values — chunk the booking ids.
+  const bookingIds = bookings.map((b) => b.id);
+  let leads = [];
+  if (bookingIds.length > 0) {
+    const chunks = [];
+    for (let i = 0; i < bookingIds.length; i += 30) chunks.push(bookingIds.slice(i, i + 30));
+    const inqSnaps = await Promise.all(
+      chunks.map((ids) =>
+        adminDb
+          .collection("tenants").doc(tenant.id)
+          .collection("propertyInquiries")
+          .where("bookingId", "in", ids)
+          .get()
+      )
+    );
+    const addrById = new Map(bookings.map((b) => [b.id, b.address]));
+    leads = inqSnaps
+      .flatMap((s) => s.docs)
+      .map((d) => {
+        const x = d.data();
+        return {
+          id:        d.id,
+          bookingId: x.bookingId || null,
+          address:   x.address || addrById.get(x.bookingId) || "",
+          name:      x.name || "",
+          email:     x.email || "",
+          phone:     x.phone || "",
+          message:   x.message || "",
+          read:      !!x.read,
+          createdAt: x.createdAt?.toDate?.()?.toISOString?.() ?? null,
+        };
+      })
+      .sort((a, b) => {
+        // unread first, then newest
+        if (!!a.read !== !!b.read) return a.read ? 1 : -1;
+        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+      });
   }
 
   const primary  = tenant.branding?.primaryColor || "#3486cf";
@@ -223,6 +265,11 @@ export default async function AgentPortalPage({ params, searchParams }) {
             );
           })}
         </div>
+      )}
+
+      {/* Universal leads inbox across all of this agent's property websites */}
+      {bookings.length > 0 && (
+        <LeadsSection slug={slug} token={token} leads={leads} primary={primary} />
       )}
 
       {/* Persist token to localStorage so returning agents skip the email link */}

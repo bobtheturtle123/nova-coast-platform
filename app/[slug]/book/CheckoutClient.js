@@ -251,10 +251,17 @@ export default function CheckoutClient() {
     if (!promoInput.trim()) return;
     setPromoLoading(true); setPromoMsg(null);
     try {
+      // Priced cart items let the server scope a product-restricted code to the
+      // matching package/service/add-on (and reject it when that item isn't here).
+      const items = [
+        ...pkgItems.map((p) => ({ type: "package", id: p.id, amount: linePrice(p) })),
+        ...svcItems.map((s) => ({ type: "service", id: s.id, amount: linePrice(s) })),
+        ...adnItems.map((a) => ({ type: "addon",   id: a.id, amount: linePrice(a) })),
+      ];
       const res = await fetch(`/api/${params.slug}/promo/validate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: promoInput.trim(), subtotal: pricing?.subtotal || 0 }),
+        body: JSON.stringify({ code: promoInput.trim(), subtotal: pricing?.subtotal || 0, items }),
       });
       const data = await res.json();
       if (data.valid) {

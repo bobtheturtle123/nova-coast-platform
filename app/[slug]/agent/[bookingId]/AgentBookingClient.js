@@ -7,8 +7,9 @@ import dynamic from "next/dynamic";
 import { useBookingStore } from "@/store/bookingStore";
 import { getAppUrl } from "@/lib/appUrl";
 
-const MarketingStudio = dynamic(() => import("@/components/marketing/MarketingStudio"), { ssr: false });
+const PrintStudio = dynamic(() => import("@/components/marketing/PrintStudio"), { ssr: false });
 import BrochureImagePicker from "@/components/brochure/BrochureImagePicker";
+import ListingEditor from "@/components/agent/ListingEditor";
 
 const REVISION_STATUS = {
   pending:      { label: "Pending",      cls: "bg-amber-100 text-amber-700" },
@@ -51,7 +52,7 @@ export default function AgentBookingClient({ booking, gallery, branding, slug, t
     finally { setSavingBrochure(false); }
   }
 
-  const pw             = booking.propertyWebsite || {};
+  const [pw, setPw]    = useState(booking.propertyWebsite || {});
   const listingUrl     = `${getAppUrl()}/${slug}/property/${booking.id}`;
   const unbrandedUrl   = `${listingUrl}?unbranded=1`;
   const brochureUrl    = `/${slug}/property/${booking.id}/brochure`;
@@ -142,11 +143,11 @@ export default function AgentBookingClient({ booking, gallery, branding, slug, t
         )}
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-1 border-b border-gray-200 mb-6">
+      {/* Tabs — horizontally scrollable on mobile */}
+      <div className="flex gap-1 border-b border-gray-200 mb-6 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
         {TABS.map((t) => (
           <button key={t.id} onClick={() => setTab(t.id)}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+            className={`flex-shrink-0 whitespace-nowrap px-3.5 sm:px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
               tab === t.id ? "border-gray-800 text-gray-800" : "border-transparent text-gray-400 hover:text-gray-600"
             }`}>
             {t.label}
@@ -344,16 +345,17 @@ export default function AgentBookingClient({ booking, gallery, branding, slug, t
             </div>
           )}
 
-          {/* Marketing Studio — social graphics */}
+          {/* Print Studio — postcards & flyers, customizable, PDF download */}
           <div className="bg-white border border-gray-200 rounded-xl p-5">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-4">Social Media Graphics</p>
-            <MarketingStudio
-              booking={booking}
-              branding={branding}
-              coverUrl={gallery?.coverUrl || (gallery?.media?.find((m) => !m.hidden && m.key)
-                ? `${process.env.NEXT_PUBLIC_R2_PUBLIC_URL}/${gallery.media.find((m) => !m.hidden && m.key).key}`
-                : null)}
-              paid={!!(booking.depositPaid || booking.paidInFull || booking.balancePaid)}
+            <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">Print Marketing</p>
+            <p className="text-sm text-gray-500 mb-4 leading-snug">Pick a postcard or flyer design, customize the details, and download a print-ready PDF.</p>
+            <PrintStudio
+              pw={pw}
+              address={booking.address}
+              photos={(gallery?.images || []).map((m) => m.url).filter(Boolean)}
+              qrUrl={pw?.published && gallery?.showPropertyWebsiteLink !== false ? qrUrl : ""}
+              websiteUrl={listingUrl}
+              primary={branding.primary}
             />
           </div>
         </div>
@@ -553,6 +555,16 @@ export default function AgentBookingClient({ booking, gallery, branding, slug, t
               </a>
             </div>
           </div>
+
+          {/* Self-service listing editor — agents update their own site content */}
+          <ListingEditor
+            slug={slug}
+            token={token}
+            bookingId={booking.id}
+            pw={pw}
+            primary={branding.primary}
+            onSaved={(fields) => setPw((prev) => ({ ...prev, ...fields }))}
+          />
 
           {(gallery?.images?.length || 0) > 0 && (
             <div className="bg-white border border-gray-200 rounded-xl p-5">

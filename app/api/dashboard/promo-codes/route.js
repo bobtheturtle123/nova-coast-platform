@@ -34,7 +34,7 @@ export async function POST(req) {
     if (!tenantId) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
     const body = await req.json();
-    const { code, type, value, usageLimit = 0, minOrder = 0, active = true, expiresAt = null, description = "", firstTimeOnly = false, returningOnly = false } = body;
+    const { code, type, value, usageLimit = 0, minOrder = 0, active = true, expiresAt = null, description = "", firstTimeOnly = false, returningOnly = false, productType = null, productId = null, productName = "" } = body;
     if (firstTimeOnly && returningOnly) {
       return Response.json({ error: "A code can be first-time only or existing-clients only, not both" }, { status: 400 });
     }
@@ -43,6 +43,15 @@ export async function POST(req) {
     if (!["flat", "percent"].includes(type)) return Response.json({ error: "Type must be flat or percent" }, { status: 400 });
     if (!value || Number(value) <= 0) return Response.json({ error: "Value must be > 0" }, { status: 400 });
     if (type === "percent" && Number(value) > 100) return Response.json({ error: "Percent cannot exceed 100" }, { status: 400 });
+
+    // Optional product restriction — a code can be limited to one package,
+    // service, or add-on. Both fields must be present together to take effect.
+    const PT = ["package", "service", "addon"];
+    const scopedType = productType && PT.includes(productType) ? productType : null;
+    const scopedId   = scopedType && productId ? String(productId) : null;
+    if (scopedType && !scopedId) {
+      return Response.json({ error: "Choose which product this code applies to" }, { status: 400 });
+    }
 
     const normalized = code.trim().toUpperCase();
 
@@ -70,6 +79,9 @@ export async function POST(req) {
         expiresAt:     expiresAt || null,
         firstTimeOnly: !!firstTimeOnly,
         returningOnly: !!returningOnly,
+        productType:   scopedType,
+        productId:     scopedId,
+        productName:   scopedId ? String(productName || "").slice(0, 120) : "",
         createdAt:     FieldValue.serverTimestamp(),
       });
 

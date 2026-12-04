@@ -2,7 +2,7 @@ import { adminDb } from "@/lib/firebase-admin";
 import { getTenantBySlug } from "@/lib/tenants";
 import { rateLimit } from "@/lib/rateLimit";
 import { safeDate } from "@/lib/dateUtils";
-import { clientEligibility, loadPriorBookings } from "@/lib/promo";
+import { clientEligibility, loadPriorBookings, promoDiscountBase, isProductScoped } from "@/lib/promo";
 
 // POST /api/[slug]/promo/validate
 // Body: { code: string, subtotal: number }
@@ -15,7 +15,15 @@ export async function POST(req, { params }) {
   }
 
   try {
-    const { code, subtotal = 0, clientEmail = "" } = await req.json();
+    const { code, subtotal = 0, clientEmail = "", items = null } = await req.json();
+    // `items`: [{ type:"package"|"service"|"addon", id, amount }] — used only to
+    // scope a product-restricted code. Sanitized defensively.
+    const cartItems = Array.isArray(items)
+      ? items
+          .filter((it) => it && typeof it === "object")
+          .map((it) => ({ type: String(it.type || ""), id: String(it.id || ""), amount: Math.max(0, Number(it.amount) || 0) }))
+          .slice(0, 100)
+      : null;
 
     if (!code?.trim()) {
       return Response.json({ valid: false, message: "Enter a promo code" }, { status: 400 });
@@ -68,19 +76,27 @@ export async function POST(req, { params }) {
       if (!elig.ok) return Response.json({ valid: false, message: elig.error });
     }
 
-    // Calculate discount
+    // Calculate discount. For a product-scoped code the discount applies only
+    // to the matching product's price; if that product isn't in the cart the
+    // code is rejected (when we were given the cart items to check against).
     const sub = Number(subtotal) || 0;
+    const scope = promoDiscountBase(promo, sub, cartItems);
+    if (!scope.ok) {
+      return Response.json({ valid: false, message: scope.error });
+    }
+    const base = scope.base;
     let discount = 0;
     if (promo.type === "flat") {
-      discount = Math.min(promo.value, sub); // can't discount more than subtotal
+      discount = Math.min(promo.value, base); // can't discount more than the base
     } else {
-      discount = Math.round((sub * promo.value) / 100 * 100) / 100;
+      discount = Math.min(base, Math.round((base * promo.value) / 100 * 100) / 100);
     }
     const finalTotal = Math.max(0, sub - discount);
 
+    const scopedSuffix = isProductScoped(promo) && promo.productName ? ` on ${promo.productName}` : "";
     const discountMsg = promo.type === "flat"
-      ? `$${promo.value} off applied`
-      : `${promo.value}% off applied`;
+      ? `$${promo.value} off${scopedSuffix} applied`
+      : `${promo.value}% off${scopedSuffix} applied`;
 
     return Response.json({
       valid: true,
@@ -92,6 +108,9 @@ export async function POST(req, { params }) {
       finalTotal,
       firstTimeOnly: !!promo.firstTimeOnly,
       returningOnly: !!promo.returningOnly,
+      productType:   promo.productType || null,
+      productId:     promo.productId   || null,
+      productName:   promo.productName  || "",
       message:      promo.firstTimeOnly
         ? `${discountMsg} — first-time clients only`
         : promo.returningOnly

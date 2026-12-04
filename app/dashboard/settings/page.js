@@ -1104,10 +1104,13 @@ export default function SettingsPage() {
 
   // Promo codes state
   const [promoCodes,    setPromoCodes]    = useState([]);
-  const [promoForm,     setPromoForm]     = useState({ code: "", type: "flat", value: "", description: "", usageLimit: "", minOrder: "", expiresAt: "", firstTimeOnly: false, returningOnly: false });
+  const [promoForm,     setPromoForm]     = useState({ code: "", type: "flat", value: "", description: "", usageLimit: "", minOrder: "", expiresAt: "", firstTimeOnly: false, returningOnly: false, productType: "", productId: "", productName: "" });
   const [showPromoForm, setShowPromoForm] = useState(false);
   const [savingPromo,   setSavingPromo]   = useState(false);
   const [promoError,    setPromoError]    = useState("");
+  // Catalog used by the "restrict to a product" selector in the promo form.
+  const [promoProducts, setPromoProducts] = useState({ packages: [], services: [], addons: [] });
+  const [promoProductsLoaded, setPromoProductsLoaded] = useState(false);
 
   useEffect(() => {
     auth.currentUser?.getIdToken().then(async (token) => {
@@ -1742,6 +1745,28 @@ export default function SettingsPage() {
     setSavingSmsTemplate(false);
   }
 
+  // Lazily load packages/services/add-ons the first time the promo form opens,
+  // so a code can be restricted to one product.
+  async function loadPromoProducts() {
+    if (promoProductsLoaded) return;
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const [pk, sv, ad] = await Promise.all(
+        ["packages", "services", "addons"].map((t) =>
+          fetch(`/api/dashboard/products?type=${t}`, { headers: { Authorization: `Bearer ${token}` } })
+            .then((r) => (r.ok ? r.json() : { items: [] }))
+            .catch(() => ({ items: [] }))
+        )
+      );
+      setPromoProducts({
+        packages: (pk.items || []).filter((i) => i.active !== false),
+        services: (sv.items || []).filter((i) => i.active !== false),
+        addons:   (ad.items || []).filter((i) => i.active !== false),
+      });
+      setPromoProductsLoaded(true);
+    } catch { /* non-fatal — selector just stays empty */ }
+  }
+
   async function createPromoCode(e) {
     e.preventDefault();
     if (!promoForm.code.trim() || !promoForm.value) return;
@@ -1756,7 +1781,7 @@ export default function SettingsPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to create code");
       setPromoCodes((prev) => [{ id: data.id, ...promoForm, code: promoForm.code.trim().toUpperCase(), usageCount: 0, active: true }, ...prev]);
-      setPromoForm({ code: "", type: "flat", value: "", description: "", usageLimit: "", minOrder: "", expiresAt: "", firstTimeOnly: false, returningOnly: false });
+      setPromoForm({ code: "", type: "flat", value: "", description: "", usageLimit: "", minOrder: "", expiresAt: "", firstTimeOnly: false, returningOnly: false, productType: "", productId: "", productName: "" });
       setShowPromoForm(false);
     } catch (err) { setPromoError(err.message); }
     setSavingPromo(false);
@@ -3232,7 +3257,7 @@ export default function SettingsPage() {
             <h2 className="font-semibold text-[#0F172A] text-base">Promo Codes</h2>
             <p className="text-sm text-gray-500 mt-0.5">Create discount codes customers can apply at checkout.</p>
           </div>
-          <button onClick={() => { setShowPromoForm((v) => !v); setPromoError(""); }}
+          <button onClick={() => { setShowPromoForm((v) => { if (!v) loadPromoProducts(); return !v; }); setPromoError(""); }}
             className="btn-primary text-sm px-4 py-2">
             {showPromoForm ? "Cancel" : "+ New Code"}
           </button>
@@ -3312,6 +3337,43 @@ export default function SettingsPage() {
                 <span className="text-xs text-gray-400 ml-1">(requires a prior booking, checked at checkout)</span>
               </span>
             </label>
+            {/* Restrict to a single product — e.g. "100% off" + a package makes
+                that one package free while the rest of the order is full price. */}
+            <div className="pt-1 border-t border-gray-200">
+              <label className="label-field">Restrict to a product <span className="text-gray-400 font-normal">(optional)</span></label>
+              <div className="grid grid-cols-2 gap-3">
+                <select
+                  value={promoForm.productType}
+                  onChange={(e) => setPromoForm((f) => ({ ...f, productType: e.target.value, productId: "", productName: "" }))}
+                  className="input-field w-full text-sm">
+                  <option value="">Whole order (no restriction)</option>
+                  <option value="package">A package</option>
+                  <option value="service">A service</option>
+                  <option value="addon">An add-on</option>
+                </select>
+                {promoForm.productType && (
+                  <select
+                    value={promoForm.productId}
+                    onChange={(e) => {
+                      const list = promoProducts[`${promoForm.productType}s`] || [];
+                      const sel  = list.find((p) => p.id === e.target.value);
+                      setPromoForm((f) => ({ ...f, productId: e.target.value, productName: sel?.name || "" }));
+                    }}
+                    className="input-field w-full text-sm" required>
+                    <option value="">{promoProductsLoaded ? "Choose a product…" : "Loading…"}</option>
+                    {(promoProducts[`${promoForm.productType}s`] || []).map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              {promoForm.productType && (
+                <p className="text-xs text-gray-400 mt-1.5">
+                  The discount applies only to this {promoForm.productType}, and only when it's in the order.
+                  {promoForm.type === "percent" && Number(promoForm.value) === 100 && " At 100%, this product becomes free."}
+                </p>
+              )}
+            </div>
             {promoError && <p className="text-xs text-red-500">{promoError}</p>}
             <button type="submit" disabled={savingPromo} className="btn-primary px-6 py-2 text-sm">
               {savingPromo ? "Creating…" : "Create Code"}
@@ -3339,6 +3401,11 @@ export default function SettingsPage() {
                       )}
                       {p.returningOnly && (
                         <span className="text-[10px] bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded-full font-semibold">Existing clients</span>
+                      )}
+                      {p.productId && (
+                        <span className="text-[10px] bg-violet-50 text-violet-700 border border-violet-200 px-1.5 py-0.5 rounded-full font-semibold">
+                          {p.productName ? `${p.productName} only` : `${p.productType} only`}
+                        </span>
                       )}
                     </p>
                     {p.description && <p className="text-xs text-gray-400 truncate">{p.description}</p>}

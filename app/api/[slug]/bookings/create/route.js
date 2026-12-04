@@ -1,14 +1,14 @@
 import crypto from "crypto";
 import { adminDb } from "@/lib/firebase-admin";
 import { getTenantBySlug, getTenantCatalog, getTenantForm } from "@/lib/tenants";
-import { calculateTenantPrice, getSqftTier, clampMoney, roundMoney } from "@/lib/catalogUtils";
+import { calculateTenantPrice, getSqftTier, getItemPrice, clampMoney, roundMoney } from "@/lib/catalogUtils";
 import { createConnectedPaymentIntent, paymentDescription } from "@/lib/stripe";
 import { sendBookingConfirmation } from "@/lib/email";
 import { v4 as uuidv4 } from "uuid";
 import { rateLimit } from "@/lib/rateLimit";
 import { getListingLimit, getEffectivePlan } from "@/lib/plans";
 import { resolvePartnerDiscount, partnerDiscountAmount } from "@/lib/partnerDiscount";
-import { clientEligibility, loadPriorBookings } from "@/lib/promo";
+import { clientEligibility, loadPriorBookings, promoDiscountBase } from "@/lib/promo";
 
 export async function POST(req, { params }) {
   // 5 booking attempts per IP per hour
@@ -92,6 +92,16 @@ export async function POST(req, { params }) {
     const pricing = calculateTenantPrice(packageIds, serviceIds, addonIds, safeTravelFee, catalog, squareFootage || 0, itemOptions);
     const tip = clampMoney(rawTip);
 
+    // Priced cart line items — used to scope a product-restricted promo to a
+    // single package/service/add-on. Prices come from the same tier + options
+    // the subtotal was computed with, so a "100% off <product>" code zeroes out
+    // exactly that one item.
+    const cartItems = [
+      ...packageIds.map((id) => ({ type: "package", id, amount: getItemPrice((catalog.packages || []).find((p) => p.id === id), pricing.tier, itemOptions?.[id]) })),
+      ...(serviceIds || []).map((id) => ({ type: "service", id, amount: getItemPrice((catalog.services || []).find((s) => s.id === id), pricing.tier, itemOptions?.[id]) })),
+      ...(addonIds || []).map((id) => ({ type: "addon", id, amount: getItemPrice((catalog.addons || []).find((a) => a.id === id), pricing.tier, itemOptions?.[id]) })),
+    ].filter((it) => it.id && Number.isFinite(it.amount));
+
     // ── Booking form (optional) ───────────────────────────────────────────────
     // When the booking came through a named form, load it to record its identity,
     // validate its required custom fields, and apply its payment mode. Falls back
@@ -132,10 +142,15 @@ export async function POST(req, { params }) {
             const elig = clientEligibility(promo, prior || []);
             if (!elig.ok) promoRejection = elig.error;
           }
+          // Product-scoped codes discount only the matching line item; reject
+          // when the required product isn't in this order.
+          const scope = promoDiscountBase(promo, pricing.subtotal, cartItems);
+          if (promo.active && !scope.ok && !promoRejection) promoRejection = scope.error;
           if (promo.active && !expired && !limitHit && !belowMin && !promoRejection) {
+            const base = scope.base;
             promoDiscount = promo.type === "flat"
-              ? Math.min(promo.value, pricing.subtotal)
-              : Math.round((pricing.subtotal * promo.value) / 100 * 100) / 100;
+              ? Math.min(promo.value, base)
+              : Math.min(base, Math.round((base * promo.value) / 100 * 100) / 100);
             appliedPromo = { id: doc.id, code: promo.code };
           }
         }

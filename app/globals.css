@@ -855,6 +855,10 @@
 /* ─── Misc ───────────────────────────────────────────────────────────────── */
 html { scroll-behavior: smooth; }
 
+/* Hide scrollbar (used for horizontally-scrollable mobile tab bars) */
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
 ::selection { background: #0F172A; color: #fff; }
 
 /* ─── Print ──────────────────────────────────────────────────────────────── */
