@@ -43,7 +43,6 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
   const preloadReorder = useBookingStore((s) => s.preloadReorder);
   const [tab,      setTab]      = useState("overview");
   const [copied,   setCopied]   = useState(null);
-  const [preview,  setPreview]  = useState(null); // lightbox image url
   const [marketingView, setMarketingView] = useState("hub"); // hub | website | brochure
   const [revisions,    setRevisions]    = useState(initialRevisions || []);
   const [revMsg,       setRevMsg]       = useState("");
@@ -75,9 +74,45 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
   }
 
   const [pw, setPw]    = useState(booking.propertyWebsite || {});
+  // Bumped after any website edit so the live-preview iframe reloads.
+  const [previewTick, setPreviewTick] = useState(0);
+  // Which photo categories the agent has hidden from their public property site.
+  const photoCategories = gallery?.photoCategories || [];
+  const [hiddenCats,  setHiddenCats]  = useState(() => new Set(gallery?.websiteHiddenCategories || []));
+  const [savingCats,  setSavingCats]  = useState(false);
+  const [catsMsg,     setCatsMsg]     = useState("");
+
+  // Show/hide a whole photo category on the public property website. Writes to
+  // the gallery doc (shared with the studio's gallery editor) and refreshes the
+  // live preview. Hidden categories remain in the client download gallery.
+  async function toggleCategory(name) {
+    const next = new Set(hiddenCats);
+    if (next.has(name)) next.delete(name); else next.add(name);
+    setHiddenCats(next);
+    setSavingCats(true);
+    setCatsMsg("");
+    try {
+      const res = await fetch(`/api/${slug}/agent/website-categories`, {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ token, bookingId: booking.id, hiddenCategories: [...next] }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setHiddenCats(new Set(data.hiddenCategories || []));
+        setCatsMsg("Saved. Your live site is updated.");
+        setPreviewTick((t) => t + 1);
+      } else {
+        setCatsMsg(data.error || "Failed to save.");
+      }
+    } catch { setCatsMsg("Something went wrong."); }
+    finally { setSavingCats(false); }
+  }
+
   const listingUrl     = `${getAppUrl()}/${slug}/property/${booking.id}`;
   const unbrandedUrl   = `${listingUrl}?unbranded=1`;
   const brochureUrl    = `/${slug}/property/${booking.id}/brochure`;
+  const brochureFullUrl = `${getAppUrl()}${brochureUrl}`;
   const galleryUrl  = gallery?.accessToken ? `/${slug}/gallery/${gallery.accessToken}` : null;
   const qrUrl       = `https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(listingUrl)}&size=200x200&color=${branding.primary.replace("#", "")}&bgcolor=FFFFFF`;
 
@@ -252,7 +287,6 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
   const pendingRevisions = revisions.filter((r) => r.status === "pending").length;
   const TABS = [
     { id: "overview",  label: "Overview" },
-    { id: "media",     label: "Media", count: mediaCount || null },
     { id: "marketing", label: "Marketing" },
     ...(booking.totalPrice > 0 ? [{ id: "invoice", label: "Invoice" }] : []),
     ...(allowRevisions ? [{ id: "revisions", label: "Revisions", count: pendingRevisions || null }] : []),
@@ -357,39 +391,26 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
             </div>
           </div>
 
-          {/* Marketing shortcuts */}
+          {/* Marketing & assets — open or copy each link right here */}
           {(websiteLive || gallery?.matterportUrl || gallery?.videoUrl) && (
             <div style={{ marginTop: 16 }}>
-              <div className="eyebrow" style={{ marginBottom: 10 }}>Marketing</div>
+              <div className="eyebrow" style={{ marginBottom: 10 }}>Marketing &amp; assets</div>
               <div className="cardgrid">
-                {websiteLive && (
-                  <a className="mcard" href={listingUrl} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none", color: "inherit" }}>
-                    <h4>Property website</h4>
-                    <p>Share your branded single-property site with buyers.</p>
-                    <span className="link">Open ↗</span>
-                  </a>
-                )}
-                {websiteLive && (
-                  <a className="mcard" href={brochureUrl} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none", color: "inherit" }}>
-                    <h4>Print brochure</h4>
-                    <p>One-page, print-ready PDF with photos and details.</p>
-                    <span className="link">Open ↗</span>
-                  </a>
-                )}
-                {gallery?.matterportUrl && (
-                  <a className="mcard" href={gallery.matterportUrl} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none", color: "inherit" }}>
-                    <h4>3D tour</h4>
-                    <p>Interactive Matterport walkthrough.</p>
-                    <span className="link">Open ↗</span>
-                  </a>
-                )}
-                {gallery?.videoUrl && (
-                  <a className="mcard" href={gallery.videoUrl} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none", color: "inherit" }}>
-                    <h4>Video tour</h4>
-                    <p>Watch the cinematic walkthrough.</p>
-                    <span className="link">Open ↗</span>
-                  </a>
-                )}
+                {[
+                  websiteLive && { key: "ov-site", title: "Property website", desc: "Your branded single-property site for buyers.", open: listingUrl, copy: listingUrl },
+                  websiteLive && { key: "ov-bro",  title: "Print brochure",   desc: "One-page, print-ready PDF with photos and details.", open: brochureUrl, copy: brochureFullUrl },
+                  gallery?.matterportUrl && { key: "ov-3d",  title: "3D tour",    desc: "Interactive Matterport walkthrough.", open: gallery.matterportUrl, copy: gallery.matterportUrl },
+                  gallery?.videoUrl      && { key: "ov-vid", title: "Video tour", desc: "Cinematic video walkthrough.",        open: gallery.videoUrl,      copy: gallery.videoUrl },
+                ].filter(Boolean).map((a) => (
+                  <div className="mcard" key={a.key}>
+                    <h4>{a.title}</h4>
+                    <p>{a.desc}</p>
+                    <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                      <a className="button sm primary" href={a.open} target="_blank" rel="noopener noreferrer">Open ↗</a>
+                      <button className="button sm" onClick={() => copy(a.copy, a.key)}>{copied === a.key ? "✓ Copied" : "Copy link"}</button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -406,87 +427,6 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
               </div>
               {pw.description && (
                 <p className="muted" style={{ marginTop: 12 }}>{pw.description.slice(0, 300)}{pw.description.length > 300 ? "…" : ""}</p>
-              )}
-            </div>
-          )}
-        </>
-      )}
-
-      {/* ── MEDIA ──────────────────────────────────────────────────────── */}
-      {tab === "media" && (
-        <>
-          <div className="panel pad krow" style={{ flexWrap: "wrap", gap: 12 }}>
-            <div>
-              <h3 className="sec" style={{ marginBottom: 4 }}>Media library</h3>
-              <div className="caption">
-                {gallery
-                  ? <>{gallery.imageCount} photo{gallery.imageCount === 1 ? "" : "s"}{gallery.videoCount > 0 ? ` · ${gallery.videoCount} video${gallery.videoCount === 1 ? "" : "s"}` : ""} · {gallery.unlocked ? "Downloads unlocked" : "Preview only"}</>
-                  : "No gallery has been created for this listing yet."}
-              </div>
-            </div>
-            {galleryUrl && (
-              <a className="button primary" href={galleryUrl} target="_blank" rel="noopener noreferrer">
-                {gallery?.unlocked ? "Open gallery to download →" : "Open full gallery →"}
-              </a>
-            )}
-          </div>
-
-          {/* Thumbnail grid */}
-          {(gallery?.images?.length || 0) > 0 ? (
-            <div className="panel pad">
-              <div className="caption" style={{ marginBottom: 12 }}>
-                Tap a photo to preview. {gallery.unlocked ? "Full-resolution downloads are available in the gallery." : "Downloads unlock in the full gallery."}
-              </div>
-              <div className="photos">
-                {gallery.images.map((img, i) => (
-                  <button key={i} className="photo" type="button" onClick={() => setPreview(img.url)} title={img.name}>
-                    {img.url && <img src={img.url} alt={img.name} loading="lazy" />}
-                  </button>
-                ))}
-              </div>
-              {gallery.imageCount > gallery.images.length && (
-                <div className="caption" style={{ marginTop: 12 }}>
-                  Showing {gallery.images.length} of {gallery.imageCount}. {galleryUrl && <a href={galleryUrl} target="_blank" rel="noopener noreferrer" className="link">See all in the gallery →</a>}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="panel pad">
-              <div className="empty" style={{ padding: "30px 16px" }}>
-                <div className="toolicon"><svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.6"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path strokeLinecap="round" strokeLinejoin="round" d="M21 15l-5-5L5 21" /></svg></div>
-                <h3>No photos yet</h3>
-                <div className="caption">{delivered ? "This listing's photos aren't available here." : "Photos appear here once your shoot is edited and delivered."}</div>
-              </div>
-            </div>
-          )}
-
-          {/* Video / 3D tour */}
-          {(gallery?.matterportUrl || gallery?.videoUrl) && (
-            <div className="panel pad">
-              <div className="eyebrow" style={{ marginBottom: 12 }}>Video &amp; virtual tour</div>
-              {gallery.matterportUrl && (
-                <div className="krow" style={{ padding: "10px 0", borderBottom: gallery.videoUrl ? "1px solid #f0f3f6" : "none" }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 14 }}>3D tour</div>
-                    <div className="caption" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 320 }}>{gallery.matterportUrl}</div>
-                  </div>
-                  <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-                    <button className="button sm" onClick={() => copy(gallery.matterportUrl, "matterport")}>{copied === "matterport" ? "✓" : "Copy"}</button>
-                    <a className="button sm primary" href={gallery.matterportUrl} target="_blank" rel="noopener noreferrer">Open ↗</a>
-                  </div>
-                </div>
-              )}
-              {gallery.videoUrl && (
-                <div className="krow" style={{ padding: "10px 0" }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 14 }}>Video tour</div>
-                    <div className="caption" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 320 }}>{gallery.videoUrl}</div>
-                  </div>
-                  <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-                    <button className="button sm" onClick={() => copy(gallery.videoUrl, "video")}>{copied === "video" ? "✓" : "Copy"}</button>
-                    <a className="button sm primary" href={gallery.videoUrl} target="_blank" rel="noopener noreferrer">Open ↗</a>
-                  </div>
-                </div>
               )}
             </div>
           )}
@@ -554,10 +494,10 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
               </div>
               <div style={{ background: "#eef2f6" }}>
                 <iframe
+                  key={previewTick}
                   title="Property website preview"
-                  src={listingUrl}
+                  src={`${listingUrl}${listingUrl.includes("?") ? "&" : "?"}_r=${previewTick}`}
                   style={{ width: "100%", height: 560, border: 0, display: "block", background: "#fff" }}
-                  loading="lazy"
                 />
               </div>
             </div>
@@ -569,13 +509,39 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
                 <LinkRow url={listingUrl} copyKey="pwurl" />
               </div>
 
+              {/* Hide specific photo categories from the public site */}
+              {photoCategories.length > 1 && (
+                <div className="panel pad" style={{ marginBottom: 14 }}>
+                  <div className="eyebrow" style={{ marginBottom: 6 }}>Photos on your website</div>
+                  <div className="caption" style={{ marginBottom: 12 }}>
+                    Choose which photo categories appear on your public site. Unchecked categories are hidden from the website but stay in your download gallery.
+                  </div>
+                  <div>
+                    {photoCategories.map((c, i) => {
+                      const shown = !hiddenCats.has(c.name);
+                      return (
+                        <label key={c.name} className="krow"
+                          style={{ padding: "9px 0", borderTop: i ? "1px solid #f0f3f6" : "none", cursor: savingCats ? "default" : "pointer" }}>
+                          <span style={{ fontSize: 14 }}>
+                            {c.name} <span className="caption">· {c.count} photo{c.count === 1 ? "" : "s"}</span>
+                          </span>
+                          <input type="checkbox" checked={shown} disabled={savingCats}
+                            onChange={() => toggleCategory(c.name)} />
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {catsMsg && <div className="caption" style={{ marginTop: 10, color: catsMsg.includes("Saved") ? "#15803d" : "#dc2626" }}>{catsMsg}</div>}
+                </div>
+              )}
+
               <ListingEditor
                 slug={slug}
                 token={token}
                 bookingId={booking.id}
                 pw={pw}
                 primary={branding.primary}
-                onSaved={(fields) => setPw((prev) => ({ ...prev, ...fields }))}
+                onSaved={(fields) => { setPw((prev) => ({ ...prev, ...fields })); setPreviewTick((t) => t + 1); }}
               />
             </div>
           </div>
@@ -820,15 +786,6 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
         </>
       )}
 
-      {/* ── Lightbox ───────────────────────────────────────────────────── */}
-      {preview && (
-        <div onClick={() => setPreview(null)}
-          style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(12,18,28,.86)", display: "grid", placeItems: "center", padding: 24 }}>
-          <img src={preview} alt="Preview" style={{ maxWidth: "100%", maxHeight: "100%", borderRadius: 10, boxShadow: "0 20px 60px rgba(0,0,0,.5)" }} />
-          <button onClick={() => setPreview(null)} aria-label="Close"
-            style={{ position: "fixed", top: 18, right: 22, width: 40, height: 40, borderRadius: 999, border: 0, background: "rgba(255,255,255,.15)", color: "#fff", fontSize: 22, lineHeight: 1 }}>×</button>
-        </div>
-      )}
     </>
   );
 }

@@ -5,12 +5,13 @@ import { LISTING_STATUSES } from "@/lib/listingFields";
 
 /*
   PrintStudio — self-service print marketing for agents.
-  3 postcard designs (6×4") + 4 flyer/brochure designs (8.5×11"), each live-
+  3 postcard designs (6×4") + 3 flyer/brochure designs (8.5×11"), each live-
   editable, exported to PDF via the browser's print dialog ("Save as PDF").
 
   Every template is built with CSS *container query units* (cqw/cqh) so the
   exact same markup renders correctly at ~300px on screen AND at full physical
-  size when printed — true WYSIWYG, no PDF library needed.
+  size when printed — true WYSIWYG, no PDF library needed. The template chips
+  render that same markup scaled down, so each thumbnail is an accurate preview.
 */
 
 const TEMPLATES = [
@@ -19,12 +20,11 @@ const TEMPLATES = [
   { id: "pc-overlay",     kind: "postcard", name: "Overlay",      w: 6,   h: 4,    desc: "Full-bleed with text" },
   { id: "fl-brochure",    kind: "flyer",    name: "Brochure",     w: 8.5, h: 11,   desc: "Luxury serif layout" },
   { id: "fl-classic",     kind: "flyer",    name: "Classic",      w: 8.5, h: 11,   desc: "Hero + photo strip" },
-  { id: "fl-grid",        kind: "flyer",    name: "Gallery Grid", w: 8.5, h: 11,   desc: "Photo grid + rail" },
   { id: "fl-editorial",   kind: "flyer",    name: "Editorial",    w: 8.5, h: 11,   desc: "Big type, features" },
 ];
 
 export default function PrintStudio({ pw = {}, address = "", photos = [], qrUrl = "", websiteUrl = "", primary = "#3486cf", accent = "#c9a96e" }) {
-  const [tplId, setTplId] = useState(TEMPLATES[3].id); // default to the Brochure
+  const [tplId, setTplId] = useState("fl-brochure"); // default to the Brochure
   const tpl = TEMPLATES.find((t) => t.id === tplId) || TEMPLATES[0];
 
   const [data, setData] = useState({
@@ -80,13 +80,13 @@ export default function PrintStudio({ pw = {}, address = "", photos = [], qrUrl 
         <p className="text-[11px] text-gray-400 uppercase tracking-wide mb-2 font-medium">Postcards (6×4")</p>
         <div className="grid grid-cols-3 gap-2 mb-3">
           {TEMPLATES.filter((t) => t.kind === "postcard").map((t) => (
-            <TemplateChip key={t.id} t={t} active={t.id === tplId} onClick={() => setTplId(t.id)} primary={primary} cover={photos[0] || null} />
+            <TemplateChip key={t.id} t={t} active={t.id === tplId} onClick={() => setTplId(t.id)} primary={primary} d={tplData} />
           ))}
         </div>
         <p className="text-[11px] text-gray-400 uppercase tracking-wide mb-2 font-medium">Flyers / Brochures (8.5×11")</p>
         <div className="grid grid-cols-3 gap-2">
           {TEMPLATES.filter((t) => t.kind === "flyer").map((t) => (
-            <TemplateChip key={t.id} t={t} active={t.id === tplId} onClick={() => setTplId(t.id)} primary={primary} cover={photos[0] || null} />
+            <TemplateChip key={t.id} t={t} active={t.id === tplId} onClick={() => setTplId(t.id)} primary={primary} d={tplData} />
           ))}
         </div>
       </div>
@@ -145,16 +145,16 @@ export default function PrintStudio({ pw = {}, address = "", photos = [], qrUrl 
   );
 }
 
-function TemplateChip({ t, active, onClick, primary, cover }) {
+function TemplateChip({ t, active, onClick, primary, d }) {
   return (
     <button onClick={onClick}
       className={`rounded-lg border-2 p-2 text-left transition-colors ${active ? "bg-gray-50" : "border-gray-200 hover:border-gray-300"}`}
       style={active ? { borderColor: primary } : undefined}>
-      <div className="rounded bg-gray-100 mb-1.5 w-full flex items-center justify-center text-gray-300 overflow-hidden"
-        style={{ aspectRatio: `${t.w}/${t.h}` }}>
-        {cover
-          ? <img src={cover} alt="" className="w-full h-full" style={{ objectFit: "cover" }} loading="lazy" />
-          : <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M4 6h16M4 6a2 2 0 00-2 2v10a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2" /></svg>}
+      {/* An accurate miniature of the real template — the same markup the preview
+          and PDF use, scaled to the chip via container-query units. */}
+      <div className="rounded bg-white mb-1.5 w-full overflow-hidden border border-gray-100"
+        style={{ aspectRatio: `${t.w}/${t.h}`, containerType: "size" }}>
+        <Template id={t.id} d={d} />
       </div>
       <p className="text-[11px] font-semibold text-gray-700 leading-tight">{t.name}</p>
       <p className="text-[10px] text-gray-400 leading-tight">{t.desc}</p>
@@ -352,38 +352,6 @@ function Template({ id, d }) {
           </div>
           <div style={{ padding: "3cqw 5cqw", flex: 1, fontSize: "2.5cqw", lineHeight: 1.5, opacity: 0.85 }}>
             {d.description?.slice(0, 480)}
-          </div>
-          <AgentBar d={d} h={12} />
-        </div>
-      );
-
-    case "fl-grid":
-      return (
-        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", fontFamily: "Arial, sans-serif", color: "#1a1a1a", background: "#fff" }}>
-          <div style={{ padding: "4cqw 5cqw", background: "#111", color: "#fff", display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
-            <div>
-              <div style={{ fontSize: "2.4cqw", color: "#fff", opacity: 0.7, letterSpacing: ".12em", textTransform: "uppercase" }}>{d.status || "For Sale"}</div>
-              <div style={{ fontSize: "5cqw", fontWeight: 800, fontFamily: "Georgia, serif", lineHeight: 1.05, marginTop: ".6cqw" }}>{d.headline}</div>
-            </div>
-            <div style={{ fontSize: "5cqw", fontWeight: 800, color: P }}>{d.price}</div>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5cqw", height: "46%", background: "#fff" }}>
-            {[0, 1, 2, 3].map((i) => <div key={i} style={{ position: "relative" }}>{img(ph(d, i))}</div>)}
-          </div>
-          <div style={{ padding: "3cqw 5cqw", display: "flex", justifyContent: "space-around", borderBottom: "0.3cqw solid #eee" }}>
-            <Stat v={d.beds} label="Beds" sz={3.8} /><Stat v={d.baths} label="Baths" sz={3.8} /><Stat v={d.sqftFmt} label="Sq Ft" sz={3.8} /><Stat v={d.address?.split(",")[0]} label="Location" sz={3.8} />
-          </div>
-          <div style={{ padding: "3cqw 5cqw", flex: 1 }}>
-            <div style={{ fontSize: "2.5cqw", lineHeight: 1.5, opacity: 0.85 }}>{d.description?.slice(0, 360)}</div>
-            {d.features?.length > 0 && (
-              <div style={{ marginTop: "2.5cqw", display: "grid", gridTemplateColumns: "1fr 1fr", gap: ".8cqw 3cqw" }}>
-                {d.features.slice(0, 6).map((f, i) => (
-                  <div key={i} style={{ fontSize: "2.3cqw", display: "flex", gap: "1.2cqw", alignItems: "flex-start" }}>
-                    <span style={{ color: P, fontWeight: 800 }}>›</span><span style={{ opacity: 0.85 }}>{f}</span>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
           <AgentBar d={d} h={12} />
         </div>

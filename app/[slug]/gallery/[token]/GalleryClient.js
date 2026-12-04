@@ -268,6 +268,19 @@ function CopyUrlButton({ url }) {
   );
 }
 
+function SectionChevron({ open }) {
+  return (
+    <svg
+      width="16" height="16" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2.5"
+      className="text-gray-400 transition-transform flex-shrink-0"
+      style={{ transform: open ? "rotate(0deg)" : "rotate(-90deg)" }}
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+    </svg>
+  );
+}
+
 export default function GalleryClient({ gallery, booking, tenant, slug, token }) {
   const [unlocked,        setUnlocked]        = useState(gallery.unlocked);
   const [clientSecret,    setClientSecret]    = useState(null);
@@ -450,6 +463,28 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
   const hasExtras      = has3D || floorPlans.length > 0 || attachedFiles.length > 0;
   const hasVideos      = videos.length > 0 || !!videoUrl;
 
+  // Collapsible sections + quick-jump nav. Every section starts expanded; the
+  // viewer can collapse any of them, and the jump bar scrolls to (and opens) a
+  // section so they don't have to scroll past the photos to reach the 3D tour,
+  // floor plans, or documents.
+  const sectionNav = [
+    images.length > 0        && { id: "sec-photos",     label: "Photos" },
+    hasVideos                && { id: "sec-video",      label: "Video" },
+    has3D                    && { id: "sec-3d",         label: "3D Tour" },
+    floorPlans.length > 0    && { id: "sec-floorplans", label: "Floor Plans" },
+    attachedFiles.length > 0 && { id: "sec-documents",  label: "Documents" },
+  ].filter(Boolean);
+  const [collapsed, setCollapsed] = useState({});
+  const isOpen = (id) => !collapsed[id];
+  const toggleSection = (id) => setCollapsed((c) => ({ ...c, [id]: !c[id] }));
+  const jumpTo = (id) => {
+    setCollapsed((c) => ({ ...c, [id]: false }));
+    setTimeout(() => {
+      const el = typeof document !== "undefined" ? document.getElementById(id) : null;
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  };
+
   // Convert YouTube/Vimeo watch URLs to embeddable URLs
   function toEmbedUrl(url) {
     if (!url) return null;
@@ -540,6 +575,23 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
       )}
 
       <main className="max-w-5xl mx-auto px-4 py-8 space-y-5">
+
+        {/* ── Quick-jump nav ──────────────────────────────────────────── */}
+        {sectionNav.length > 1 && (
+          <div className="sticky top-0 z-30 -mx-4 px-4 py-2.5 bg-[#f7f8fa]/90 backdrop-blur border-b border-gray-200 flex items-center gap-2 overflow-x-auto">
+            <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider flex-shrink-0">Jump to</span>
+            {sectionNav.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => jumpTo(s.id)}
+                className="flex-shrink-0 text-xs font-medium text-gray-600 border border-gray-200 bg-white px-3 py-1 rounded-full hover:border-gray-300 hover:text-gray-900 transition-colors"
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* ── Agent portal signup callout (top) ───────────────────────── */}
         {/* Only when the studio REQUIRES the agent portal — otherwise clients can
@@ -730,12 +782,13 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
             <p className="text-sm">Your gallery is being prepared. Check back soon.</p>
           </div>
         ) : (
-          <section className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
+          <section id="sec-photos" className="bg-white border border-gray-200 rounded-2xl overflow-hidden scroll-mt-20">
+            <div className={`px-5 py-4 border-b ${isOpen("sec-photos") ? "border-gray-100" : "border-transparent"} flex items-center justify-between`}>
+              <button type="button" onClick={() => toggleSection("sec-photos")} className="flex items-center gap-2.5 text-left">
+                <SectionChevron open={isOpen("sec-photos")} />
                 <h2 className="font-semibold text-gray-900">Photos</h2>
                 <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{images.length}</span>
-              </div>
+              </button>
               {unlocked && (
                 canDownload ? (
                   <div className="flex gap-2">
@@ -759,6 +812,7 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                 )
               )}
             </div>
+            {isOpen("sec-photos") && (
             <div className="p-3">
               {photoGroups.map((group) => (
                 <div key={group.name || "_"} className={hasNamedCategories ? "mb-5" : ""}>
@@ -835,14 +889,18 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                 </div>
               ))}
             </div>
+            )}
           </section>
         )}
 
         {/* ── Video Tour ──────────────────────────────────────────────────── */}
         {hasVideos && (
-          <section className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h2 className="font-semibold text-gray-900">Video Tour</h2>
+          <section id="sec-video" className="bg-white border border-gray-200 rounded-2xl overflow-hidden scroll-mt-20">
+            <div className={`px-5 py-4 border-b ${isOpen("sec-video") ? "border-gray-100" : "border-transparent"} flex items-center justify-between`}>
+              <button type="button" onClick={() => toggleSection("sec-video")} className="flex items-center gap-2.5 text-left">
+                <SectionChevron open={isOpen("sec-video")} />
+                <h2 className="font-semibold text-gray-900">Video Tour</h2>
+              </button>
               {!unlocked && (
                 <span className="text-xs text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full flex items-center gap-1">
                   <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" /></svg>
@@ -850,6 +908,7 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                 </span>
               )}
             </div>
+            {isOpen("sec-video") && (
             <div className="p-4 space-y-3">
               {videoUrl && (
                 <div>
@@ -905,14 +964,18 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                 </div>
               )}
             </div>
+            )}
           </section>
         )}
 
         {/* ── 3D Tour ─────────────────────────────────────────────────────── */}
         {has3D && (
-          <section className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h2 className="font-semibold text-gray-900">3D Tour</h2>
+          <section id="sec-3d" className="bg-white border border-gray-200 rounded-2xl overflow-hidden scroll-mt-20">
+            <div className={`px-5 py-4 border-b ${isOpen("sec-3d") ? "border-gray-100" : "border-transparent"} flex items-center justify-between`}>
+              <button type="button" onClick={() => toggleSection("sec-3d")} className="flex items-center gap-2.5 text-left">
+                <SectionChevron open={isOpen("sec-3d")} />
+                <h2 className="font-semibold text-gray-900">3D Tour</h2>
+              </button>
               {!unlocked && (
                 <span className="text-xs text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full flex items-center gap-1">
                   <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" /></svg>
@@ -920,6 +983,7 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                 </span>
               )}
             </div>
+            {isOpen("sec-3d") && (
             <div className="p-4 space-y-3">
               {matterportUrl && (
                 <div>
@@ -970,15 +1034,19 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                 </div>
               ))}
             </div>
+            )}
           </section>
         )}
 
         {/* ── Floor Plans ─────────────────────────────────────────────────── */}
         {floorPlans.length > 0 && (
-          <section className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100 flex items-center gap-2.5">
-              <h2 className="font-semibold text-gray-900">Floor Plans</h2>
-              <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{floorPlans.length}</span>
+          <section id="sec-floorplans" className="bg-white border border-gray-200 rounded-2xl overflow-hidden scroll-mt-20">
+            <div className={`px-5 py-4 border-b ${isOpen("sec-floorplans") ? "border-gray-100" : "border-transparent"} flex items-center gap-2.5`}>
+              <button type="button" onClick={() => toggleSection("sec-floorplans")} className="flex items-center gap-2.5 text-left">
+                <SectionChevron open={isOpen("sec-floorplans")} />
+                <h2 className="font-semibold text-gray-900">Floor Plans</h2>
+                <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{floorPlans.length}</span>
+              </button>
               {!unlocked && (
                 <span className="ml-auto text-xs text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full flex items-center gap-1">
                   <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" /></svg>
@@ -986,6 +1054,7 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                 </span>
               )}
             </div>
+            {isOpen("sec-floorplans") && (
             <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
               {floorPlans.map((fp, i) => {
                 const viewUrl = fp.publicUrl || fp.url;
@@ -1082,15 +1151,19 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                 );
               })}
             </div>
+            )}
           </section>
         )}
 
         {/* ── Documents ───────────────────────────────────────────────────── */}
         {attachedFiles.length > 0 && (
-          <section className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100 flex items-center gap-2.5">
-              <h2 className="font-semibold text-gray-900">Documents</h2>
-              <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{attachedFiles.length}</span>
+          <section id="sec-documents" className="bg-white border border-gray-200 rounded-2xl overflow-hidden scroll-mt-20">
+            <div className={`px-5 py-4 border-b ${isOpen("sec-documents") ? "border-gray-100" : "border-transparent"} flex items-center gap-2.5`}>
+              <button type="button" onClick={() => toggleSection("sec-documents")} className="flex items-center gap-2.5 text-left">
+                <SectionChevron open={isOpen("sec-documents")} />
+                <h2 className="font-semibold text-gray-900">Documents</h2>
+                <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{attachedFiles.length}</span>
+              </button>
               {!unlocked && (
                 <span className="ml-auto text-xs text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full flex items-center gap-1">
                   <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" /></svg>
@@ -1098,6 +1171,7 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                 </span>
               )}
             </div>
+            {isOpen("sec-documents") && (
             <div className="divide-y divide-gray-50">
               {attachedFiles.map((f, i) => {
                 const viewUrl = f.publicUrl || f.url;
@@ -1132,6 +1206,7 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                 );
               })}
             </div>
+            )}
           </section>
         )}
 

@@ -203,6 +203,15 @@ export default async function AgentBookingPage({ params, searchParams }) {
       const media  = gd.media || [];
       const images = media.filter((m) => !m.fileType?.startsWith("video/"));
       const videos = media.filter((m) =>  m.fileType?.startsWith("video/"));
+      // Photo category folders, in the studio's saved order when present, with
+      // the per-category photo count — so the agent can choose which categories
+      // appear on their public property website.
+      const catMap = gd.categories || {};
+      const savedOrder = Array.isArray(gd.categoryOrder) ? gd.categoryOrder.filter((c) => c in catMap) : [];
+      const catNames = [...savedOrder, ...Object.keys(catMap).filter((c) => !savedOrder.includes(c))];
+      const photoCategories = catNames
+        .map((name) => ({ name, count: (catMap[name] || []).length }))
+        .filter((c) => c.count > 0);
       gallery = {
         id:                    bookingData.galleryId,
         delivered:             gd.delivered              || false,
@@ -214,6 +223,8 @@ export default async function AgentBookingPage({ params, searchParams }) {
         imageCount:            images.length,
         videoCount:            videos.length,
         coverUrl:              images[0]?.url            || null,
+        photoCategories,
+        websiteHiddenCategories: Array.isArray(gd.websiteHiddenCategories) ? gd.websiteHiddenCategories : [],
         // Thumbnails so the agent can flag specific photos in a revision request.
         images:                images.filter((m) => !m.hidden).slice(0, 60).map((m, i) => ({
           key:  m.key || null,
