@@ -44,6 +44,7 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
   const [tab,      setTab]      = useState("overview");
   const [copied,   setCopied]   = useState(null);
   const [preview,  setPreview]  = useState(null); // lightbox image url
+  const [marketingView, setMarketingView] = useState("hub"); // hub | website | brochure
   const [revisions,    setRevisions]    = useState(initialRevisions || []);
   const [revMsg,       setRevMsg]       = useState("");
   const [revSending,   setRevSending]   = useState(false);
@@ -168,6 +169,82 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
     setTimeout(() => setCopied(null), 2000);
   }
 
+  // Build a standalone, print-ready invoice document and open the browser's
+  // print dialog (→ "Save as PDF"). Uses the same reconciliation math as the
+  // Invoice tab so the downloaded PDF always matches what's on screen.
+  function downloadInvoice() {
+    if (!invoice) return;
+    const items    = invoice.lineItems || [];
+    const itemsSum = items.reduce((s, it) => s + (Number.isFinite(it.amount) ? it.amount : 0), 0);
+    const subtotal = itemsSum + (invoice.travelFee || 0);
+    const expected = subtotal - (invoice.discount || 0);
+    const adjustment = roundTo2(invoice.total - expected);
+    const total   = invoice.total;
+    const deposit = invoice.deposit;
+    const paid    = invoice.paidInFull ? total
+                    : (invoice.depositPaid ? deposit : 0) + (invoice.balancePaid ? (total - deposit) : 0);
+    const outstanding = Math.max(0, roundTo2(total - paid));
+    const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const money = (n) => esc(formatPrice(n));
+    const brandName = branding?.name || "";
+    const logo = branding?.logoUrl || "";
+    const primary = branding?.primary || "#182537";
+    const rows = [];
+    if (items.length === 0) rows.push(`<tr><td colspan="2" style="color:#8491a3">No itemized services on record.</td></tr>`);
+    items.forEach((it) => rows.push(`<tr><td>${esc(it.label)}</td><td class="r">${Number.isFinite(it.amount) ? money(it.amount) : "—"}</td></tr>`));
+    if (invoice.travelFee > 0) rows.push(`<tr><td>Travel fee</td><td class="r">${money(invoice.travelFee)}</td></tr>`);
+    if (invoice.discount > 0)  rows.push(`<tr><td>${esc(invoice.discountLabel || "Discount")}</td><td class="r" style="color:#15803d">−${money(invoice.discount)}</td></tr>`);
+    if (Math.abs(adjustment) >= 0.01) rows.push(`<tr><td>Adjustment</td><td class="r">${adjustment < 0 ? "−" : ""}${money(Math.abs(adjustment))}</td></tr>`);
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Invoice — ${esc(booking.address)}</title>
+<style>
+  *{box-sizing:border-box}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#182537;margin:0;padding:40px;max-width:720px}
+  .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid ${esc(primary)};padding-bottom:18px;margin-bottom:24px}
+  .hd img{max-height:52px;max-width:200px}
+  .hd .bn{font-size:20px;font-weight:700;color:${esc(primary)}}
+  h1{font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:#8491a3;margin:0 0 4px}
+  .addr{font-size:17px;font-weight:650;margin:0}
+  .sub{font-size:13px;color:#64748b;margin:2px 0 0}
+  table{width:100%;border-collapse:collapse;margin-top:10px}
+  td{padding:9px 0;border-bottom:1px solid #eef2f6;font-size:14px}
+  td.r{text-align:right;font-weight:600}
+  tr.tot td{border-top:2px solid #182537;border-bottom:none;font-size:16px;font-weight:700;padding-top:12px}
+  .pay{margin-top:26px}
+  .pay .row{display:flex;justify-content:space-between;padding:7px 0;font-size:14px}
+  .muted{color:#64748b}
+  .foot{margin-top:34px;font-size:12px;color:#8491a3;border-top:1px solid #eef2f6;padding-top:14px}
+  @media print{body{padding:0}}
+</style></head><body>
+  <div class="hd">
+    <div>${logo ? `<img src="${esc(logo)}" alt="${esc(brandName)}">` : `<div class="bn">${esc(brandName)}</div>`}</div>
+    <div style="text-align:right">
+      <h1>Invoice</h1>
+      <div class="sub">${esc(new Date().toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"}))}</div>
+    </div>
+  </div>
+  <p class="addr">${esc(booking.address)}</p>
+  <p class="sub">${booking.shootDate ? "Shoot " + esc(formatLocalDate(booking.shootDate)) : "Shoot date to be scheduled"}</p>
+  <table><tbody>
+    ${rows.join("")}
+    <tr class="tot"><td>Total</td><td class="r">${money(total)}</td></tr>
+  </tbody></table>
+  <div class="pay">
+    ${deposit > 0 ? `<div class="row"><span class="muted">Deposit</span><span>${money(deposit)} · ${invoice.depositPaid || invoice.paidInFull ? "Paid" : "Pending"}</span></div>` : ""}
+    ${total > 0 ? `<div class="row"><span class="muted">Remaining balance</span><span>${money(deposit > 0 ? roundTo2(total - deposit) : total)} · ${invoice.balancePaid || invoice.paidInFull ? "Paid" : "Pending"}</span></div>` : ""}
+    <div class="row" style="border-top:1px solid #eef2f6;margin-top:6px;padding-top:12px"><span class="muted">Total paid</span><b style="color:#15803d">${money(paid)}</b></div>
+    ${outstanding > 0 ? `<div class="row"><span style="color:#8b641b;font-weight:600">Outstanding balance</span><b style="color:#8b641b">${money(outstanding)}</b></div>` : `<div class="row"><b style="color:#15803d">Paid in full</b></div>`}
+  </div>
+  <div class="foot">For payment questions, contact your photographer directly.${brandName ? " — " + esc(brandName) : ""}</div>
+  <script>window.onload=function(){window.print();}</script>
+</body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) return;
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  }
+
   const mediaCount  = (gallery?.imageCount || 0) + (gallery?.videoCount || 0);
   const serviceCount = (booking.packageIds?.length || (booking.packageId ? 1 : 0))
                      + (booking.serviceIds?.length || 0) + (booking.addonIds?.length || 0);
@@ -177,7 +254,6 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
     { id: "overview",  label: "Overview" },
     { id: "media",     label: "Media", count: mediaCount || null },
     { id: "marketing", label: "Marketing" },
-    ...(websiteLive ? [{ id: "website", label: "Property Website" }] : []),
     ...(booking.totalPrice > 0 ? [{ id: "invoice", label: "Invoice" }] : []),
     ...(allowRevisions ? [{ id: "revisions", label: "Revisions", count: pendingRevisions || null }] : []),
   ];
@@ -217,7 +293,7 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
       {/* ── Tabs ───────────────────────────────────────────────────────── */}
       <div className="tabs">
         {TABS.map((t) => (
-          <button key={t.id} className={`tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
+          <button key={t.id} className={`tab ${tab === t.id ? "active" : ""}`} onClick={() => { setTab(t.id); setMarketingView("hub"); }}>
             {t.label}{t.count ? <span className="tabcount">{t.count}</span> : null}
           </button>
         ))}
@@ -417,66 +493,58 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
         </>
       )}
 
-      {/* ── MARKETING ──────────────────────────────────────────────────── */}
-      {tab === "marketing" && (
+      {/* ── MARKETING (hub → website editor / brochure editor) ─────────── */}
+      {tab === "marketing" && marketingView === "hub" && (
         <>
+          {/* Two editors live under this tab as their own sub-pages */}
+          <div className="cardgrid">
+            {websiteLive && (
+              <button className="mcard" type="button" onClick={() => setMarketingView("website")}
+                style={{ textAlign: "left", cursor: "pointer", background: "transparent" }}>
+                <h4>Property website</h4>
+                <p>Edit your single-property site — price, status, description, colors, agent branding — with a live preview.</p>
+                <span className="link">Open editor →</span>
+              </button>
+            )}
+            <button className="mcard" type="button" onClick={() => setMarketingView("brochure")}
+              style={{ textAlign: "left", cursor: "pointer", background: "transparent" }}>
+              <h4>Brochure &amp; print</h4>
+              <p>Choose your brochure photos and customize a print-ready postcard or flyer, then download a PDF.</p>
+              <span className="link">Open editor →</span>
+            </button>
+          </div>
+
+          {/* Quick share — view-only utilities, no editing */}
           {websiteLive && (
-            <div className="panel pad">
-              <div className="eyebrow" style={{ marginBottom: 12 }}>Property website links</div>
+            <div className="panel pad" style={{ marginTop: 16 }}>
+              <div className="eyebrow" style={{ marginBottom: 12 }}>Share your listing</div>
               <LinkRow url={listingUrl}   copyKey="url"       label="Branded (with your agent info)" />
               <LinkRow url={unbrandedUrl} copyKey="unbranded" label="Unbranded (agent use / MLS)" />
               <div className="divider" />
-              <div className="eyebrow" style={{ marginBottom: 10 }}>Share</div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {shareLinks.map((s) => (
-                  <a key={s.key} className="button sm" href={s.href} target="_blank" rel="noopener noreferrer">{s.label}</a>
-                ))}
-                <button className="button sm" onClick={() => copy(listingUrl, "sharecopy")}>{copied === "sharecopy" ? "✓ Copied" : "Copy link"}</button>
-              </div>
-            </div>
-          )}
-
-          {websiteLive && (
-            <div className="panel pad">
-              <div className="eyebrow" style={{ marginBottom: 12 }}>QR code</div>
-              <div className="krow" style={{ justifyContent: "flex-start", gap: 20 }}>
-                <img src={qrUrl} alt="QR code" style={{ width: 104, height: 104, borderRadius: 10, border: "1px solid var(--border)" }} />
-                <div>
-                  <div className="caption" style={{ marginBottom: 10 }}>Add to print marketing, signage, and open-house flyers.</div>
-                  <a className="button sm" href={qrUrl} download="property-qr.png">↓ Download QR</a>
+              <div className="krow" style={{ alignItems: "flex-start", gap: 20, flexWrap: "wrap" }}>
+                <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+                  <div className="eyebrow" style={{ marginBottom: 10 }}>Share</div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {shareLinks.map((s) => (
+                      <a key={s.key} className="button sm" href={s.href} target="_blank" rel="noopener noreferrer">{s.label}</a>
+                    ))}
+                    <button className="button sm" onClick={() => copy(listingUrl, "sharecopy")}>{copied === "sharecopy" ? "✓ Copied" : "Copy link"}</button>
+                  </div>
+                </div>
+                <div style={{ textAlign: "center" }}>
+                  <img src={qrUrl} alt="QR code" style={{ width: 104, height: 104, borderRadius: 10, border: "1px solid var(--border)" }} />
+                  <div><a className="button sm" href={qrUrl} download="property-qr.png" style={{ marginTop: 8 }}>↓ QR code</a></div>
                 </div>
               </div>
             </div>
           )}
-
-          {websiteLive && (
-            <div className="panel pad">
-              <div className="eyebrow" style={{ marginBottom: 8 }}>Print brochure</div>
-              <div className="caption" style={{ marginBottom: 12 }}>One-page printable PDF with photos, property details, and your agent info.</div>
-              <a className="button primary" href={brochureUrl} target="_blank" rel="noopener noreferrer">Open brochure →</a>
-            </div>
-          )}
-
-          {/* Print Studio — postcards & flyers */}
-          <div className="panel pad">
-            <div className="eyebrow" style={{ marginBottom: 6 }}>Print marketing studio</div>
-            <div className="caption" style={{ marginBottom: 16 }}>Pick a postcard or flyer design, customize the details, and download a print-ready PDF.</div>
-            <PrintStudio
-              pw={pw}
-              address={booking.address}
-              photos={studioPhotos}
-              qrUrl={websiteLive ? qrUrl : ""}
-              websiteUrl={listingUrl}
-              primary={branding.primary}
-              accent={branding.accent}
-            />
-          </div>
         </>
       )}
 
-      {/* ── PROPERTY WEBSITE ───────────────────────────────────────────── */}
-      {tab === "website" && websiteLive && (
+      {/* ── MARKETING → PROPERTY WEBSITE EDITOR ────────────────────────── */}
+      {tab === "marketing" && marketingView === "website" && websiteLive && (
         <>
+          <button className="backlink" type="button" onClick={() => setMarketingView("hub")} style={{ marginBottom: 14 }}>← Marketing</button>
           <div className="split">
             {/* Live preview */}
             <div className="panel" style={{ margin: 0 }}>
@@ -499,7 +567,6 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
               <div className="panel pad" style={{ marginBottom: 14 }}>
                 <div className="eyebrow" style={{ marginBottom: 10 }}>Share your site</div>
                 <LinkRow url={listingUrl} copyKey="pwurl" />
-                <a className="button primary" href={brochureUrl} target="_blank" rel="noopener noreferrer" style={{ width: "100%", marginTop: 4 }}>Print brochure →</a>
               </div>
 
               <ListingEditor
@@ -512,26 +579,63 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
               />
             </div>
           </div>
+        </>
+      )}
 
-          {/* Brochure photo picker */}
-          {(gallery?.images?.length || 0) > 0 && (
-            <div className="panel pad" style={{ marginTop: 14 }}>
-              <div className="eyebrow" style={{ marginBottom: 6 }}>Brochure photos</div>
-              <div className="caption" style={{ marginBottom: 12 }}>Choose which photos appear on your print brochure and in what order.</div>
-              <BrochureImagePicker
-                photos={(gallery.images || []).map((m) => ({ key: m.key, url: m.url }))}
-                selectedKeys={brochureKeys}
-                onChange={setBrochureKeys}
-                accent={branding.primary}
-              />
-              <div className="krow" style={{ justifyContent: "flex-start", gap: 12, marginTop: 14 }}>
-                <button onClick={saveBrochurePhotos} disabled={savingBrochure} className="button primary">
-                  {savingBrochure ? "Saving…" : "Save brochure photos"}
-                </button>
-                {brochureMsg && <span className="caption" style={{ color: brochureMsg.includes("saved") ? "#15803d" : "#dc2626" }}>{brochureMsg}</span>}
-              </div>
+      {/* ── MARKETING → BROCHURE & PRINT EDITOR ────────────────────────── */}
+      {tab === "marketing" && marketingView === "brochure" && (
+        <>
+          <button className="backlink" type="button" onClick={() => setMarketingView("hub")} style={{ marginBottom: 14 }}>← Marketing</button>
+
+          {/* Step 1 — pick the photos (drives the brochure + postcard/flyer covers live) */}
+          <div className="panel pad">
+            <div className="eyebrow" style={{ marginBottom: 6 }}>Brochure photos</div>
+            <div className="caption" style={{ marginBottom: 12 }}>
+              Choose which photos appear on your print pieces and in what order. The first photo becomes the cover — your selection updates the designs below instantly.
+            </div>
+            {(gallery?.images?.length || 0) > 0 ? (
+              <>
+                <BrochureImagePicker
+                  photos={(gallery.images || []).map((m) => ({ key: m.key, url: m.url }))}
+                  selectedKeys={brochureKeys}
+                  onChange={setBrochureKeys}
+                  accent={branding.primary}
+                />
+                <div className="krow" style={{ justifyContent: "flex-start", gap: 12, marginTop: 14 }}>
+                  <button onClick={saveBrochurePhotos} disabled={savingBrochure} className="button primary">
+                    {savingBrochure ? "Saving…" : "Save brochure photos"}
+                  </button>
+                  {brochureMsg && <span className="caption" style={{ color: brochureMsg.includes("saved") ? "#15803d" : "#dc2626" }}>{brochureMsg}</span>}
+                </div>
+              </>
+            ) : (
+              <div className="caption">Your photos will appear here to choose from once your shoot is delivered. You can still customize and download the designs below.</div>
+            )}
+          </div>
+
+          {/* Step 2 — the one-page branded brochure */}
+          {websiteLive && (
+            <div className="panel pad">
+              <div className="eyebrow" style={{ marginBottom: 8 }}>One-page brochure</div>
+              <div className="caption" style={{ marginBottom: 12 }}>A print-ready PDF with your photos, property details, and agent info.</div>
+              <a className="button primary" href={brochureUrl} target="_blank" rel="noopener noreferrer">Open brochure PDF →</a>
             </div>
           )}
+
+          {/* Step 3 — postcards & flyers studio */}
+          <div className="panel pad">
+            <div className="eyebrow" style={{ marginBottom: 6 }}>Postcards &amp; flyers</div>
+            <div className="caption" style={{ marginBottom: 16 }}>Pick a design, customize the details, and download a print-ready PDF.</div>
+            <PrintStudio
+              pw={pw}
+              address={booking.address}
+              photos={studioPhotos}
+              qrUrl={websiteLive ? qrUrl : ""}
+              websiteUrl={listingUrl}
+              primary={branding.primary}
+              accent={branding.accent}
+            />
+          </div>
         </>
       )}
 
@@ -555,7 +659,10 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
         return (
           <>
             <div className="panel pad">
-              <div className="eyebrow" style={{ marginBottom: 12 }}>Services</div>
+              <div className="krow" style={{ marginBottom: 12, alignItems: "center" }}>
+                <div className="eyebrow">Services</div>
+                <button className="button sm" onClick={downloadInvoice}>↓ Download PDF</button>
+              </div>
               <table className="inv">
                 <tbody>
                   {items.length === 0 && (

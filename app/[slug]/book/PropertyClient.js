@@ -95,12 +95,15 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
   const addressRequired = form ? form.propertyRequired !== false : true;
   const addressValid = addressRequired ? (address.trim() && city.trim() && zip.trim()) : true;
 
-  // Square footage is a primary field, captured here. Required for size-priced
-  // catalogs unless the form explicitly disables the gate (requireSqft === false).
+  // Square footage is a primary field, captured here. It is ALWAYS offered (so an
+  // agent booking a shoot can always enter it, with no tenant setup) unless a
+  // tenant explicitly turns the field off (bookingConfig.fields.squareFootage ===
+  // false). It is only *required* for size-priced catalogs, and even then a form
+  // can waive the requirement with requireSqft === false.
   const pricingMode  = catalog?.pricingConfig?.mode || "sqft";
   const needsSize    = pricingMode !== "flat";
-  const showSqft     = shownFields.squareFootage && needsSize;
-  const sqftRequired = showSqft && form?.requireSqft !== false;
+  const showSqft     = shownFields.squareFootage !== false;
+  const sqftRequired = showSqft && needsSize && form?.requireSqft !== false;
   const sqftValid    = sqftRequired ? String(squareFootage ?? "").trim() !== "" : true;
   const isValid      = addressValid && allRequiredFilled && sqftValid;
 
@@ -237,7 +240,7 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
                   {unitLabel}
                 </span>
               </div>
-              <p className="text-xs text-gray-400 mt-1">Interior size — we use this to show exact pricing on the next step.</p>
+              <p className="text-xs text-gray-400 mt-1">{needsSize ? "Interior size — we use this to show exact pricing on the next step." : "Interior size — helps your photographer prepare for the shoot."}</p>
             </div>
           )}
 

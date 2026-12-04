@@ -72,16 +72,21 @@ export default function PrintStudio({ pw = {}, address = "", photos = [], qrUrl 
 
       {/* Template picker */}
       <div className="mb-4">
+        {photos.length === 0 && (
+          <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
+            No photos selected yet — choose your brochure photos above and the cover will fill in automatically. You can still customize and download a design.
+          </p>
+        )}
         <p className="text-[11px] text-gray-400 uppercase tracking-wide mb-2 font-medium">Postcards (6×4")</p>
         <div className="grid grid-cols-3 gap-2 mb-3">
           {TEMPLATES.filter((t) => t.kind === "postcard").map((t) => (
-            <TemplateChip key={t.id} t={t} active={t.id === tplId} onClick={() => setTplId(t.id)} primary={primary} />
+            <TemplateChip key={t.id} t={t} active={t.id === tplId} onClick={() => setTplId(t.id)} primary={primary} cover={photos[0] || null} />
           ))}
         </div>
         <p className="text-[11px] text-gray-400 uppercase tracking-wide mb-2 font-medium">Flyers / Brochures (8.5×11")</p>
         <div className="grid grid-cols-3 gap-2">
           {TEMPLATES.filter((t) => t.kind === "flyer").map((t) => (
-            <TemplateChip key={t.id} t={t} active={t.id === tplId} onClick={() => setTplId(t.id)} primary={primary} />
+            <TemplateChip key={t.id} t={t} active={t.id === tplId} onClick={() => setTplId(t.id)} primary={primary} cover={photos[0] || null} />
           ))}
         </div>
       </div>
@@ -140,14 +145,16 @@ export default function PrintStudio({ pw = {}, address = "", photos = [], qrUrl 
   );
 }
 
-function TemplateChip({ t, active, onClick, primary }) {
+function TemplateChip({ t, active, onClick, primary, cover }) {
   return (
     <button onClick={onClick}
       className={`rounded-lg border-2 p-2 text-left transition-colors ${active ? "bg-gray-50" : "border-gray-200 hover:border-gray-300"}`}
       style={active ? { borderColor: primary } : undefined}>
-      <div className="rounded bg-gray-100 mb-1.5 w-full flex items-center justify-center text-gray-300"
+      <div className="rounded bg-gray-100 mb-1.5 w-full flex items-center justify-center text-gray-300 overflow-hidden"
         style={{ aspectRatio: `${t.w}/${t.h}` }}>
-        <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M4 6h16M4 6a2 2 0 00-2 2v10a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2" /></svg>
+        {cover
+          ? <img src={cover} alt="" className="w-full h-full" style={{ objectFit: "cover" }} loading="lazy" />
+          : <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M4 6h16M4 6a2 2 0 00-2 2v10a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2" /></svg>}
       </div>
       <p className="text-[11px] font-semibold text-gray-700 leading-tight">{t.name}</p>
       <p className="text-[10px] text-gray-400 leading-tight">{t.desc}</p>
