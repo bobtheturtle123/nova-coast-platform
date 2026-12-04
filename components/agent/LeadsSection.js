@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 // Universal leads inbox for an agent: every inquiry a buyer sent through the
 // contact form on ANY of this agent's property websites, tagged with the
 // listing address it came from. Read/unread is toggled via the agent API.
-export default function LeadsSection({ slug, token, leads: initialLeads, primary = "#3486cf" }) {
+export default function LeadsSection({ slug, token, leads: initialLeads, primary = "#3486cf", embedded = false }) {
   const [leads, setLeads] = useState(initialLeads || []);
   const [filter, setFilter] = useState("all"); // all | unread
   const [openId, setOpenId] = useState(null);
@@ -40,8 +40,8 @@ export default function LeadsSection({ slug, token, leads: initialLeads, primary
 
   if (!leads.length) {
     return (
-      <section className="mt-10">
-        <h2 className="font-display text-lg text-gray-900 mb-1">Leads</h2>
+      <section className={embedded ? "" : "mt-10"}>
+        {!embedded && <h2 className="font-display text-lg text-gray-900 mb-1">Leads</h2>}
         <div className="bg-white border border-gray-200 rounded-2xl p-6 text-center text-gray-400">
           <div className="w-11 h-11 rounded-2xl bg-gray-100 flex items-center justify-center mx-auto mb-2">
             <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="1.6"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
@@ -54,16 +54,18 @@ export default function LeadsSection({ slug, token, leads: initialLeads, primary
   }
 
   return (
-    <section className="mt-10">
-      <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
-        <h2 className="font-display text-lg text-gray-900 flex items-center gap-2">
-          Leads
-          {unreadCount > 0 && (
-            <span className="text-xs font-semibold px-2 py-0.5 rounded-full text-white" style={{ background: primary }}>
-              {unreadCount} new
-            </span>
-          )}
-        </h2>
+    <section className={embedded ? "" : "mt-10"}>
+      <div className={`flex items-center gap-3 mb-3 flex-wrap ${embedded ? "justify-end" : "justify-between"}`}>
+        {!embedded && (
+          <h2 className="font-display text-lg text-gray-900 flex items-center gap-2">
+            Leads
+            {unreadCount > 0 && (
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-full text-white" style={{ background: primary }}>
+                {unreadCount} new
+              </span>
+            )}
+          </h2>
+        )}
         <div className="flex gap-1 bg-gray-100 rounded-lg p-0.5 text-xs font-medium">
           {["all", "unread"].map((f) => (
             <button key={f} onClick={() => setFilter(f)}
