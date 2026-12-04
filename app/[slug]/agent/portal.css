@@ -180,23 +180,33 @@
 .kportal .copyrow input{flex:1;min-width:0;font-size:13px;color:#45576d;background:#f7f9fb}
 
 /* ── Mobile ────────────────────────────────────────────────────────────── */
+/* Safety net: never let a single wide element (a long URL, a button cluster, a
+   table) push the content area wider than the phone and shove things off-screen.
+   `clip` doesn't create a scroll container, so it won't break the sticky sidebar. */
+.kportal .workspace{min-width:0;overflow-x:clip}
+.kportal .main{min-width:0}
+/* Long, space-less strings (addresses, URLs, emails) break instead of overflowing. */
+.kportal .detailhead h1,.kportal .head h1,.kportal h2.sec,.kportal h3.sec,
+.kportal .listingtext b,.kportal .copyrow input,.kportal .inv .itdesc{overflow-wrap:anywhere}
+
 @media(max-width:860px){
 .kportal .split,.kportal .split-70{grid-template-columns:1fr}
 .kportal .fieldgroup{grid-template-columns:1fr}
 .kportal .grid3{grid-template-columns:1fr 1fr}
 }
 @media(max-width:650px){
-.kportal .app{grid-template-columns:62px minmax(0,1fr)}
-.kportal .side{padding:16px 8px}
+.kportal .app{grid-template-columns:58px minmax(0,1fr)}
+.kportal .side{padding:16px 7px}
 .kportal .brand{padding:2px 5px 18px}
 .kportal .brand div:last-child,.kportal .nav span,.kportal .side .primary span,.kportal .profiletext,.kportal .legal{display:none}
 .kportal .nav{justify-content:center;padding:12px 7px}
 .kportal .side .primary{padding:10px 3px}
 .kportal .profile{justify-content:center}
-.kportal .main{padding:20px 15px}
-.kportal .top{padding:0 15px}
-.kportal .head h1,.kportal .detailhead h1{font-size:23px}
-.kportal .head .button{font-size:12px;padding:8px 10px}
+.kportal .main{padding:20px 14px}
+.kportal .top{padding:0 14px}
+.kportal .head{gap:10px}
+.kportal .head h1,.kportal .detailhead h1{font-size:22px}
+.kportal .head .button{font-size:12px;padding:8px 11px}
 .kportal .listing{padding:12px;gap:10px}
 .kportal .thumb{width:84px;height:62px}
 .kportal .listingtext b{font-size:14px}
@@ -205,4 +215,26 @@
 .kportal .tablehead{font-size:10px}
 .kportal .tab{font-size:14px;padding:10px 11px}
 .kportal .photos{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
+/* Rows + button clusters wrap to a new line rather than running off-screen. */
+.kportal .krow{flex-wrap:wrap}
+.kportal .detailhead{flex-direction:column}
+.kportal .copyrow{flex-wrap:wrap}
+.kportal .copyrow input{flex:1 1 100%}
+.kportal .copyrow .button{flex:1}
+}
+/* iPhone-class widths: give the content every pixel and stack tightly. */
+@media(max-width:430px){
+.kportal .app{grid-template-columns:52px minmax(0,1fr)}
+.kportal .main{padding:16px 12px}
+.kportal .pad{padding:16px}
+.kportal .pad-sm{padding:13px}
+.kportal .head{flex-wrap:wrap}
+.kportal .head .button{flex:1 0 auto}
+/* Listing rows become stacked cards: thumb + text on top, status + link below. */
+.kportal .listing{flex-wrap:wrap}
+.kportal .listingright{flex-direction:row;align-items:center;justify-content:space-between;width:100%;margin-top:2px}
+.kportal .photos{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}
+.kportal .detailhead h1,.kportal .head h1{font-size:21px}
+.kportal .amount{font-size:26px}
+.kportal .button{padding:10px 13px}
 }
