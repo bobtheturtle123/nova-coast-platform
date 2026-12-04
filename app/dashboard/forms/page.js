@@ -430,6 +430,20 @@ export default function FormsPage() {
     if (res.ok) { await loadAll(); setCatsOpen(false); flash("Categories saved"); } else { flash("Could not save categories", "error"); }
   }
 
+  // The form the client/agent portal's "Book New Shoot" button routes to. Lets
+  // the tenant put their niche's form (e.g. a size-priced real-estate form that
+  // collects square footage) in front of agents, instead of the generic catalog.
+  async function savePortalForm(slug) {
+    const token = await auth.currentUser.getIdToken();
+    const res = await fetch("/api/dashboard/tenant", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ portalBookingFormSlug: slug || "" }),
+    });
+    if (res.ok) { await loadAll(); flash(slug ? "Client-portal form updated" : "Client portal set to default catalog"); }
+    else { flash("Could not update client-portal form", "error"); }
+  }
+
   function formUrl(form) { return `${origin}/${tenant?.slug || ""}/book/f/${form.slug}`; }
   function copyLink(form) {
     const url = formUrl(form);
@@ -472,6 +486,29 @@ export default function FormsPage() {
         </div>
         <code style={{ fontSize: 12, color: "#475569", background: "#fff", border: "1px solid #E9ECF0", borderRadius: 7, padding: "5px 9px" }}>/{tenant?.slug || "…"}/book</code>
       </div>
+
+      {/* Client-portal booking form selector */}
+      {isOwnerOrAdmin && (
+        <div style={{ border: "1px solid #E9ECF0", borderRadius: 12, padding: 16, marginBottom: 14, background: "#fff", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, flexWrap: "wrap" }}>
+          <div style={{ minWidth: 0 }}>
+            <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: "#0F172A" }}>Client portal “Book New Shoot” form</p>
+            <p style={{ margin: "3px 0 0", fontSize: 12, color: "#6B7280", maxWidth: 520 }}>
+              Choose which form your agents/clients get when they tap <strong>Book New Shoot</strong> inside their portal. Pick your niche’s form (e.g. Real Estate) so the right fields — like square footage — are collected.
+            </p>
+          </div>
+          <select
+            value={tenant?.portalBookingFormSlug || ""}
+            onChange={(e) => savePortalForm(e.target.value)}
+            style={{ ...inputStyle, width: 240, flexShrink: 0 }}
+            onFocus={focusIn} onBlur={focusOut}
+          >
+            <option value="">Default catalog (/book)</option>
+            {forms.filter((f) => f.active).map((f) => (
+              <option key={f.id} value={f.slug}>{f.name}</option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Forms list */}
       {forms.length === 0 ? (

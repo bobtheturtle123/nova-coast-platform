@@ -16,17 +16,34 @@ import ListingEditor from "@/components/agent/ListingEditor";
 const roundTo2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 const REVISION_STATUS = {
-  pending:      { label: "Pending",      cls: "bg-amber-100 text-amber-700" },
-  acknowledged: { label: "Acknowledged", cls: "bg-blue-100 text-blue-700" },
-  resolved:     { label: "Resolved",     cls: "bg-emerald-100 text-emerald-700" },
-  cancelled:    { label: "Cancelled",    cls: "bg-gray-100 text-gray-500" },
+  pending:      { label: "Pending",      bg: "#fef3c7", fg: "#92610a" },
+  acknowledged: { label: "Acknowledged", bg: "#dbeafe", fg: "#1d4ed8" },
+  resolved:     { label: "Resolved",     bg: "#dcfce7", fg: "#15803d" },
+  cancelled:    { label: "Cancelled",    bg: "#f1f3f5", fg: "#64748b" },
 };
+
+// Human label for the listing status stored on the property website.
+const STATUS_LABEL = {
+  coming_soon:          "Coming Soon",
+  for_sale:             "For Sale",
+  active_under_contract:"Active Under Contract",
+  pending:              "Pending",
+  sold:                 "Sold",
+  for_rent:             "For Rent",
+  leased:               "Leased",
+  off_market:           "Off Market",
+};
+function statusText(raw) {
+  if (!raw) return null;
+  return STATUS_LABEL[String(raw).toLowerCase()] || raw;
+}
 
 export default function AgentBookingClient({ booking, invoice, gallery, branding, slug, token, allowRevisions, revisions: initialRevisions }) {
   const router         = useRouter();
   const preloadReorder = useBookingStore((s) => s.preloadReorder);
   const [tab,      setTab]      = useState("overview");
   const [copied,   setCopied]   = useState(null);
+  const [preview,  setPreview]  = useState(null); // lightbox image url
   const [revisions,    setRevisions]    = useState(initialRevisions || []);
   const [revMsg,       setRevMsg]       = useState("");
   const [revSending,   setRevSending]   = useState(false);
@@ -63,10 +80,25 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
   const galleryUrl  = gallery?.accessToken ? `/${slug}/gallery/${gallery.accessToken}` : null;
   const qrUrl       = `https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(listingUrl)}&size=200x200&color=${branding.primary.replace("#", "")}&bgcolor=FFFFFF`;
 
+  const websiteLive = pw?.published && gallery?.showPropertyWebsiteLink !== false;
+  const delivered   = !!gallery?.delivered;
+  const listingStatus = statusText(pw?.status);
+
+  // Social-share targets for the branded property website.
+  const shareLinks = useMemo(() => {
+    const u = encodeURIComponent(listingUrl);
+    const t = encodeURIComponent(`${booking.address}`);
+    return [
+      { key: "facebook", label: "Facebook", href: `https://www.facebook.com/sharer/sharer.php?u=${u}` },
+      { key: "x",        label: "X",        href: `https://twitter.com/intent/tweet?url=${u}&text=${t}` },
+      { key: "linkedin", label: "LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?url=${u}` },
+      { key: "email",    label: "Email",    href: `mailto:?subject=${t}&body=${u}` },
+    ];
+  }, [listingUrl, booking.address]);
+
   // Photos for the print studio / brochure previews. Lead with the agent's
   // hand-picked brochure photos (in their chosen order), then append the rest
-  // of the gallery, then fall back to a property-website hero image. This is
-  // why the previews were blank: nothing was ordering or falling back here.
+  // of the gallery, then fall back to a property-website hero image.
   const studioPhotos = useMemo(() => {
     const imgs = gallery?.images || [];
     const byKey = new Map(imgs.filter((m) => m.key).map((m) => [m.key, m.url]));
@@ -77,6 +109,8 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
     if (all.length) return all;
     return [pw?.heroImageUrl, pw?.heroImage].filter(Boolean);
   }, [gallery, brochureKeys, pw]);
+
+  const coverUrl = gallery?.coverUrl || pw?.heroImageUrl || pw?.heroImage || null;
 
   async function submitRevision() {
     if (!revText.trim()) return;
@@ -134,331 +168,378 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
     setTimeout(() => setCopied(null), 2000);
   }
 
+  const mediaCount  = (gallery?.imageCount || 0) + (gallery?.videoCount || 0);
+  const serviceCount = (booking.packageIds?.length || (booking.packageId ? 1 : 0))
+                     + (booking.serviceIds?.length || 0) + (booking.addonIds?.length || 0);
+
   const pendingRevisions = revisions.filter((r) => r.status === "pending").length;
   const TABS = [
     { id: "overview",  label: "Overview" },
+    { id: "media",     label: "Media", count: mediaCount || null },
     { id: "marketing", label: "Marketing" },
-    ...(galleryUrl ? [{ id: "gallery", label: `Gallery${gallery?.imageCount > 0 ? ` (${gallery.imageCount})` : ""}` }] : []),
-    ...(pw?.published && gallery?.showPropertyWebsiteLink !== false ? [{ id: "website", label: "Property Website" }] : []),
+    ...(websiteLive ? [{ id: "website", label: "Property Website" }] : []),
     ...(booking.totalPrice > 0 ? [{ id: "invoice", label: "Invoice" }] : []),
-    ...(allowRevisions ? [{ id: "revisions", label: pendingRevisions > 0 ? `Revisions (${pendingRevisions})` : "Revisions" }] : []),
+    ...(allowRevisions ? [{ id: "revisions", label: "Revisions", count: pendingRevisions || null }] : []),
   ];
 
-  return (
-    <div className="max-w-4xl mx-auto px-4 py-8">
-      {/* Back link */}
-      <Link href={`/${slug}/agent?token=${token}`}
-        className="text-sm text-gray-400 hover:text-gray-600 mb-6 inline-flex items-center gap-1">
-        ← All listings
-      </Link>
+  // ── A copyable link row ────────────────────────────────────────────────
+  const LinkRow = ({ url, copyKey, label }) => (
+    <div className="field" style={{ marginBottom: 12 }}>
+      {label && <label>{label}</label>}
+      <div className="copyrow">
+        <input readOnly value={url} onFocus={(e) => e.target.select()} />
+        <button className="button sm" onClick={() => copy(url, copyKey)}>{copied === copyKey ? "✓ Copied" : "Copy"}</button>
+        <a className="button sm primary" href={url} target="_blank" rel="noopener noreferrer">Open ↗</a>
+      </div>
+    </div>
+  );
 
-      {/* Header */}
-      <div className="mb-6">
-        <h1 className="font-display text-2xl text-gray-900 mt-2">{booking.address}</h1>
-        {booking.shootDate && (
-          <p className="text-sm text-gray-400 mt-1">
-            Shoot: {formatLocalDate(booking.shootDate)}
-          </p>
-        )}
+  return (
+    <>
+      {/* ── Header ─────────────────────────────────────────────────────── */}
+      <div className="detailhead">
+        <div style={{ minWidth: 0 }}>
+          <Link href={`/${slug}/agent?token=${token}`} className="backlink">← All listings</Link>
+          <h1>{booking.address}</h1>
+          <div className="detailsub">
+            {booking.shootDate ? `Shoot ${formatLocalDate(booking.shootDate)}` : "Shoot date to be scheduled"}
+            {serviceCount > 0 ? ` · ${serviceCount} item${serviceCount === 1 ? "" : "s"}` : ""}
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {listingStatus && <span className="statuspill"><span className="dot" style={{ background: branding.primary }} />{listingStatus}</span>}
+          <span className={`status ${delivered ? "delivered" : ""}`}>
+            <span className="dot" />{delivered ? "Media delivered" : "In progress"}
+          </span>
+        </div>
       </div>
 
-      {/* Tabs — horizontally scrollable on mobile */}
-      <div className="flex gap-1 border-b border-gray-200 mb-6 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
+      {/* ── Tabs ───────────────────────────────────────────────────────── */}
+      <div className="tabs">
         {TABS.map((t) => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            className={`flex-shrink-0 whitespace-nowrap px-3.5 sm:px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
-              tab === t.id ? "border-gray-800 text-gray-800" : "border-transparent text-gray-400 hover:text-gray-600"
-            }`}>
-            {t.label}
+          <button key={t.id} className={`tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
+            {t.label}{t.count ? <span className="tabcount">{t.count}</span> : null}
           </button>
         ))}
       </div>
 
-      {/* ── OVERVIEW TAB ───────────────────────────────────────────── */}
+      {/* ── OVERVIEW ───────────────────────────────────────────────────── */}
       {tab === "overview" && (
-        <div className="space-y-4">
-          {/* Status */}
-          {gallery?.delivered ? (
-            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full bg-emerald-100 flex items-center justify-center flex-shrink-0">
-                <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#059669" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
+        <>
+          <div className="split-70">
+            {/* Cover + media summary + primary action */}
+            <div className="panel" style={{ margin: 0 }}>
+              <div className="hero">
+                {coverUrl
+                  ? <img src={coverUrl} alt={booking.address} />
+                  : <svg width="40" height="40" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.3"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path strokeLinecap="round" strokeLinejoin="round" d="M21 15l-5-5L5 21" /></svg>}
+                <div className="herometa">
+                  <b>{delivered ? "Your media is ready" : "Media in progress"}</b>
+                  <span>
+                    {mediaCount > 0
+                      ? `${gallery.imageCount} photo${gallery.imageCount === 1 ? "" : "s"}${gallery.videoCount > 0 ? ` · ${gallery.videoCount} video${gallery.videoCount === 1 ? "" : "s"}` : ""}`
+                      : "You'll be notified the moment it's delivered."}
+                  </span>
+                </div>
               </div>
-              <div>
-                <p className="font-semibold text-emerald-800">Media Delivered</p>
-                <p className="text-sm text-emerald-600">Your photos and videos are ready.</p>
+              <div className="pad krow" style={{ flexWrap: "wrap", gap: 10 }}>
+                <div className="caption">
+                  {delivered
+                    ? (gallery?.unlocked ? "Downloads available in the gallery." : "Preview available — downloads unlock in the gallery.")
+                    : "Your photos and videos are being edited."}
+                </div>
+                {galleryUrl && delivered
+                  ? <a className="button primary" href={galleryUrl} target="_blank" rel="noopener noreferrer">View &amp; download media →</a>
+                  : <button className="button" disabled>Awaiting delivery</button>}
               </div>
             </div>
-          ) : (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full bg-amber-100 flex items-center justify-center flex-shrink-0">
-                <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#D97706" strokeWidth="2"><circle cx="12" cy="12" r="10" /><path strokeLinecap="round" d="M12 6v6l4 2" /></svg>
+
+            {/* Order details + reorder */}
+            <div className="panel pad" style={{ margin: 0 }}>
+              <div className="eyebrow" style={{ marginBottom: 12 }}>Order details</div>
+              <div className="krow" style={{ padding: "8px 0", borderBottom: "1px solid #f0f3f6" }}>
+                <span className="caption">Status</span>
+                <span style={{ fontWeight: 600, fontSize: 13.5 }}>{delivered ? "Delivered" : "In progress"}</span>
               </div>
-              <div>
-                <p className="font-semibold text-amber-800">Media In Progress</p>
-                <p className="text-sm text-amber-600">Your media is being edited. You'll be notified when it's ready.</p>
+              <div className="krow" style={{ padding: "8px 0", borderBottom: "1px solid #f0f3f6" }}>
+                <span className="caption">Shoot date</span>
+                <span style={{ fontWeight: 600, fontSize: 13.5 }}>{booking.shootDate ? formatLocalDate(booking.shootDate) : "—"}</span>
+              </div>
+              <div className="krow" style={{ padding: "8px 0", borderBottom: "1px solid #f0f3f6" }}>
+                <span className="caption">Items ordered</span>
+                <span style={{ fontWeight: 600, fontSize: 13.5 }}>{serviceCount || "—"}</span>
+              </div>
+              {booking.totalPrice > 0 && (
+                <div className="krow" style={{ padding: "8px 0" }}>
+                  <span className="caption">Order total</span>
+                  <span style={{ fontWeight: 600, fontSize: 13.5 }}>{formatPrice(invoice.total)}</span>
+                </div>
+              )}
+              <button onClick={handleReorder} className="button ghost" style={{ width: "100%", marginTop: 14 }}>
+                Reorder / use as template →
+              </button>
+            </div>
+          </div>
+
+          {/* Marketing shortcuts */}
+          {(websiteLive || gallery?.matterportUrl || gallery?.videoUrl) && (
+            <div style={{ marginTop: 16 }}>
+              <div className="eyebrow" style={{ marginBottom: 10 }}>Marketing</div>
+              <div className="cardgrid">
+                {websiteLive && (
+                  <a className="mcard" href={listingUrl} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none", color: "inherit" }}>
+                    <h4>Property website</h4>
+                    <p>Share your branded single-property site with buyers.</p>
+                    <span className="link">Open ↗</span>
+                  </a>
+                )}
+                {websiteLive && (
+                  <a className="mcard" href={brochureUrl} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none", color: "inherit" }}>
+                    <h4>Print brochure</h4>
+                    <p>One-page, print-ready PDF with photos and details.</p>
+                    <span className="link">Open ↗</span>
+                  </a>
+                )}
+                {gallery?.matterportUrl && (
+                  <a className="mcard" href={gallery.matterportUrl} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none", color: "inherit" }}>
+                    <h4>3D tour</h4>
+                    <p>Interactive Matterport walkthrough.</p>
+                    <span className="link">Open ↗</span>
+                  </a>
+                )}
+                {gallery?.videoUrl && (
+                  <a className="mcard" href={gallery.videoUrl} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none", color: "inherit" }}>
+                    <h4>Video tour</h4>
+                    <p>Watch the cinematic walkthrough.</p>
+                    <span className="link">Open ↗</span>
+                  </a>
+                )}
               </div>
             </div>
           )}
-
-          {/* Quick links grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {galleryUrl && (
-              <a href={galleryUrl} target="_blank" rel="noopener noreferrer"
-                className="flex flex-col items-center gap-2 p-4 bg-white border border-gray-200 rounded-xl hover:border-gray-300 hover:shadow-sm transition-all text-center">
-                <div className="w-10 h-10 rounded-xl bg-[#3486cf]/8 flex items-center justify-center">
-                  <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="#3486cf" strokeWidth="1.8"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path strokeLinecap="round" strokeLinejoin="round" d="M21 15l-5-5L5 21" /></svg>
-                </div>
-                <p className="text-sm font-medium text-gray-700">View Gallery</p>
-                <p className="text-xs text-gray-400">{gallery.imageCount} photos{gallery.videoCount > 0 ? ` · ${gallery.videoCount} videos` : ""}</p>
-              </a>
-            )}
-
-            {pw?.published && gallery?.showPropertyWebsiteLink !== false && (
-              <a href={listingUrl} target="_blank" rel="noopener noreferrer"
-                className="flex flex-col items-center gap-2 p-4 bg-white border border-gray-200 rounded-xl hover:border-gray-300 hover:shadow-sm transition-all text-center">
-                <div className="w-10 h-10 rounded-xl bg-[#3486cf]/8 flex items-center justify-center">
-                  <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="#3486cf" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
-                </div>
-                <p className="text-sm font-medium text-gray-700">Property Website</p>
-                <p className="text-xs text-gray-400">Share with buyers</p>
-              </a>
-            )}
-
-            {pw?.published && gallery?.showPropertyWebsiteLink !== false && (
-              <a href={brochureUrl} target="_blank" rel="noopener noreferrer"
-                className="flex flex-col items-center gap-2 p-4 bg-white border border-gray-200 rounded-xl hover:border-gray-300 hover:shadow-sm transition-all text-center">
-                <div className="w-10 h-10 rounded-xl bg-[#3486cf]/8 flex items-center justify-center">
-                  <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="#3486cf" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                </div>
-                <p className="text-sm font-medium text-gray-700">Print Brochure</p>
-                <p className="text-xs text-gray-400">PDF / print ready</p>
-              </a>
-            )}
-
-            {gallery?.matterportUrl && (
-              <a href={gallery.matterportUrl} target="_blank" rel="noopener noreferrer"
-                className="flex flex-col items-center gap-2 p-4 bg-white border border-gray-200 rounded-xl hover:border-gray-300 hover:shadow-sm transition-all text-center">
-                <div className="w-10 h-10 rounded-xl bg-[#3486cf]/8 flex items-center justify-center">
-                  <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="#3486cf" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" /></svg>
-                </div>
-                <p className="text-sm font-medium text-gray-700">3D Tour</p>
-                <p className="text-xs text-gray-400">Matterport walkthrough</p>
-              </a>
-            )}
-
-            {gallery?.videoUrl && (
-              <a href={gallery.videoUrl} target="_blank" rel="noopener noreferrer"
-                className="flex flex-col items-center gap-2 p-4 bg-white border border-gray-200 rounded-xl hover:border-gray-300 hover:shadow-sm transition-all text-center">
-                <div className="w-10 h-10 rounded-xl bg-[#3486cf]/8 flex items-center justify-center">
-                  <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="#3486cf" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.723v6.554a1 1 0 01-1.447.894L15 14M3 8a2 2 0 012-2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8z" /></svg>
-                </div>
-                <p className="text-sm font-medium text-gray-700">Video Tour</p>
-                <p className="text-xs text-gray-400">Watch the walkthrough</p>
-              </a>
-            )}
-          </div>
-
-          {/* Quick Reorder */}
-          <div className="bg-[#EEF5FC] border border-[#3486cf]/20 rounded-xl p-4 flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-semibold text-[#1E5A8A]">Reorder services or use as template</p>
-              <p className="text-xs text-[#3486cf]/70 mt-0.5">Pre-fills your address, package, and services from this order.</p>
-            </div>
-            <button onClick={handleReorder}
-              className="flex-shrink-0 text-sm font-semibold px-4 py-2 rounded-lg text-white transition-colors"
-              style={{ background: branding.primary }}>
-              Quick Reorder →
-            </button>
-          </div>
 
           {/* Property details */}
           {pw && (pw.beds || pw.baths || pw.sqft || pw.price) && (
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
-              <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">Property Details</p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {pw.price   && <div><p className="text-xs text-gray-400">Price</p><p className="font-semibold text-gray-800">{pw.price}</p></div>}
-                {pw.beds    && <div><p className="text-xs text-gray-400">Beds</p><p className="font-semibold text-gray-800">{pw.beds}</p></div>}
-                {pw.baths   && <div><p className="text-xs text-gray-400">Baths</p><p className="font-semibold text-gray-800">{pw.baths}</p></div>}
-                {pw.sqft    && <div><p className="text-xs text-gray-400">Sq Ft</p><p className="font-semibold text-gray-800">{Number(pw.sqft).toLocaleString()}</p></div>}
+            <div className="panel pad" style={{ marginTop: 16 }}>
+              <div className="eyebrow" style={{ marginBottom: 12 }}>Property details</div>
+              <div className="grid3">
+                {pw.price && <div><div className="caption">Price</div><div style={{ fontWeight: 650, fontSize: 16 }}>{pw.price}</div></div>}
+                {pw.beds  && <div><div className="caption">Beds</div><div style={{ fontWeight: 650, fontSize: 16 }}>{pw.beds}</div></div>}
+                {pw.baths && <div><div className="caption">Baths</div><div style={{ fontWeight: 650, fontSize: 16 }}>{pw.baths}</div></div>}
+                {pw.sqft  && <div><div className="caption">Sq Ft</div><div style={{ fontWeight: 650, fontSize: 16 }}>{Number(pw.sqft).toLocaleString()}</div></div>}
               </div>
               {pw.description && (
-                <p className="text-sm text-gray-600 mt-3 leading-relaxed">{pw.description.slice(0, 300)}{pw.description.length > 300 ? "…" : ""}</p>
+                <p className="muted" style={{ marginTop: 12 }}>{pw.description.slice(0, 300)}{pw.description.length > 300 ? "…" : ""}</p>
               )}
             </div>
           )}
-        </div>
+        </>
       )}
 
-      {/* ── MARKETING TAB ──────────────────────────────────────────── */}
-      {tab === "marketing" && (
-        <div className="space-y-5">
-          {/* Listing URL — branded + unbranded */}
-          {pw?.published && gallery?.showPropertyWebsiteLink !== false && (
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
-              <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">Property Website</p>
-              <div className="space-y-2.5">
-                <div>
-                  <p className="text-[11px] text-gray-400 mb-1.5 font-medium uppercase tracking-wide">Branded (with photographer info)</p>
-                  <div className="flex items-center gap-2">
-                    <code className="text-sm text-[#3486cf] flex-1 truncate bg-gray-50 px-3 py-2 rounded-lg border border-gray-100">
-                      {listingUrl}
-                    </code>
-                    <button onClick={() => copy(listingUrl, "url")}
-                      className="text-xs px-3 py-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors flex-shrink-0">
-                      {copied === "url" ? "✓ Copied" : "Copy"}
-                    </button>
-                    <a href={listingUrl} target="_blank" rel="noopener noreferrer"
-                      className="text-xs px-3 py-2 rounded-lg text-white flex-shrink-0 transition-opacity hover:opacity-80"
-                      style={{ background: branding.primary }}>
-                      Open ↗
-                    </a>
-                  </div>
-                </div>
-                <div>
-                  <p className="text-[11px] text-gray-400 mb-1.5 font-medium uppercase tracking-wide">Unbranded (agent use / MLS)</p>
-                  <div className="flex items-center gap-2">
-                    <code className="text-sm text-gray-500 flex-1 truncate bg-gray-50 px-3 py-2 rounded-lg border border-gray-100">
-                      {unbrandedUrl}
-                    </code>
-                    <button onClick={() => copy(unbrandedUrl, "unbranded")}
-                      className="text-xs px-3 py-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors flex-shrink-0">
-                      {copied === "unbranded" ? "✓ Copied" : "Copy"}
-                    </button>
-                    <a href={unbrandedUrl} target="_blank" rel="noopener noreferrer"
-                      className="text-xs px-3 py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 flex-shrink-0 transition-colors">
-                      Open ↗
-                    </a>
-                  </div>
-                </div>
+      {/* ── MEDIA ──────────────────────────────────────────────────────── */}
+      {tab === "media" && (
+        <>
+          <div className="panel pad krow" style={{ flexWrap: "wrap", gap: 12 }}>
+            <div>
+              <h3 className="sec" style={{ marginBottom: 4 }}>Media library</h3>
+              <div className="caption">
+                {gallery
+                  ? <>{gallery.imageCount} photo{gallery.imageCount === 1 ? "" : "s"}{gallery.videoCount > 0 ? ` · ${gallery.videoCount} video${gallery.videoCount === 1 ? "" : "s"}` : ""} · {gallery.unlocked ? "Downloads unlocked" : "Preview only"}</>
+                  : "No gallery has been created for this listing yet."}
               </div>
             </div>
-          )}
-
-          {/* QR Code */}
-          {pw?.published && gallery?.showPropertyWebsiteLink !== false && (
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
-              <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">QR Code</p>
-              <div className="flex items-center gap-5">
-                <img src={qrUrl} alt="QR Code" className="w-24 h-24 rounded-lg border border-gray-100" />
-                <div>
-                  <p className="text-sm text-gray-600 mb-2">Download and use in print marketing.</p>
-                  <a href={qrUrl} download="qr-code.png"
-                    className="text-xs font-medium px-3 py-1.5 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors inline-block">
-                    ↓ Download QR
-                  </a>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Brochure */}
-          {pw?.published && gallery?.showPropertyWebsiteLink !== false && (
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
-              <p className="text-xs text-gray-400 uppercase tracking-wide mb-2">Print Brochure</p>
-              <p className="text-sm text-gray-500 mb-3">One-page printable PDF with photos, property details, and agent info.</p>
-              <a href={brochureUrl} target="_blank" rel="noopener noreferrer"
-                className="text-sm font-medium px-4 py-2 rounded-lg text-white inline-block transition-colors"
-                style={{ background: branding.primary }}>
-                Open Brochure →
+            {galleryUrl && (
+              <a className="button primary" href={galleryUrl} target="_blank" rel="noopener noreferrer">
+                {gallery?.unlocked ? "Open gallery to download →" : "Open full gallery →"}
               </a>
+            )}
+          </div>
+
+          {/* Thumbnail grid */}
+          {(gallery?.images?.length || 0) > 0 ? (
+            <div className="panel pad">
+              <div className="caption" style={{ marginBottom: 12 }}>
+                Tap a photo to preview. {gallery.unlocked ? "Full-resolution downloads are available in the gallery." : "Downloads unlock in the full gallery."}
+              </div>
+              <div className="photos">
+                {gallery.images.map((img, i) => (
+                  <button key={i} className="photo" type="button" onClick={() => setPreview(img.url)} title={img.name}>
+                    {img.url && <img src={img.url} alt={img.name} loading="lazy" />}
+                  </button>
+                ))}
+              </div>
+              {gallery.imageCount > gallery.images.length && (
+                <div className="caption" style={{ marginTop: 12 }}>
+                  Showing {gallery.images.length} of {gallery.imageCount}. {galleryUrl && <a href={galleryUrl} target="_blank" rel="noopener noreferrer" className="link">See all in the gallery →</a>}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="panel pad">
+              <div className="empty" style={{ padding: "30px 16px" }}>
+                <div className="toolicon"><svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.6"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path strokeLinecap="round" strokeLinejoin="round" d="M21 15l-5-5L5 21" /></svg></div>
+                <h3>No photos yet</h3>
+                <div className="caption">{delivered ? "This listing's photos aren't available here." : "Photos appear here once your shoot is edited and delivered."}</div>
+              </div>
             </div>
           )}
 
-          {/* Print Studio — postcards & flyers, customizable, PDF download */}
-          <div className="bg-white border border-gray-200 rounded-xl p-5">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">Print Marketing</p>
-            <p className="text-sm text-gray-500 mb-4 leading-snug">Pick a postcard or flyer design, customize the details, and download a print-ready PDF.</p>
+          {/* Video / 3D tour */}
+          {(gallery?.matterportUrl || gallery?.videoUrl) && (
+            <div className="panel pad">
+              <div className="eyebrow" style={{ marginBottom: 12 }}>Video &amp; virtual tour</div>
+              {gallery.matterportUrl && (
+                <div className="krow" style={{ padding: "10px 0", borderBottom: gallery.videoUrl ? "1px solid #f0f3f6" : "none" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>3D tour</div>
+                    <div className="caption" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 320 }}>{gallery.matterportUrl}</div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+                    <button className="button sm" onClick={() => copy(gallery.matterportUrl, "matterport")}>{copied === "matterport" ? "✓" : "Copy"}</button>
+                    <a className="button sm primary" href={gallery.matterportUrl} target="_blank" rel="noopener noreferrer">Open ↗</a>
+                  </div>
+                </div>
+              )}
+              {gallery.videoUrl && (
+                <div className="krow" style={{ padding: "10px 0" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>Video tour</div>
+                    <div className="caption" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 320 }}>{gallery.videoUrl}</div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+                    <button className="button sm" onClick={() => copy(gallery.videoUrl, "video")}>{copied === "video" ? "✓" : "Copy"}</button>
+                    <a className="button sm primary" href={gallery.videoUrl} target="_blank" rel="noopener noreferrer">Open ↗</a>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ── MARKETING ──────────────────────────────────────────────────── */}
+      {tab === "marketing" && (
+        <>
+          {websiteLive && (
+            <div className="panel pad">
+              <div className="eyebrow" style={{ marginBottom: 12 }}>Property website links</div>
+              <LinkRow url={listingUrl}   copyKey="url"       label="Branded (with your agent info)" />
+              <LinkRow url={unbrandedUrl} copyKey="unbranded" label="Unbranded (agent use / MLS)" />
+              <div className="divider" />
+              <div className="eyebrow" style={{ marginBottom: 10 }}>Share</div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {shareLinks.map((s) => (
+                  <a key={s.key} className="button sm" href={s.href} target="_blank" rel="noopener noreferrer">{s.label}</a>
+                ))}
+                <button className="button sm" onClick={() => copy(listingUrl, "sharecopy")}>{copied === "sharecopy" ? "✓ Copied" : "Copy link"}</button>
+              </div>
+            </div>
+          )}
+
+          {websiteLive && (
+            <div className="panel pad">
+              <div className="eyebrow" style={{ marginBottom: 12 }}>QR code</div>
+              <div className="krow" style={{ justifyContent: "flex-start", gap: 20 }}>
+                <img src={qrUrl} alt="QR code" style={{ width: 104, height: 104, borderRadius: 10, border: "1px solid var(--border)" }} />
+                <div>
+                  <div className="caption" style={{ marginBottom: 10 }}>Add to print marketing, signage, and open-house flyers.</div>
+                  <a className="button sm" href={qrUrl} download="property-qr.png">↓ Download QR</a>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {websiteLive && (
+            <div className="panel pad">
+              <div className="eyebrow" style={{ marginBottom: 8 }}>Print brochure</div>
+              <div className="caption" style={{ marginBottom: 12 }}>One-page printable PDF with photos, property details, and your agent info.</div>
+              <a className="button primary" href={brochureUrl} target="_blank" rel="noopener noreferrer">Open brochure →</a>
+            </div>
+          )}
+
+          {/* Print Studio — postcards & flyers */}
+          <div className="panel pad">
+            <div className="eyebrow" style={{ marginBottom: 6 }}>Print marketing studio</div>
+            <div className="caption" style={{ marginBottom: 16 }}>Pick a postcard or flyer design, customize the details, and download a print-ready PDF.</div>
             <PrintStudio
               pw={pw}
               address={booking.address}
               photos={studioPhotos}
-              qrUrl={pw?.published && gallery?.showPropertyWebsiteLink !== false ? qrUrl : ""}
+              qrUrl={websiteLive ? qrUrl : ""}
               websiteUrl={listingUrl}
               primary={branding.primary}
               accent={branding.accent}
             />
           </div>
-        </div>
+        </>
       )}
 
-      {/* ── GALLERY TAB ────────────────────────────────────────────── */}
-      {tab === "gallery" && gallery?.accessToken && (
-        <div className="space-y-4">
-          <div className="bg-white border border-gray-200 rounded-xl p-5">
-            <p className="text-sm text-gray-600 mb-4">
-              {gallery.imageCount} photo{gallery.imageCount !== 1 ? "s" : ""}
-              {gallery.videoCount > 0 ? ` · ${gallery.videoCount} video${gallery.videoCount !== 1 ? "s" : ""}` : ""}
-              {gallery.unlocked ? " · Downloads unlocked" : " · Preview only"}
-            </p>
-            <a href={`/${slug}/gallery/${gallery.accessToken}`} target="_blank" rel="noopener noreferrer"
-              className="text-sm font-medium px-4 py-2 rounded-lg text-white inline-block transition-colors"
-              style={{ background: branding.primary }}>
-              Open Gallery →
-            </a>
+      {/* ── PROPERTY WEBSITE ───────────────────────────────────────────── */}
+      {tab === "website" && websiteLive && (
+        <>
+          <div className="split">
+            {/* Live preview */}
+            <div className="panel" style={{ margin: 0 }}>
+              <div className="pad-sm krow" style={{ borderBottom: "1px solid var(--border)" }}>
+                <div className="eyebrow">Live preview</div>
+                <a className="link" href={listingUrl} target="_blank" rel="noopener noreferrer">Open full site ↗</a>
+              </div>
+              <div style={{ background: "#eef2f6" }}>
+                <iframe
+                  title="Property website preview"
+                  src={listingUrl}
+                  style={{ width: "100%", height: 560, border: 0, display: "block", background: "#fff" }}
+                  loading="lazy"
+                />
+              </div>
+            </div>
+
+            {/* Editor */}
+            <div>
+              <div className="panel pad" style={{ marginBottom: 14 }}>
+                <div className="eyebrow" style={{ marginBottom: 10 }}>Share your site</div>
+                <LinkRow url={listingUrl} copyKey="pwurl" />
+                <a className="button primary" href={brochureUrl} target="_blank" rel="noopener noreferrer" style={{ width: "100%", marginTop: 4 }}>Print brochure →</a>
+              </div>
+
+              <ListingEditor
+                slug={slug}
+                token={token}
+                bookingId={booking.id}
+                pw={pw}
+                primary={branding.primary}
+                onSaved={(fields) => setPw((prev) => ({ ...prev, ...fields }))}
+              />
+            </div>
           </div>
 
-          {gallery.coverUrl && (
-            <div className="rounded-xl overflow-hidden border border-gray-200">
-              <img src={gallery.coverUrl} alt="Gallery preview" className="w-full h-48 object-cover" />
+          {/* Brochure photo picker */}
+          {(gallery?.images?.length || 0) > 0 && (
+            <div className="panel pad" style={{ marginTop: 14 }}>
+              <div className="eyebrow" style={{ marginBottom: 6 }}>Brochure photos</div>
+              <div className="caption" style={{ marginBottom: 12 }}>Choose which photos appear on your print brochure and in what order.</div>
+              <BrochureImagePicker
+                photos={(gallery.images || []).map((m) => ({ key: m.key, url: m.url }))}
+                selectedKeys={brochureKeys}
+                onChange={setBrochureKeys}
+                accent={branding.primary}
+              />
+              <div className="krow" style={{ justifyContent: "flex-start", gap: 12, marginTop: 14 }}>
+                <button onClick={saveBrochurePhotos} disabled={savingBrochure} className="button primary">
+                  {savingBrochure ? "Saving…" : "Save brochure photos"}
+                </button>
+                {brochureMsg && <span className="caption" style={{ color: brochureMsg.includes("saved") ? "#15803d" : "#dc2626" }}>{brochureMsg}</span>}
+              </div>
             </div>
           )}
-
-          {(gallery.matterportUrl || gallery.videoUrl) && (
-            <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-3">
-              <p className="text-xs text-gray-400 uppercase tracking-wide">Additional Links</p>
-              {gallery.matterportUrl && (
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-medium text-gray-700">3D Tour</p>
-                    <p className="text-xs text-gray-400 truncate max-w-xs">{gallery.matterportUrl}</p>
-                  </div>
-                  <div className="flex gap-2 flex-shrink-0">
-                    <button onClick={() => copy(gallery.matterportUrl, "matterport")}
-                      className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
-                      {copied === "matterport" ? "✓ Copied" : "Copy"}
-                    </button>
-                    <a href={gallery.matterportUrl} target="_blank" rel="noopener noreferrer"
-                      className="text-xs px-3 py-1.5 rounded-lg text-white transition-colors"
-                      style={{ background: branding.primary }}>
-                      Open →
-                    </a>
-                  </div>
-                </div>
-              )}
-              {gallery.videoUrl && (
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-medium text-gray-700">Video Tour</p>
-                    <p className="text-xs text-gray-400 truncate max-w-xs">{gallery.videoUrl}</p>
-                  </div>
-                  <div className="flex gap-2 flex-shrink-0">
-                    <button onClick={() => copy(gallery.videoUrl, "video")}
-                      className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
-                      {copied === "video" ? "✓ Copied" : "Copy"}
-                    </button>
-                    <a href={gallery.videoUrl} target="_blank" rel="noopener noreferrer"
-                      className="text-xs px-3 py-1.5 rounded-lg text-white transition-colors"
-                      style={{ background: branding.primary }}>
-                      Open →
-                    </a>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+        </>
       )}
 
-      {/* ── INVOICE TAB ────────────────────────────────────────────── */}
+      {/* ── INVOICE ────────────────────────────────────────────────────── */}
       {tab === "invoice" && invoice && (() => {
         const items   = invoice.lineItems || [];
-        // Sum only line items whose price we could resolve.
         const itemsSum = items.reduce((s, it) => s + (Number.isFinite(it.amount) ? it.amount : 0), 0);
         const subtotal = itemsSum + (invoice.travelFee || 0);
-        // Reconcile the displayed lines against the authoritative stored total:
-        // after items + travel − discount, any residual (rounding, manual
-        // adjustments, or an unresolved item price) is shown as one line so the
-        // breakdown always foots to the real total the client was charged.
         const expected = subtotal - (invoice.discount || 0);
         const adjustment = roundTo2(invoice.total - expected);
         const total   = invoice.total;
@@ -466,241 +547,112 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
         const paid    = invoice.paidInFull ? total
                         : (invoice.depositPaid ? deposit : 0) + (invoice.balancePaid ? (total - deposit) : 0);
         const outstanding = Math.max(0, roundTo2(total - paid));
+        const PayBadge = ({ on }) => (
+          <span className="status" style={{ background: on ? "#e8f5ee" : "#fff4df", color: on ? "#23764e" : "#8b641b" }}>
+            {on ? "Paid" : "Pending"}
+          </span>
+        );
         return (
-        <div className="space-y-4">
-          {/* Services */}
-          <div className="bg-white border border-gray-200 rounded-xl p-6">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-4">Services</p>
-            <div className="space-y-2.5">
-              {items.length === 0 && (
-                <p className="text-sm text-gray-400">No itemized services on record.</p>
-              )}
-              {items.map((it, i) => (
-                <div key={i} className="flex justify-between text-sm gap-4">
-                  <span className="text-gray-600">{it.label}</span>
-                  <span className={Number.isFinite(it.amount) ? "font-medium text-gray-900 flex-shrink-0" : "text-gray-400 flex-shrink-0"}>
-                    {Number.isFinite(it.amount) ? formatPrice(it.amount) : "—"}
+          <>
+            <div className="panel pad">
+              <div className="eyebrow" style={{ marginBottom: 12 }}>Services</div>
+              <table className="inv">
+                <tbody>
+                  {items.length === 0 && (
+                    <tr><td colSpan={2} className="caption">No itemized services on record.</td></tr>
+                  )}
+                  {items.map((it, i) => (
+                    <tr key={i}>
+                      <td>{it.label}</td>
+                      <td className="r" style={{ color: Number.isFinite(it.amount) ? "#182537" : "#9aa9bb", fontWeight: Number.isFinite(it.amount) ? 600 : 400 }}>
+                        {Number.isFinite(it.amount) ? formatPrice(it.amount) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                  {invoice.travelFee > 0 && (
+                    <tr className="sub"><td>Travel fee</td><td className="r">{formatPrice(invoice.travelFee)}</td></tr>
+                  )}
+                  {invoice.discount > 0 && (
+                    <tr className="sub"><td>{invoice.discountLabel}</td><td className="r" style={{ color: "#15803d" }}>−{formatPrice(invoice.discount)}</td></tr>
+                  )}
+                  {Math.abs(adjustment) >= 0.01 && (
+                    <tr className="sub"><td>Adjustment</td><td className="r">{adjustment < 0 ? "−" : ""}{formatPrice(Math.abs(adjustment))}</td></tr>
+                  )}
+                  <tr className="tot"><td>Total</td><td className="r">{formatPrice(total)}</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="panel pad">
+              <div className="eyebrow" style={{ marginBottom: 14 }}>Payment status</div>
+              {deposit > 0 && (
+                <div className="krow" style={{ padding: "8px 0" }}>
+                  <span className="caption">Deposit</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <b style={{ fontSize: 14 }}>{formatPrice(deposit)}</b>
+                    <PayBadge on={invoice.depositPaid || invoice.paidInFull} />
                   </span>
                 </div>
-              ))}
-              {invoice.travelFee > 0 && (
-                <div className="flex justify-between text-sm gap-4">
-                  <span className="text-gray-600">Travel fee</span>
-                  <span className="font-medium text-gray-900 flex-shrink-0">{formatPrice(invoice.travelFee)}</span>
-                </div>
               )}
-              {invoice.discount > 0 && (
-                <div className="flex justify-between text-sm gap-4">
-                  <span className="text-gray-600">{invoice.discountLabel}</span>
-                  <span className="font-medium text-emerald-700 flex-shrink-0">−{formatPrice(invoice.discount)}</span>
-                </div>
-              )}
-              {Math.abs(adjustment) >= 0.01 && (
-                <div className="flex justify-between text-sm gap-4">
-                  <span className="text-gray-600">Adjustment</span>
-                  <span className="font-medium text-gray-900 flex-shrink-0">{adjustment < 0 ? "−" : ""}{formatPrice(Math.abs(adjustment))}</span>
-                </div>
-              )}
-              <div className="pt-3 border-t border-gray-100 flex justify-between font-semibold text-sm">
-                <span className="text-gray-800">Total</span>
-                <span className="text-gray-900">{formatPrice(total)}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Payment breakdown */}
-          <div className="bg-white border border-gray-200 rounded-xl p-6">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-4">Payment Status</p>
-            <div className="space-y-3">
-              {/* Deposit row */}
-              {deposit > 0 && (
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full flex-shrink-0 ${invoice.depositPaid || invoice.paidInFull ? "bg-emerald-500" : "bg-amber-400"}`} />
-                    <span className="text-sm text-gray-600">Deposit</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm font-medium text-gray-900">{formatPrice(deposit)}</span>
-                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${invoice.depositPaid || invoice.paidInFull ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
-                      {invoice.depositPaid || invoice.paidInFull ? "Paid" : "Pending"}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* Balance row */}
               {total > 0 && (
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full flex-shrink-0 ${invoice.balancePaid || invoice.paidInFull ? "bg-emerald-500" : "bg-amber-400"}`} />
-                    <span className="text-sm text-gray-600">Remaining balance</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm font-medium text-gray-900">
-                      {formatPrice(deposit > 0 ? roundTo2(total - deposit) : total)}
-                    </span>
-                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${invoice.balancePaid || invoice.paidInFull ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
-                      {invoice.balancePaid || invoice.paidInFull ? "Paid" : "Pending"}
-                    </span>
-                  </div>
+                <div className="krow" style={{ padding: "8px 0" }}>
+                  <span className="caption">Remaining balance</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <b style={{ fontSize: 14 }}>{formatPrice(deposit > 0 ? roundTo2(total - deposit) : total)}</b>
+                    <PayBadge on={invoice.balancePaid || invoice.paidInFull} />
+                  </span>
                 </div>
               )}
-
-              {/* Total paid / outstanding summary */}
-              <div className="pt-3 mt-1 border-t border-gray-100 space-y-2">
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-500">Total paid</span>
-                  <span className="font-semibold text-emerald-700">{formatPrice(paid)}</span>
-                </div>
-                {outstanding > 0 && (
-                  <div className="flex justify-between text-sm">
-                    <span className="text-amber-700 font-medium">Outstanding balance</span>
-                    <span className="font-bold text-amber-700">{formatPrice(outstanding)}</span>
-                  </div>
-                )}
-                {outstanding === 0 && total > 0 && (
-                  <div className="flex items-center gap-2 text-sm text-emerald-700 font-semibold">
-                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
-                    Paid in full
-                  </div>
-                )}
+              <div className="divider" />
+              <div className="krow" style={{ padding: "4px 0" }}>
+                <span className="caption">Total paid</span>
+                <b style={{ fontSize: 14, color: "#15803d" }}>{formatPrice(paid)}</b>
               </div>
+              {outstanding > 0 && (
+                <div className="krow" style={{ padding: "4px 0" }}>
+                  <span style={{ color: "#8b641b", fontWeight: 600, fontSize: 13.5 }}>Outstanding balance</span>
+                  <b style={{ fontSize: 14, color: "#8b641b" }}>{formatPrice(outstanding)}</b>
+                </div>
+              )}
+              {outstanding === 0 && total > 0 && (
+                <div style={{ display: "flex", alignItems: "center", gap: 7, color: "#15803d", fontWeight: 650, fontSize: 13.5, marginTop: 4 }}>
+                  <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
+                  Paid in full
+                </div>
+              )}
             </div>
-          </div>
 
-          <p className="text-xs text-gray-400">For payment questions, contact your photographer directly.</p>
-        </div>
+            <p className="caption">For payment questions, contact your photographer directly.</p>
+          </>
         );
       })()}
 
-      {/* ── PROPERTY WEBSITE TAB ───────────────────────────────────── */}
-      {tab === "website" && pw?.published && gallery?.showPropertyWebsiteLink !== false && (
-        <div className="space-y-4">
-          <div className="bg-white border border-gray-200 rounded-xl p-5">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-2">Your Property Website</p>
-            <div className="flex items-center gap-2 mb-4">
-              <code className="text-sm text-[#3486cf] flex-1 truncate bg-gray-50 px-3 py-2 rounded-lg border border-gray-100">
-                {listingUrl}
-              </code>
-              <button onClick={() => copy(listingUrl, "url")}
-                className="text-xs px-3 py-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors flex-shrink-0">
-                {copied === "url" ? "✓ Copied" : "Copy Link"}
-              </button>
-            </div>
-            <div className="flex gap-3 flex-wrap">
-              <a href={listingUrl} target="_blank" rel="noopener noreferrer"
-                className="text-sm font-medium px-4 py-2 rounded-lg text-white inline-block transition-colors"
-                style={{ background: branding.primary }}>
-                View Live Site →
-              </a>
-              <a href={brochureUrl} target="_blank" rel="noopener noreferrer"
-                className="text-sm font-medium px-4 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 inline-block transition-colors text-gray-700">
-                Print Brochure →
-              </a>
-            </div>
-          </div>
-
-          {/* Self-service listing editor — agents update their own site content */}
-          <ListingEditor
-            slug={slug}
-            token={token}
-            bookingId={booking.id}
-            pw={pw}
-            primary={branding.primary}
-            onSaved={(fields) => setPw((prev) => ({ ...prev, ...fields }))}
-          />
-
-          {(gallery?.images?.length || 0) > 0 && (
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
-              <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">Brochure Photos</p>
-              <p className="text-sm text-gray-500 mb-3 leading-snug">
-                Choose which photos appear on your print brochure and in what order.
-              </p>
-              <BrochureImagePicker
-                photos={(gallery.images || []).map((m) => ({ key: m.key, url: m.url }))}
-                selectedKeys={brochureKeys}
-                onChange={setBrochureKeys}
-                accent={branding.primary}
-              />
-              <div className="mt-4 flex items-center gap-3">
-                <button
-                  onClick={saveBrochurePhotos}
-                  disabled={savingBrochure}
-                  className="text-sm font-semibold px-5 py-2 rounded-lg text-white transition-colors disabled:opacity-50"
-                  style={{ background: branding.primary }}>
-                  {savingBrochure ? "Saving…" : "Save Brochure Photos"}
-                </button>
-                {brochureMsg && (
-                  <span className={`text-sm ${brochureMsg.includes("saved") ? "text-emerald-600" : "text-red-500"}`}>
-                    {brochureMsg}
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-
-          <div className="bg-white border border-gray-200 rounded-xl p-5">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">QR Code</p>
-            <div className="flex items-center gap-5">
-              <img src={qrUrl} alt="QR Code" className="w-24 h-24 rounded-lg border border-gray-100" />
-              <div>
-                <p className="text-sm text-gray-600 mb-2">Share this QR code at open houses or in print materials.</p>
-                <a href={qrUrl} download="property-qr.png"
-                  className="text-xs font-medium px-3 py-1.5 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors inline-block">
-                  ↓ Download QR
-                </a>
-              </div>
-            </div>
-          </div>
-
-          {(pw.beds || pw.baths || pw.sqft || pw.price) && (
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
-              <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">Property Details</p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {pw.price && <div><p className="text-xs text-gray-400">Price</p><p className="font-semibold text-gray-800">{pw.price}</p></div>}
-                {pw.beds  && <div><p className="text-xs text-gray-400">Beds</p><p className="font-semibold text-gray-800">{pw.beds}</p></div>}
-                {pw.baths && <div><p className="text-xs text-gray-400">Baths</p><p className="font-semibold text-gray-800">{pw.baths}</p></div>}
-                {pw.sqft  && <div><p className="text-xs text-gray-400">Sq Ft</p><p className="font-semibold text-gray-800">{Number(pw.sqft).toLocaleString()}</p></div>}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ── REVISIONS TAB ────────────────────────────────────────────── */}
+      {/* ── REVISIONS ──────────────────────────────────────────────────── */}
       {tab === "revisions" && allowRevisions && (
-        <div className="space-y-5">
-          <>
-          <div className="bg-white border border-gray-200 rounded-xl p-5">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">Submit a Revision Request</p>
-            <textarea
-              rows={4}
-              value={revText}
-              onChange={(e) => setRevText(e.target.value)}
-              className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#3486cf]/30 resize-none mb-3"
-              placeholder="Describe what needs to be changed or re-shot…"
-            />
+        <>
+          <div className="panel pad">
+            <div className="eyebrow" style={{ marginBottom: 12 }}>Submit a revision request</div>
+            <div className="field">
+              <textarea rows={4} value={revText} onChange={(e) => setRevText(e.target.value)}
+                placeholder="Describe what needs to be changed or re-shot…" />
+            </div>
 
-            {/* Flag specific photos so the editor knows exactly which ones */}
             {(gallery?.images || []).length > 0 && (
-              <div className="mb-3">
-                <p className="text-xs font-medium text-gray-600 mb-2">
-                  Tag the photos this applies to <span className="text-gray-400 font-normal">(optional)</span>
-                  {revImages.length > 0 && <span className="text-[#3486cf] ml-1">· {revImages.length} selected</span>}
-                </p>
-                <div className="grid grid-cols-5 sm:grid-cols-8 gap-1.5 max-h-44 overflow-y-auto p-1 border border-gray-100 rounded-lg">
+              <div className="field">
+                <label>
+                  Tag the photos this applies to <span style={{ color: "#8491a3", fontWeight: 400 }}>(optional)</span>
+                  {revImages.length > 0 && <span style={{ color: branding.primary, marginLeft: 6 }}>· {revImages.length} selected</span>}
+                </label>
+                <div className="photos" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(84px,1fr))", maxHeight: 220, overflowY: "auto" }}>
                   {gallery.images.map((img, i) => {
                     const sel = revImages.includes(img.url);
                     return (
-                      <button key={i} type="button"
-                        onClick={() => setRevImages((p) => sel ? p.filter((u) => u !== img.url) : [...p, img.url])}
-                        className="relative aspect-square rounded-md overflow-hidden group"
-                        style={{ outline: sel ? `2px solid ${branding.primary}` : "1px solid #e5e7eb", outlineOffset: sel ? "-2px" : "-1px" }}
-                        title={img.name}>
-                        {img.url && <img src={img.url} alt={img.name} className="w-full h-full object-cover" loading="lazy" />}
+                      <button key={i} type="button" className={`photo ${sel ? "sel" : ""}`} title={img.name}
+                        onClick={() => setRevImages((p) => sel ? p.filter((u) => u !== img.url) : [...p, img.url])}>
+                        {img.url && <img src={img.url} alt={img.name} loading="lazy" />}
                         {sel && (
-                          <span className="absolute inset-0 flex items-center justify-center" style={{ background: branding.primary + "55" }}>
-                            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="#fff" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
+                          <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", background: branding.primary + "55" }}>
+                            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="#fff" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
                           </span>
                         )}
                       </button>
@@ -709,77 +661,67 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
                 </div>
               </div>
             )}
-            {revMsg && (
-              <p className={`text-sm mb-3 ${revMsg.includes("submitted") ? "text-emerald-600" : "text-red-500"}`}>
-                {revMsg}
-              </p>
-            )}
-            <button onClick={submitRevision} disabled={revSending || !revText.trim()}
-              className="text-sm font-semibold px-5 py-2.5 rounded-lg text-white transition-colors disabled:opacity-50"
-              style={{ background: branding.primary }}>
-              {revSending ? "Submitting…" : "Submit Request"}
+            {revMsg && <p className="caption" style={{ color: revMsg.includes("submitted") ? "#15803d" : "#dc2626", marginBottom: 12 }}>{revMsg}</p>}
+            <button onClick={submitRevision} disabled={revSending || !revText.trim()} className="button primary">
+              {revSending ? "Submitting…" : "Submit request"}
             </button>
           </div>
 
-          {revisions.length > 0 && (
+          {revisions.length > 0 ? (
             <div>
-              <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">Previous Requests</p>
-              <div className="space-y-3">
-                {revisions.map((r) => {
-                  const st = REVISION_STATUS[r.status] || { label: r.status, cls: "bg-gray-100 text-gray-600" };
-                  return (
-                    <div key={r.id} className="bg-white border border-gray-200 rounded-xl p-4">
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-2">
-                          <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${st.cls}`}>{st.label}</span>
-                          {r.requestedAt && (
-                            <span className="text-xs text-gray-400">
-                              {new Date(r.requestedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                            </span>
-                          )}
-                        </div>
-                        {r.status === "pending" && (
-                          <button
-                            onClick={async () => {
-                              const res = await fetch(`/api/${slug}/agent/revision/${r.id}`, {
-                                method:  "PATCH",
-                                headers: { "Content-Type": "application/json" },
-                                body:    JSON.stringify({ token, status: "cancelled" }),
-                              });
-                              if (res.ok) {
-                                setRevisions((prev) => prev.map((x) => x.id === r.id ? { ...x, status: "cancelled" } : x));
-                              }
-                            }}
-                            className="text-xs text-gray-400 hover:text-red-500 transition-colors flex-shrink-0">
-                            Cancel request
-                          </button>
-                        )}
-                      </div>
-                      <p className="text-sm text-gray-700">{r.message}</p>
-                      {r.adminNotes && (
-                        <div className="mt-3 pt-3 border-t border-gray-100">
-                          <p className="text-xs text-gray-400 mb-0.5">Response</p>
-                          <p className="text-sm text-gray-600">{r.adminNotes}</p>
-                        </div>
+              <div className="eyebrow" style={{ margin: "4px 0 12px" }}>Previous requests</div>
+              {revisions.map((r) => {
+                const st = REVISION_STATUS[r.status] || { label: r.status, bg: "#f1f3f5", fg: "#64748b" };
+                return (
+                  <div key={r.id} className="panel pad-sm">
+                    <div className="krow" style={{ marginBottom: 8 }}>
+                      <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span className="status" style={{ background: st.bg, color: st.fg }}>{st.label}</span>
+                        {r.requestedAt && <span className="caption">{new Date(r.requestedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>}
+                      </span>
+                      {r.status === "pending" && (
+                        <button className="link" style={{ color: "#8491a3" }}
+                          onClick={async () => {
+                            const res = await fetch(`/api/${slug}/agent/revision/${r.id}`, {
+                              method:  "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body:    JSON.stringify({ token, status: "cancelled" }),
+                            });
+                            if (res.ok) setRevisions((prev) => prev.map((x) => x.id === r.id ? { ...x, status: "cancelled" } : x));
+                          }}>
+                          Cancel request
+                        </button>
                       )}
                     </div>
-                  );
-                })}
-              </div>
+                    <p style={{ fontSize: 14, margin: 0 }}>{r.message}</p>
+                    {r.adminNotes && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #f0f3f6" }}>
+                        <div className="caption" style={{ marginBottom: 2 }}>Response</div>
+                        <p className="muted" style={{ margin: 0 }}>{r.adminNotes}</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="empty">
+              <div className="toolicon"><svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg></div>
+              <h3>No revision requests yet</h3>
             </div>
           )}
+        </>
+      )}
 
-          {revisions.length === 0 && (
-            <div className="text-center py-10 text-gray-400">
-              <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center mx-auto mb-2">
-                <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
-              </div>
-              <p className="text-sm">No revision requests yet.</p>
-            </div>
-          )}
-          </>
+      {/* ── Lightbox ───────────────────────────────────────────────────── */}
+      {preview && (
+        <div onClick={() => setPreview(null)}
+          style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(12,18,28,.86)", display: "grid", placeItems: "center", padding: 24 }}>
+          <img src={preview} alt="Preview" style={{ maxWidth: "100%", maxHeight: "100%", borderRadius: 10, boxShadow: "0 20px 60px rgba(0,0,0,.5)" }} />
+          <button onClick={() => setPreview(null)} aria-label="Close"
+            style={{ position: "fixed", top: 18, right: 22, width: 40, height: 40, borderRadius: 999, border: 0, background: "rgba(255,255,255,.15)", color: "#fff", fontSize: 22, lineHeight: 1 }}>×</button>
         </div>
       )}
-    </div>
+    </>
   );
 }

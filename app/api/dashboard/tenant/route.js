@@ -35,7 +35,14 @@ export async function GET(req) {
 }
 
 // Allowed top-level tenant settings fields that can be updated via this route
-const PATCHABLE_FIELDS = new Set(["emailTemplate", "smsSettings", "calendarBlockSync", "productCategories"]);
+const PATCHABLE_FIELDS = new Set(["emailTemplate", "smsSettings", "calendarBlockSync", "productCategories", "portalBookingFormSlug"]);
+
+// The booking-form slug the agent/client portal's "Book New Shoot" button routes
+// to. Slugified; empty string clears it (portal falls back to the default flow).
+function sanitizeFormSlug(raw) {
+  return String(raw || "").toLowerCase().trim()
+    .replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-").slice(0, 60);
+}
 
 // Booking-form product categories: [{ key, label }]. Keys are slugified and
 // de-duplicated; labels are plain text.
@@ -67,7 +74,9 @@ export async function PATCH(req) {
   const update = {};
   for (const [k, v] of Object.entries(body)) {
     if (!PATCHABLE_FIELDS.has(k)) continue;
-    update[k] = k === "productCategories" ? sanitizeCategories(v) : v;
+    if (k === "productCategories")           update[k] = sanitizeCategories(v);
+    else if (k === "portalBookingFormSlug")  update[k] = sanitizeFormSlug(v);
+    else                                     update[k] = v;
   }
   if (Object.keys(update).length === 0) {
     return Response.json({ error: "No valid fields to update" }, { status: 400 });

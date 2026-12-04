@@ -1,107 +1,208 @@
 /*
  * KyoriaOS Client Portal — scoped design system.
- * Ported verbatim (layout, spacing, colors, typography) from the approved
- * standalone reference. Every rule is scoped under `.kportal` so these generic
- * class names (.panel, .nav, .button, .field, .status, .top, .main, …) can't
- * collide with the app's Tailwind utilities or other global CSS. `--blue` is
- * set inline from the tenant's primaryColor so branding drives the accent.
+ * Every rule is scoped under `.kportal` so these generic class names
+ * (.panel, .nav, .button, .field, .status, .top, .main, …) can't collide with
+ * the app's Tailwind utilities or other global CSS. `--blue` is set inline from
+ * the tenant's primaryColor so branding drives the accent.
+ *
+ * Legibility pass (per approved reference): larger base type and controls, a
+ * roomier 224px sidebar, 1280px content, and generous padding. NO CSS zoom.
  */
-.kportal{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#182537;font-size:13px;background:#f7f8fa;--blue:#337dd0;--muted:#65748a;--border:#e0e6ed}
+.kportal{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#182537;font-size:14.5px;line-height:1.5;background:#f7f8fa;--blue:#337dd0;--muted:#5d6b7f;--border:#e0e6ed}
 .kportal *{box-sizing:border-box}
 .kportal button,.kportal input,.kportal select,.kportal textarea{font:inherit}
 .kportal button{cursor:pointer}
 .kportal button:focus-visible,.kportal input:focus-visible,.kportal select:focus-visible,.kportal textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .kportal button:disabled{opacity:.5;cursor:default}
-.kportal .app{display:grid;grid-template-columns:184px minmax(0,1fr);min-height:100vh;background:#f7f8fa}
-.kportal .side{background:#f0f4f9;border-right:1px solid #e1e6ed;display:flex;flex-direction:column;padding:18px 11px;gap:5px;position:sticky;top:0;height:100vh;overflow:auto}
-.kportal .brand{display:flex;align-items:center;gap:9px;padding:2px 5px 21px}
-.kportal .brand a{display:flex;align-items:center;gap:9px;text-decoration:none;color:inherit}
-.kportal .logo{width:31px;height:31px;border-radius:5px;background:#1e3047;color:white;display:grid;place-items:center;font-family:Georgia,serif;font-size:15px;letter-spacing:-1px;flex-shrink:0;overflow:hidden}
+.kportal a{color:var(--blue)}
+
+/* ── Shell ─────────────────────────────────────────────────────────────── */
+.kportal .app{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:100vh;background:#f7f8fa}
+.kportal .side{background:#f0f4f9;border-right:1px solid #e1e6ed;display:flex;flex-direction:column;padding:20px 14px;gap:5px;position:sticky;top:0;height:100vh;overflow:auto}
+.kportal .brand{display:flex;align-items:center;gap:10px;padding:2px 6px 22px}
+.kportal .brand a{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit}
+.kportal .logo{width:36px;height:36px;border-radius:7px;background:#1e3047;color:white;display:grid;place-items:center;font-family:Georgia,serif;font-size:17px;letter-spacing:-1px;flex-shrink:0;overflow:hidden}
 .kportal .logo img{width:100%;height:100%;object-fit:contain}
-.kportal .brand b{display:block;font-size:11px;line-height:1.3;letter-spacing:.2px}
-.kportal .brand small{display:block;font-size:10px;color:#6e7c90;margin-top:4px}
-.kportal .nav{border:0;background:none;color:#42546b;text-align:left;display:flex;gap:10px;align-items:center;width:100%;padding:11px 10px;border-radius:6px;font-weight:500;font-size:12px;text-decoration:none}
+.kportal .brand b{display:block;font-size:14px;line-height:1.3;letter-spacing:.2px;font-weight:650}
+.kportal .brand small{display:block;font-size:11.5px;color:#6e7c90;margin-top:3px}
+.kportal .nav{border:0;background:none;color:#3c4e65;text-align:left;display:flex;gap:11px;align-items:center;width:100%;padding:11px 12px;border-radius:7px;font-weight:500;font-size:15px;text-decoration:none}
 .kportal .nav.active{background:#e0ecf8;color:#2165a0;font-weight:650}
 .kportal .nav:hover{background:#e4ebf3}
 .kportal .nav svg{flex-shrink:0}
-.kportal .navcount{margin-left:auto;color:#71829a;font-size:10px}
-.kportal .button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #d9e1eb;background:white;color:#384c65;border-radius:6px;min-height:35px;padding:8px 12px;font-size:12px;font-weight:550;white-space:nowrap;text-decoration:none}
+.kportal .navcount{margin-left:auto;color:#fff;background:var(--blue);font-size:11px;font-weight:650;min-width:20px;height:20px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+.kportal .button{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #d9e1eb;background:white;color:#36495f;border-radius:8px;min-height:42px;padding:10px 16px;font-size:14px;font-weight:600;white-space:nowrap;text-decoration:none}
 .kportal .button:hover{background:#f1f5fa}
+.kportal .button.sm{min-height:34px;padding:7px 12px;font-size:13px;border-radius:7px}
 .kportal .primary{background:var(--blue);border-color:var(--blue);color:white}
-.kportal .primary:hover{filter:brightness(.92)}
-.kportal .side .primary{margin-top:18px;width:100%;font-size:11px}
-.kportal .sidebottom{margin-top:auto;border-top:1px solid #dfe5ed;padding:13px 3px 0}
-.kportal .profile{display:flex;align-items:center;gap:8px;border:0;background:transparent;width:100%;text-align:left;padding:3px;color:#41536a;text-decoration:none}
-.kportal .avatar{width:29px;height:29px;background:#dce6f2;border-radius:50%;display:grid;place-items:center;font-weight:650;color:#425f80;flex-shrink:0}
-.kportal .profile small{display:block;font-size:10px;margin-top:3px;color:#728097}
-.kportal .legal{font-size:9px;color:#8290a3;padding:10px 5px 0}
+.kportal .primary:hover{filter:brightness(.92);background:var(--blue)}
+.kportal .ghost{background:transparent;border-color:var(--border)}
+.kportal .side .primary{margin-top:18px;width:100%;font-size:14px}
+.kportal .sidebottom{margin-top:auto;border-top:1px solid #dfe5ed;padding:14px 4px 0}
+.kportal .profile{display:flex;align-items:center;gap:9px;border:0;background:transparent;width:100%;text-align:left;padding:4px;color:#3c4e65;text-decoration:none}
+.kportal .avatar{width:32px;height:32px;background:#dce6f2;border-radius:50%;display:grid;place-items:center;font-weight:650;color:#425f80;flex-shrink:0}
+.kportal .profile b{font-size:13px}
+.kportal .profile small{display:block;font-size:11px;margin-top:2px;color:#728097}
+.kportal .legal{font-size:10.5px;color:#8290a3;padding:11px 5px 0}
 .kportal .legal a{color:inherit;text-decoration:none}
 .kportal .legal a:hover{text-decoration:underline}
 .kportal .workspace{min-width:0;display:flex;flex-direction:column}
-.kportal .top{background:#fff;height:50px;border-bottom:1px solid var(--border);padding:0 23px;display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#7c899b}
+.kportal .top{background:#fff;height:54px;border-bottom:1px solid var(--border);padding:0 32px;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#73808f}
 .kportal .top a{color:inherit;text-decoration:none}
-.kportal .main{padding:26px 25px;max-width:1280px;width:100%;margin:0 auto;flex:1}
-.kportal .head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:21px}
-.kportal .head h1{font-size:25px;letter-spacing:-.7px;margin:0 0 5px;font-weight:680}
-.kportal .muted{font-size:12px;color:var(--muted);line-height:1.5}
-.kportal .caption{font-size:11px;color:var(--muted);line-height:1.5}
-.kportal .panel{background:white;border:1px solid var(--border);border-radius:9px;overflow:hidden;margin-bottom:15px}
-.kportal .pad{padding:18px}
-.kportal .toolbar{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:15px;flex-wrap:wrap}
-.kportal .search{display:flex;align-items:center;gap:7px;background:white;border:1px solid #dce3ec;border-radius:6px;padding:9px 11px;flex:1;min-width:130px;color:#8290a3}
-.kportal .search input{border:0;background:transparent;outline:none;width:100%;min-width:0;color:#334155}
-.kportal .segments{display:flex;align-items:center;background:#fff;border:1px solid #dce3ec;border-radius:6px;padding:3px;gap:2px}
-.kportal .segments button{border:0;background:transparent;color:#75849a;border-radius:4px;padding:5px 8px;display:grid;place-items:center}
+.kportal .main{padding:30px 32px;max-width:1280px;width:100%;margin:0 auto;flex:1}
+.kportal .footer{font-size:11.5px;text-align:center;color:#8492a4;padding:20px}
+
+/* ── Headings & text ───────────────────────────────────────────────────── */
+.kportal .head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:22px}
+.kportal .head h1{font-size:30px;letter-spacing:-.7px;margin:0 0 6px;font-weight:680;line-height:1.15}
+.kportal h2.sec{font-size:21px;font-weight:660;letter-spacing:-.4px;margin:0 0 4px}
+.kportal h3.sec{font-size:17px;font-weight:650;margin:0 0 10px}
+.kportal .muted{font-size:13px;color:var(--muted);line-height:1.5}
+.kportal .caption{font-size:13px;color:var(--muted);line-height:1.5}
+.kportal .eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#8291a4}
+
+/* ── Panels / tiles ────────────────────────────────────────────────────── */
+.kportal .panel{background:white;border:1px solid var(--border);border-radius:11px;overflow:hidden;margin-bottom:16px}
+.kportal .pad{padding:22px}
+.kportal .pad-sm{padding:16px}
+.kportal .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.kportal .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.kportal .amount{font-size:30px;font-weight:650;letter-spacing:-1px;margin:7px 0}
+
+/* ── Toolbar / search / segments / filters ─────────────────────────────── */
+.kportal .toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.kportal .search{display:flex;align-items:center;gap:8px;background:white;border:1px solid #dce3ec;border-radius:8px;padding:10px 13px;flex:1;min-width:150px;color:#8290a3}
+.kportal .search input{border:0;background:transparent;outline:none;width:100%;min-width:0;color:#334155;font-size:14px}
+.kportal .segments{display:flex;align-items:center;background:#fff;border:1px solid #dce3ec;border-radius:8px;padding:3px;gap:2px}
+.kportal .segments button{border:0;background:transparent;color:#75849a;border-radius:6px;padding:7px 10px;display:grid;place-items:center}
 .kportal .segments button.active{background:#e8f1fa;color:var(--blue)}
-.kportal .filters{display:flex;gap:17px;border-bottom:1px solid var(--border);margin:0 0 17px;overflow:auto;scrollbar-width:none}
-.kportal .filter{border:0;border-bottom:2px solid transparent;background:none;color:#6c7b8f;padding:0 1px 10px;white-space:nowrap;font-size:12px}
+.kportal .filters{display:flex;gap:20px;border-bottom:1px solid var(--border);margin:0 0 18px;overflow:auto;scrollbar-width:none}
+.kportal .filter{border:0;border-bottom:2px solid transparent;background:none;color:#64738a;padding:0 1px 11px;white-space:nowrap;font-size:14px}
 .kportal .filter.active{color:#246aa7;font-weight:650;border-bottom-color:var(--blue)}
-.kportal .filter small{margin-left:4px;font-size:10px;color:#8290a2}
-.kportal .listing{padding:14px;display:flex;align-items:center;gap:13px;border-bottom:1px solid #e8edf2;text-decoration:none;color:inherit}
+.kportal .filter small{margin-left:5px;font-size:11px;color:#8290a2}
+
+/* ── Listing rows ──────────────────────────────────────────────────────── */
+.kportal .listing{padding:15px;display:flex;align-items:center;gap:14px;border-bottom:1px solid #e8edf2;text-decoration:none;color:inherit}
 .kportal .listing:last-child{border:0}
 .kportal .listing:hover{background:#fafcfe}
-.kportal .thumb{width:100px;height:71px;flex-shrink:0;background:#eef2f6;border-radius:6px;overflow:hidden;display:grid;place-items:center;color:#9aa9bb}
+.kportal .thumb{width:112px;height:78px;flex-shrink:0;background:#eef2f6;border-radius:7px;overflow:hidden;display:grid;place-items:center;color:#9aa9bb}
 .kportal .thumb img{width:100%;height:100%;object-fit:cover}
-.kportal .thumb svg{width:24px;height:24px;display:block}
+.kportal .thumb svg{width:26px;height:26px;display:block}
 .kportal .listingtext{flex:1;min-width:0}
-.kportal .listingtext b{font-size:13px;font-weight:650;display:block;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kportal .listingtext b{font-size:15px;font-weight:650;display:block;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kportal .listingtext .caption{margin-top:4px}
-.kportal .listingright{display:flex;align-items:flex-end;flex-direction:column;gap:8px}
-.kportal .status{font-size:10px;color:#8b641b;background:#fff4df;border-radius:4px;padding:4px 7px;display:inline-flex;align-items:center;gap:5px;font-weight:550;white-space:nowrap}
+.kportal .listingright{display:flex;align-items:flex-end;flex-direction:column;gap:9px}
+.kportal .status{font-size:11.5px;color:#8b641b;background:#fff4df;border-radius:5px;padding:5px 9px;display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}
 .kportal .status.delivered{background:#e8f5ee;color:#23764e}
-.kportal .dot{width:5px;height:5px;background:currentColor;border-radius:50%}
-.kportal .link{border:0;background:transparent;color:var(--blue);padding:0;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:5px;text-decoration:none}
-.kportal .gridlisting{display:grid;grid-template-columns:1fr 1fr;gap:13px}
-.kportal .gridlisting .listing{background:white;border:1px solid var(--border);border-radius:8px;display:block;padding:0;overflow:hidden}
-.kportal .gridlisting .thumb{width:100%;height:110px;border-radius:0}
-.kportal .gridlisting .listingtext{padding:13px 13px 0}
-.kportal .gridlisting .listingright{padding:12px;flex-direction:row;align-items:center;justify-content:space-between}
-.kportal .empty{text-align:center;padding:43px 16px;color:#718197}
-.kportal .empty .toolicon{margin:0 auto 14px;width:43px;height:43px;background:#edf2f7;color:#8b9aaf;border-radius:6px;display:grid;place-items:center}
-.kportal .empty h3{font-size:15px;font-weight:600;color:#405169;margin:5px 0 7px}
-.kportal .tablehead{display:grid;grid-template-columns:1.2fr 1fr 1fr .7fr;background:#f8fafc;border-bottom:1px solid var(--border);padding:12px;font-size:10px;font-weight:600;color:#718096}
-.kportal .amount{font-size:29px;font-weight:650;letter-spacing:-1px;margin:7px 0}
-.kportal .footer{font-size:10px;text-align:center;color:#8492a4;padding:18px}
-.kportal .grid2{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.kportal .status.neutral{background:#eef1f5;color:#5a6a7e}
+.kportal .dot{width:6px;height:6px;background:currentColor;border-radius:50%}
+.kportal .link{border:0;background:transparent;color:var(--blue);padding:0;font-size:13.5px;font-weight:600;display:inline-flex;align-items:center;gap:5px;text-decoration:none;cursor:pointer}
+.kportal .link:hover{text-decoration:underline}
+.kportal .gridlisting{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.kportal .gridlisting .listing{background:white;border:1px solid var(--border);border-radius:9px;display:block;padding:0;overflow:hidden}
+.kportal .gridlisting .thumb{width:100%;height:120px;border-radius:0}
+.kportal .gridlisting .listingtext{padding:14px 14px 0}
+.kportal .gridlisting .listingright{padding:13px;flex-direction:row;align-items:center;justify-content:space-between}
+.kportal .empty{text-align:center;padding:46px 16px;color:#6a798f}
+.kportal .empty .toolicon{margin:0 auto 14px;width:46px;height:46px;background:#edf2f7;color:#8b9aaf;border-radius:8px;display:grid;place-items:center}
+.kportal .empty h3{font-size:16px;font-weight:600;color:#3c4d64;margin:5px 0 7px}
+.kportal .tablehead{display:grid;grid-template-columns:1.2fr 1fr 1fr .7fr;background:#f8fafc;border-bottom:1px solid var(--border);padding:13px;font-size:11px;font-weight:600;color:#6c7a8c}
+
+/* ── Listing DETAIL page ───────────────────────────────────────────────── */
+.kportal .detailhead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.kportal .backlink{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#73808f;text-decoration:none;margin-bottom:10px}
+.kportal .backlink:hover{color:var(--blue)}
+.kportal .detailhead h1{font-size:28px;letter-spacing:-.6px;margin:0;font-weight:680;line-height:1.18}
+.kportal .detailsub{font-size:13.5px;color:var(--muted);margin-top:6px}
+.kportal .statuspill{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:6px 11px;border-radius:99px;background:#eef1f5;color:#45576d;border:1px solid #e0e6ed}
+/* Tabs */
+.kportal .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:0 0 22px;overflow-x:auto;scrollbar-width:none}
+.kportal .tabs::-webkit-scrollbar{display:none}
+.kportal .tab{border:0;background:none;color:#5d6b7f;font-size:15px;font-weight:550;padding:11px 14px;border-bottom:2px solid transparent;white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
+.kportal .tab:hover{color:#2d3a4c}
+.kportal .tab.active{color:#1f6aa8;font-weight:650;border-bottom-color:var(--blue)}
+.kportal .tab .tabcount{font-size:11px;background:#eef1f5;color:#5a6a7e;border-radius:99px;padding:1px 7px;font-weight:600}
+/* Two-column split (website preview + editor; overview) */
+.kportal .split{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:20px;align-items:start}
+.kportal .split-70{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;align-items:start}
+/* Cover hero */
+.kportal .hero{position:relative;width:100%;aspect-ratio:16/9;background:#e9eef3;border-radius:11px;overflow:hidden;display:grid;place-items:center;color:#9aa9bb}
+.kportal .hero img{width:100%;height:100%;object-fit:cover;display:block}
+.kportal .hero .herometa{position:absolute;left:0;right:0;bottom:0;padding:16px;background:linear-gradient(to top,rgba(10,20,34,.72),transparent);color:#fff}
+.kportal .hero .herometa b{font-size:16px;font-weight:650;display:block}
+.kportal .hero .herometa span{font-size:12.5px;opacity:.9}
+/* Photo grid */
+.kportal .photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.kportal .photo{position:relative;aspect-ratio:4/3;border-radius:8px;overflow:hidden;background:#eef2f6;border:1px solid var(--border);cursor:pointer}
+.kportal .photo img{width:100%;height:100%;object-fit:cover;display:block}
+.kportal .photo.sel{outline:3px solid var(--blue);outline-offset:-3px}
+.kportal .photo .pick{position:absolute;top:7px;left:7px;width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,.9);display:grid;place-items:center}
+.kportal .photo .pick.on{background:var(--blue)}
+/* Marketing / template cards */
+.kportal .cardgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.kportal .mcard{border:1px solid var(--border);border-radius:10px;padding:16px;background:#fff;display:flex;flex-direction:column;gap:9px}
+.kportal .mcard h4{margin:0;font-size:14.5px;font-weight:650}
+.kportal .mcard p{margin:0;font-size:12.5px;color:var(--muted);line-height:1.5}
+.kportal .template{border:1px solid var(--border);border-radius:10px;overflow:hidden;cursor:pointer;background:#fff}
+.kportal .template.sel{outline:2px solid var(--blue);outline-offset:-1px}
+.kportal .template .tprev{aspect-ratio:3/4;background:#f3f6f9;display:grid;place-items:center;color:#9aa9bb;font-size:12px}
+.kportal .template .tname{padding:9px 11px;font-size:13px;font-weight:600}
+/* Fields */
+.kportal .field{margin-bottom:14px}
+.kportal .field label{display:block;font-size:12.5px;font-weight:600;color:#36475c;margin-bottom:6px}
+.kportal .field input,.kportal .field select,.kportal .field textarea{width:100%;min-height:42px;padding:10px 12px;font-size:14px;border:1px solid var(--border);border-radius:8px;background:#fff;color:#182537;outline:none}
+.kportal .field textarea{min-height:88px;resize:vertical;line-height:1.5}
+.kportal .field input:focus,.kportal .field select:focus,.kportal .field textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(51,125,208,.14)}
+.kportal .field .hint{font-size:11.5px;color:#8491a3;margin-top:5px}
+.kportal .fieldgroup{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.kportal .fieldset{border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px}
+.kportal .fieldset>.eyebrow{margin-bottom:12px}
+/* Toggle switch */
+.kportal .switch{width:42px;height:24px;border-radius:99px;border:0;padding:0;background:#d1d9e2;position:relative;flex-shrink:0;transition:background .15s}
+.kportal .switch.on{background:var(--blue)}
+.kportal .switch span{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.kportal .switch.on span{left:20px}
+.kportal .switchrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 0;border-bottom:1px solid #f0f3f6}
+.kportal .switchrow:last-child{border-bottom:0}
+.kportal .switchrow .sr-label{font-size:13.5px;font-weight:500}
+.kportal .switchrow .sr-hint{font-size:11.5px;color:#8491a3;margin-top:2px}
+/* Row helper */
+.kportal .krow{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.kportal .divider{height:1px;background:var(--border);margin:16px 0}
+/* Invoice table */
+.kportal .inv{width:100%;border-collapse:collapse}
+.kportal .inv td{padding:12px 4px;border-bottom:1px solid #eef1f5;font-size:14px;vertical-align:top}
+.kportal .inv td.r{text-align:right;white-space:nowrap}
+.kportal .inv tr.tot td{border-bottom:0;border-top:2px solid var(--border);font-weight:700;font-size:16px;padding-top:14px}
+.kportal .inv tr.sub td{color:var(--muted);font-size:13px}
+.kportal .inv .itdesc{font-size:12px;color:var(--muted);margin-top:3px}
+/* Copy-link field */
+.kportal .copyrow{display:flex;gap:8px;align-items:center}
+.kportal .copyrow input{flex:1;min-width:0;font-size:13px;color:#45576d;background:#f7f9fb}
+
+/* ── Mobile ────────────────────────────────────────────────────────────── */
+@media(max-width:860px){
+.kportal .split,.kportal .split-70{grid-template-columns:1fr}
+.kportal .fieldgroup{grid-template-columns:1fr}
+.kportal .grid3{grid-template-columns:1fr 1fr}
+}
 @media(max-width:650px){
-.kportal .app{grid-template-columns:58px minmax(0,1fr)}
-.kportal .side{padding:15px 7px}
+.kportal .app{grid-template-columns:62px minmax(0,1fr)}
+.kportal .side{padding:16px 8px}
 .kportal .brand{padding:2px 5px 18px}
 .kportal .brand div:last-child,.kportal .nav span,.kportal .side .primary span,.kportal .profiletext,.kportal .legal{display:none}
 .kportal .nav{justify-content:center;padding:12px 7px}
-.kportal .side .primary{padding:9px 3px}
+.kportal .side .primary{padding:10px 3px}
 .kportal .profile{justify-content:center}
-.kportal .main{padding:20px 13px}
-.kportal .top{padding:0 13px}
-.kportal .head h1{font-size:22px}
-.kportal .head .button{font-size:10px;padding:8px}
-.kportal .listing{padding:11px;gap:9px}
-.kportal .thumb{width:57px;height:55px}
-.kportal .listingtext b{font-size:12px}
-.kportal .listingright .link{font-size:10px}
-.kportal .listingright .status{font-size:9px}
-.kportal .grid2{gap:8px}
+.kportal .main{padding:20px 15px}
+.kportal .top{padding:0 15px}
+.kportal .head h1,.kportal .detailhead h1{font-size:23px}
+.kportal .head .button{font-size:12px;padding:8px 10px}
+.kportal .listing{padding:12px;gap:10px}
+.kportal .thumb{width:84px;height:62px}
+.kportal .listingtext b{font-size:14px}
+.kportal .grid2,.kportal .grid3{grid-template-columns:1fr}
 .kportal .gridlisting{grid-template-columns:1fr}
-.kportal .tablehead{font-size:9px}
-.kportal .top .caption{font-size:10px}
+.kportal .tablehead{font-size:10px}
+.kportal .tab{font-size:14px;padding:10px 11px}
+.kportal .photos{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 }

@@ -23,7 +23,7 @@ function Icon({ name, size = 17 }) {
 // `layout.js` wraps every agent page in this; branding (name/logo/primary)
 // comes from the tenant. On the pre-auth screens (login/register/verify/…) we
 // render the page bare — no sidebar — because the agent isn't signed in yet.
-export default function AgentPortalShell({ slug, brand, children }) {
+export default function AgentPortalShell({ slug, brand, bookHref, children }) {
   const pathname = usePathname();
   const [loggingOut, setLoggingOut] = useState(false);
   const [unread, setUnread] = useState(null);
@@ -110,7 +110,7 @@ export default function AgentPortalShell({ slug, brand, children }) {
             ))}
           </nav>
 
-          <Link href={`/${slug}/book`} className="button primary" aria-label="Book New Shoot">
+          <Link href={bookHref || `/${slug}/book`} className="button primary" aria-label="Book New Shoot">
             <span>Book New Shoot</span>
             <b style={{ fontSize: 18, lineHeight: 1 }}>+</b>
           </Link>
