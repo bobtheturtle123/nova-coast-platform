@@ -2287,8 +2287,8 @@ export default function TeamPage() {
   return (
     <div className="max-w-7xl">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 pt-6 pb-0">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 pt-5 sm:pt-6 pb-0">
+        <div className="min-w-0">
           <h1 className="page-title">Team Schedule</h1>
           {activeTab === "team" && (
             <p className="page-subtitle">
@@ -2299,7 +2299,7 @@ export default function TeamPage() {
           )}
         </div>
         {activeTab === "team" ? (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button onClick={() => setShowBlockModal(true)} className="btn-outline text-sm px-4 py-2 flex items-center gap-2">
               🚫 Block Time
             </button>
@@ -2315,7 +2315,7 @@ export default function TeamPage() {
             )}
           </div>
         ) : (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button onClick={resyncCalendar} disabled={resyncing}
               title="Re-push upcoming shoots to Google Calendar with corrected (property) timezones"
               className="inline-flex items-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-50 transition-colors">
@@ -2334,10 +2334,10 @@ export default function TeamPage() {
       </div>
 
       {/* Tab bar */}
-      <div className="flex gap-0 px-6 pt-4 border-b border-gray-200">
+      <div className="flex gap-0 px-4 sm:px-6 pt-4 border-b border-gray-200 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {SCHEDULE_TABS.map((tab) => (
           <button key={tab.id} onClick={() => switchTab(tab.id)}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors inline-flex items-center gap-1.5 ${
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 ${
               activeTab === tab.id
                 ? "border-[#3486cf] text-[#3486cf]"
                 : "border-transparent text-gray-400 hover:text-gray-700"
@@ -2372,7 +2372,7 @@ export default function TeamPage() {
       )}
 
       {/* Team tab content */}
-      {activeTab === "team" && <div className="p-6">
+      {activeTab === "team" && <div className="p-4 sm:p-6">
 
       {/* Empty state */}
       {members.length === 0 && (
@@ -2511,7 +2511,7 @@ export default function TeamPage() {
       </div>
 
       {/* Calendar section + right rail */}
-      <div className="flex items-start gap-4 mb-6">
+      <div className="flex flex-col xl:flex-row xl:items-start gap-4 mb-6">
       <div className="card-section overflow-hidden flex-1 min-w-0">
         {/* Calendar toolbar */}
         <div style={{ borderBottom: "1px solid var(--border-subtle)" }}>
@@ -3212,7 +3212,7 @@ export default function TeamPage() {
       </div>
 
       {/* ── RIGHT RAIL ──────────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-3" style={{ width: 260, flexShrink: 0 }}>
+      <div className="flex flex-col gap-3 w-full xl:w-[260px] xl:flex-shrink-0">
 
         {/* Mini-month */}
         {(() => {
