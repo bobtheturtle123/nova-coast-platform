@@ -187,6 +187,15 @@
   textarea.input-field { @apply py-2.5 leading-relaxed; }
   select.input-field   { @apply cursor-pointer; }
 
+  /* iOS Safari auto-zooms any focused input whose text is < 16px. Bump
+     every form control to 16px on phones to stop the viewport jump — the
+     desktop sizing above is unchanged. */
+  @media (max-width: 640px) {
+    .input-field,
+    textarea.input-field,
+    select.input-field { font-size: 16px; }
+  }
+
   /* ── Cards ───────────────────────────────────────────────────────────── */
   .card {
     @apply bg-white p-6;

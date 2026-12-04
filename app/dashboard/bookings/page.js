@@ -645,9 +645,9 @@ export default function BookingsPage() {
   });
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-8">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
         <div>
           <h1 className="page-title">Bookings</h1>
           <p className="page-subtitle">Track and manage your shoot appointments</p>
@@ -655,13 +655,13 @@ export default function BookingsPage() {
         <div className="flex items-center gap-2">
           {bookings.length > 0 && (
             <button onClick={exportBookingsCSV}
-              className="btn-outline px-4 py-2 text-sm flex items-center gap-1.5">
+              className="btn-outline flex-1 sm:flex-none px-4 py-2.5 sm:py-2 text-sm flex items-center justify-center gap-1.5">
               Export CSV
             </button>
           )}
           {canCreateBookings && (
             <Link href="/dashboard/bookings/create"
-              className="btn-primary px-4 py-2 text-sm flex items-center gap-1.5">
+              className="btn-primary flex-1 sm:flex-none px-4 py-2.5 sm:py-2 text-sm flex items-center justify-center gap-1.5">
               + New Booking
             </Link>
           )}
@@ -704,7 +704,7 @@ export default function BookingsPage() {
             {showHidden ? "✓ Showing hidden" : "Show hidden"}
           </button>
         </div>
-        <div className="relative ml-auto">
+        <div className="relative w-full sm:w-auto sm:ml-auto">
           <svg className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
             <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
           </svg>
@@ -713,7 +713,7 @@ export default function BookingsPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name, address…"
-            className="input-field pl-8 text-sm w-52"
+            className="input-field pl-8 text-sm w-full sm:w-52"
           />
         </div>
       </div>
@@ -743,24 +743,28 @@ export default function BookingsPage() {
                 ? new Date(b.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
                 : "Unknown date";
               return (
-                <div key={b.id} className="px-6 py-4 flex items-center gap-4"
+                <div key={b.id} className="px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4"
                   style={{ borderBottom: "1px solid var(--border-subtle)" }}
                   onMouseEnter={(e) => e.currentTarget.style.background = "rgb(15 23 42 / 0.022)"}
                   onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-[#0F172A] truncate">{b.clientName || "Unknown"}</p>
-                    <p className="text-xs text-gray-400 truncate">{b.fullAddress || b.address || "No address"}</p>
-                    <p className="text-xs text-gray-300">{dateStr}</p>
+                    <p className="text-sm font-semibold text-[#0F172A] truncate">{b.clientName || "Unknown"}</p>
+                    <p className="text-[13px] text-gray-500 break-words">{b.fullAddress || b.address || "No address"}</p>
+                    <p className="text-[13px] text-gray-500">{dateStr}</p>
+                    <div className="sm:hidden mt-1">
+                      {b.clientEmail && <p className="text-[13px] font-medium text-[#0F172A] break-words">{b.clientEmail}</p>}
+                      {b.clientPhone && <p className="text-[13px] text-gray-500">{b.clientPhone}</p>}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-4 flex-shrink-0">
+                  <div className="flex items-center justify-between sm:justify-end gap-4 sm:flex-shrink-0">
                     <div className="text-right hidden sm:block">
                       {b.clientEmail && <p className="text-xs font-medium text-[#0F172A]">{b.clientEmail}</p>}
-                      {b.clientPhone && <p className="text-xs text-gray-400">{b.clientPhone}</p>}
+                      {b.clientPhone && <p className="text-xs text-gray-500">{b.clientPhone}</p>}
                     </div>
                     {canViewPricing && b.totalPrice > 0 && (
                       <div className="text-right">
-                        <p className="text-sm font-semibold text-gray-400">${(b.totalPrice || 0).toLocaleString()}</p>
-                        <p className="text-xs text-gray-300">attempted</p>
+                        <p className="text-sm font-semibold text-gray-500">${(b.totalPrice || 0).toLocaleString()}</p>
+                        <p className="text-xs text-gray-400">attempted</p>
                       </div>
                     )}
                     <span className="text-xs px-2.5 py-1 rounded-full bg-amber-50 text-amber-600 font-medium whitespace-nowrap border border-amber-100">
@@ -797,59 +801,65 @@ export default function BookingsPage() {
                 : "No date";
               const timeStr = b.shootTime || (b.preferredTime && !["flexible","morning","afternoon"].includes(b.preferredTime) ? b.preferredTime : "");
               return (
-                <div key={b.id} className="px-6 py-4 flex items-center gap-4 transition-colors"
+                <div key={b.id} className="px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 transition-colors"
                   style={{ borderBottom: "1px solid var(--border-subtle)" }}
                   onMouseEnter={(e) => e.currentTarget.style.background = "rgb(15 23 42 / 0.022)"}
                   onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-0.5">
-                      <p className="text-sm font-medium text-[#0F172A] truncate">{b.clientName}</p>
+                    <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                      <p className="text-sm font-semibold text-[#0F172A] truncate">{b.clientName}</p>
                       {b.source === "manual" && (
-                        <span className="text-xs px-1.5 py-0.5 bg-gray-100 text-gray-400 rounded">manual</span>
+                        <span className="text-xs px-1.5 py-0.5 bg-gray-100 text-gray-500 rounded">manual</span>
                       )}
                       {b.hidden && (
-                        <span className="text-xs px-1.5 py-0.5 bg-gray-200 text-gray-500 rounded">hidden</span>
+                        <span className="text-xs px-1.5 py-0.5 bg-gray-200 text-gray-600 rounded">hidden</span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-400 truncate">{b.fullAddress || b.address}</p>
-                    <p className="text-xs text-gray-300">{dateStr}{timeStr ? ` · ${timeStr}` : ""}</p>
+                    <p className="text-[13px] text-gray-500 break-words">{b.fullAddress || b.address}</p>
+                    <p className="text-[13px] text-gray-500">{dateStr}{timeStr ? ` · ${timeStr}` : ""}</p>
                     {b.photographerName && (
-                      <p className="text-xs text-gray-400 truncate mt-0.5">📷 {b.photographerName}</p>
+                      <p className="text-[13px] text-gray-500 truncate mt-0.5">📷 {b.photographerName}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-3 flex-shrink-0">
-                    {canViewPricing && (
-                      <div className="text-right hidden sm:block">
-                        <p className="text-sm font-semibold text-[#0F172A]">${(b.totalPrice || 0).toLocaleString()}</p>
-                        <p className="text-xs text-gray-400">{b.depositPaid ? "Deposit paid" : "No deposit"}</p>
-                      </div>
-                    )}
-                    <WorkflowStatusBadge status={wfStatus} size="xs" />
-                    {b.hidden && canCreateBookings && (
-                      <button onClick={() => unhideBooking(b.id)}
-                        className="text-sm font-medium text-gray-600 border border-gray-300 hover:bg-gray-50 px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors">
-                        Unhide
-                      </button>
-                    )}
-                    {canCreateBookings && (
-                      <Link href={`/dashboard/bookings/${b.id}/edit`}
-                        className="text-sm font-medium text-[#3486cf] border border-[#3486cf]/25 hover:bg-[#3486cf]/5 px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors">
-                        Edit Booking
-                      </Link>
-                    )}
-                    {b.isListing === false ? (
-                      <button
-                        onClick={() => createListing(b.id)}
-                        disabled={creatingListing === b.id}
-                        className="text-sm font-medium text-white bg-amber-500 hover:bg-amber-600 px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors disabled:opacity-60">
-                        {creatingListing === b.id ? "Creating…" : "Create Listing"}
-                      </button>
-                    ) : (
-                      <Link href={`/dashboard/listings/${b.id}`}
-                        className="text-sm font-medium text-white bg-[#3486cf] hover:bg-[#2a72b8] px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors">
-                        Open Listing
-                      </Link>
-                    )}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 sm:flex-shrink-0">
+                    {/* status + price meta */}
+                    <div className="flex items-center justify-between sm:justify-end gap-3 order-1 sm:order-none">
+                      {canViewPricing && (
+                        <div className="sm:text-right">
+                          <p className="text-sm font-semibold text-[#0F172A]">${(b.totalPrice || 0).toLocaleString()}</p>
+                          <p className="text-xs text-gray-500">{b.depositPaid ? "Deposit paid" : "No deposit"}</p>
+                        </div>
+                      )}
+                      <WorkflowStatusBadge status={wfStatus} size="xs" />
+                    </div>
+                    {/* action buttons — split full-width on mobile, inline on desktop */}
+                    <div className="flex gap-2 order-2 sm:order-none">
+                      {b.hidden && canCreateBookings && (
+                        <button onClick={() => unhideBooking(b.id)}
+                          className="flex-1 sm:flex-none text-center text-sm font-medium text-gray-600 border border-gray-300 hover:bg-gray-50 px-3 py-2.5 sm:py-1.5 rounded-lg whitespace-nowrap transition-colors">
+                          Unhide
+                        </button>
+                      )}
+                      {canCreateBookings && (
+                        <Link href={`/dashboard/bookings/${b.id}/edit`}
+                          className="flex-1 sm:flex-none text-center text-sm font-medium text-[#3486cf] border border-[#3486cf]/25 hover:bg-[#3486cf]/5 px-3 py-2.5 sm:py-1.5 rounded-lg whitespace-nowrap transition-colors">
+                          Edit Booking
+                        </Link>
+                      )}
+                      {b.isListing === false ? (
+                        <button
+                          onClick={() => createListing(b.id)}
+                          disabled={creatingListing === b.id}
+                          className="flex-1 sm:flex-none text-center text-sm font-medium text-white bg-amber-500 hover:bg-amber-600 px-3 py-2.5 sm:py-1.5 rounded-lg whitespace-nowrap transition-colors disabled:opacity-60">
+                          {creatingListing === b.id ? "Creating…" : "Create Listing"}
+                        </button>
+                      ) : (
+                        <Link href={`/dashboard/listings/${b.id}`}
+                          className="flex-1 sm:flex-none text-center text-sm font-medium text-white bg-[#3486cf] hover:bg-[#2a72b8] px-3 py-2.5 sm:py-1.5 rounded-lg whitespace-nowrap transition-colors">
+                          Open Listing
+                        </Link>
+                      )}
+                    </div>
                   </div>
                 </div>
               );

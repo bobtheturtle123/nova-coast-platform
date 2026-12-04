@@ -419,10 +419,10 @@ export default function ListingsPage() {
 
   return (
     <div className="min-h-screen" style={{ background: "var(--bg-base)" }}>
-      <div className="max-w-[1300px] mx-auto px-6 py-8">
+      <div className="max-w-[1300px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
 
         {/* ── Header ──────────────────────────────────────────────────────── */}
-        <div className="flex items-start justify-between gap-4 mb-6">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4 mb-6">
           <div>
             <h1 className="text-[26px] font-bold text-[#0F172A] leading-tight tracking-tight">Listings</h1>
             {!loading && (
@@ -443,7 +443,7 @@ export default function ListingsPage() {
           <div className="flex items-center gap-2 flex-shrink-0">
             {canViewRevenue && listings.length > 0 && (
               <button onClick={exportListingsCSV}
-                className="inline-flex items-center gap-1.5 text-[13px] font-medium px-3.5 py-2 rounded-lg transition-colors"
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 text-[13px] font-medium px-3.5 py-2.5 sm:py-2 rounded-lg transition-colors"
                 style={{ border: "1px solid #E9ECF0", background: "#fff", color: "#475569" }}
                 onMouseEnter={e => e.currentTarget.style.borderColor = "#C7D2E8"}
                 onMouseLeave={e => e.currentTarget.style.borderColor = "#E9ECF0"}>
@@ -455,7 +455,7 @@ export default function ListingsPage() {
             )}
             {canCreateListings && (
               <Link href="/dashboard/bookings/create"
-                className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-white px-4 py-2 rounded-lg transition-colors"
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-white px-4 py-2.5 sm:py-2 rounded-lg transition-colors"
                 style={{ background: "#3486cf" }}
                 onMouseEnter={e => e.currentTarget.style.background = "#2a6dab"}
                 onMouseLeave={e => e.currentTarget.style.background = "#3486cf"}>
