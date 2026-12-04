@@ -230,8 +230,18 @@ export default function LuxuryTemplate({
               </div>
             </div>
             {pw.agentLogoUrl && (
-              <div className="mb-5 pb-5 border-b border-white/10">
-                <img src={pw.agentLogoUrl} alt="Brokerage" className="h-8 object-contain brightness-0 invert opacity-70" />
+              <div data-brokerage-logo className="mb-5 pb-5 border-b border-white/10">
+                <span className="inline-flex items-center rounded-md bg-white px-2.5 py-1.5">
+                  <img
+                    src={pw.agentLogoUrl}
+                    alt={pw.agentBrokerage || "Brokerage"}
+                    className="h-7 max-w-[180px] object-contain"
+                    onError={(e) => {
+                      const w = e.currentTarget.closest("[data-brokerage-logo]");
+                      if (w) w.style.display = "none";
+                    }}
+                  />
+                </span>
               </div>
             )}
             <div className="space-y-3">
