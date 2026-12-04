@@ -102,7 +102,12 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
   // can waive the requirement with requireSqft === false.
   const pricingMode  = catalog?.pricingConfig?.mode || "sqft";
   const needsSize    = pricingMode !== "flat";
-  const showSqft     = shownFields.squareFootage !== false;
+  // The active booking form is authoritative: if it asks for square footage
+  // (requireSqft !== false — the "Ask for square footage" toggle), the field is
+  // shown even when the tenant's default field config hides it. Without a form,
+  // fall back to the tenant field setting (bookingConfig.fields.squareFootage).
+  const formWantsSqft = form ? form.requireSqft !== false : false;
+  const showSqft     = formWantsSqft || shownFields.squareFootage !== false;
   const sqftRequired = showSqft && needsSize && form?.requireSqft !== false;
   const sqftValid    = sqftRequired ? String(squareFootage ?? "").trim() !== "" : true;
   const isValid      = addressValid && allRequiredFilled && sqftValid;

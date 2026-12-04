@@ -510,7 +510,7 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
               </div>
 
               {/* Hide specific photo categories from the public site */}
-              {photoCategories.length > 1 && (
+              {photoCategories.length >= 1 && (
                 <div className="panel pad" style={{ marginBottom: 14 }}>
                   <div className="eyebrow" style={{ marginBottom: 6 }}>Photos on your website</div>
                   <div className="caption" style={{ marginBottom: 12 }}>
