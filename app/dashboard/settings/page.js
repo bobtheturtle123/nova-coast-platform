@@ -13,6 +13,14 @@ import { useToast } from "@/components/Toast";
 import { useTenantSettings } from "@/lib/TenantSettingsContext";
 import { getAppUrl } from "@/lib/appUrl";
 import { getEffectivePlan, getSeatLimit } from "@/lib/plans";
+import {
+  SettingsSection,
+  SettingsField,
+  SettingsToggleRow,
+  SettingsSaveFooter,
+  SettingsNavRow,
+  SettingsDisclosure,
+} from "./SettingsUI";
 
 // ─── Settings hi-fi chrome (TOC + section cards) ─────────────────────────────
 // Visual layer from the "Settings Hi-Fi" design. All field logic/saves are
@@ -220,6 +228,87 @@ const SETTINGS_CSS = `
   .set .set-mobile-nav{display:block;position:sticky;top:0;z-index:5;background:var(--dash-bg,#F6F7F9);padding:8px 0 10px;margin:0 0 4px;}
   .set .set-main2 .card{padding:18px;}
   .set .set-cat-head .ti{font-size:21px;}
+}
+
+/* ═══ Shared Settings primitives (Phase 3) ═══════════════════════════════════ */
+/* Section header: title + description left, optional action right */
+.set .set-sec-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px;}
+.set .set-sec-head .set-sec-title{font-size:17px;font-weight:800;color:#0F172A;line-height:1.3;}
+.set .set-sec-head .set-sec-desc{font-size:13px;color:#5B6472;margin-top:3px;line-height:1.5;max-width:640px;}
+.set .set-sec-head .set-sec-action{flex-shrink:0;}
+.set .set-sec-body{display:flex;flex-direction:column;}
+
+/* Standardized switch (44px touch target, one look everywhere) */
+.set .set-switch{position:relative;flex-shrink:0;display:inline-flex;align-items:center;width:44px;height:26px;min-width:44px;border-radius:999px;background:#D2D7DE;border:none;cursor:pointer;transition:background .15s;padding:0;}
+.set .set-switch.on{background:#3486cf;}
+.set .set-switch:disabled{opacity:.5;cursor:not-allowed;}
+.set .set-switch .set-switch-knob{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.25);transition:transform .15s;}
+.set .set-switch.on .set-switch-knob{transform:translateX(18px);}
+
+/* Toggle row: text left, switch right (standard placement) */
+.set .set-trow{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid #EEF0F3;}
+.set .set-trow:first-child{padding-top:0;}
+.set .set-trow:last-child{border-bottom:none;padding-bottom:0;}
+.set .set-trow .set-trow-text{min-width:0;}
+.set .set-trow .set-trow-label{font-size:14px;font-weight:600;color:#0F172A;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.set .set-trow .set-trow-desc{font-size:12.5px;color:#6B7280;margin-top:3px;line-height:1.5;}
+
+/* Field row: label/desc left, control right; stacks on mobile */
+.set .set-field{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid #EEF0F3;}
+.set .set-field:first-child{padding-top:0;}
+.set .set-field:last-child{border-bottom:none;padding-bottom:0;}
+.set .set-field.set-field-stacked{flex-direction:column;align-items:stretch;}
+.set .set-field .set-field-text{min-width:0;}
+.set .set-field .set-field-label{font-size:14px;font-weight:600;color:#0F172A;display:block;}
+.set .set-field .set-field-desc{font-size:12.5px;color:#6B7280;margin-top:3px;line-height:1.5;}
+.set .set-field .set-field-control{flex-shrink:0;display:flex;align-items:center;gap:8px;}
+.set .set-field.set-field-stacked .set-field-control{width:100%;}
+.set .set-field-control .input-field,.set .set-field-control select{min-height:42px;}
+.set .input-compact{width:130px;max-width:100%;height:42px;font-size:14px;}
+
+/* Compact native select used in place of oversized choice cards */
+.set .set-select{width:100%;height:44px;font-size:15px;font-weight:600;color:#0F172A;border:1.5px solid #E2E6EC;border-radius:10px;padding:0 38px 0 14px;background:#fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%236B7280' stroke-width='2'><path d='M6 9l6 6 6-6'/></svg>") no-repeat right 12px center;background-size:18px;font-family:inherit;appearance:none;-webkit-appearance:none;cursor:pointer;}
+.set .set-select:focus{outline:none;border-color:#3486cf;box-shadow:0 0 0 3px rgba(52,134,207,.12);}
+
+/* Save footer */
+.set .set-savebar{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:20px;padding-top:16px;border-top:1px solid #EEF0F3;flex-wrap:wrap;}
+.set .set-savebar .set-savebar-note{font-size:12.5px;color:#6B7280;margin-right:auto;}
+.set .set-btn-primary{height:44px;padding:0 24px;border-radius:9px;background:#3486cf;color:#fff;font-weight:700;font-size:14px;border:none;cursor:pointer;transition:background .15s;}
+.set .set-btn-primary:hover{background:#2b72b4;}
+.set .set-btn-primary:disabled{opacity:.6;cursor:not-allowed;}
+.set .set-btn-ghost{height:44px;padding:0 18px;border-radius:9px;background:none;color:#5B6472;font-weight:600;font-size:14px;border:1px solid #E2E6EC;cursor:pointer;}
+.set .set-btn-ghost:hover{background:#F6F7F9;}
+
+/* Compact shortcut / navigation row (e.g. Manage Service Areas) */
+.set .set-navrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border:1px solid #EAEDF1;border-radius:10px;background:#fff;text-decoration:none;color:#0F172A;font-weight:600;font-size:14px;transition:border-color .12s,background .12s;}
+.set .set-navrow:hover{border-color:#3486cf;background:#F7FAFD;}
+.set .set-navrow .set-navrow-text{min-width:0;}
+.set .set-navrow .set-navrow-sub{font-size:12.5px;color:#6B7280;font-weight:400;margin-top:2px;}
+.set .set-navrow .set-navrow-chev{flex-shrink:0;color:#9CA3AF;}
+
+/* Collapsible (embed code, examples, advanced) */
+.set .set-disclose{border:1px solid #EAEDF1;border-radius:10px;overflow:hidden;}
+.set .set-disclose>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;font-size:13.5px;font-weight:600;color:#0F172A;}
+.set .set-disclose>summary::-webkit-details-marker{display:none;}
+.set .set-disclose>summary .set-disclose-chev{transition:transform .15s;color:#9CA3AF;}
+.set .set-disclose[open]>summary .set-disclose-chev{transform:rotate(90deg);}
+.set .set-disclose-body{padding:0 16px 16px;}
+
+/* Mobile: stack rows, full-width controls, 16px inputs, 44px targets */
+@media(max-width:640px){
+  .set .set-main2 .card{padding:16px;}
+  .set .choices2{grid-template-columns:1fr;}
+  .set .set-stack-sm{display:flex !important;flex-direction:column !important;gap:12px !important;}
+  .set .set-stack-sm>*{width:100% !important;}
+  .set .set-field{flex-direction:column;align-items:stretch;gap:8px;}
+  .set .set-field .set-field-control{width:100%;}
+  .set .set-field.set-field-switch{flex-direction:row;align-items:center;}
+  .set .input-compact{width:100%;}
+  .set .set-field-control .input-field,.set .set-field-control select,
+  .set .set-main2 .input-field{font-size:16px;}
+  .set .set-savebar .set-btn-primary,.set .set-savebar .set-btn-ghost{flex:1;min-width:44%;}
+  .set .set-sec-head{flex-direction:column;gap:8px;}
+  .set .set-sec-head .set-sec-action{width:100%;}
 }
 `;
 
@@ -1950,6 +2039,7 @@ export default function SettingsPage() {
 
   const APP_URL = getAppUrl();
   const bookingUrl = `${APP_URL}/${tenant?.slug}/book`;
+  const embedSnippet = `<iframe\n  src="${bookingUrl}?embed=1"\n  width="100%"\n  height="700"\n  style="border:none;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,0.08);"\n  title="Book a Session"\n  allow="payment"\n></iframe>`;
 
   const modeLabels = {
     sqft:   { unit: "Sq. Ft.", gate: "Square footage" },
@@ -2089,18 +2179,20 @@ export default function SettingsPage() {
 
       {show("booking") && (
       /* Embed Code — relocated into Booking & Checkout */
-      <div className="bg-gray-50 rounded-xl border border-gray-200 p-4 mb-6">
-        <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Embed Booking Form</p>
-        <p className="text-xs text-gray-400 mb-3">Paste this snippet into any website to embed your booking form directly. The header and navigation chrome are hidden inside the iframe.</p>
-        <div className="relative">
-          <pre className="text-[11px] bg-white border border-gray-200 rounded p-3 overflow-x-auto text-gray-700 leading-relaxed whitespace-pre-wrap break-all">{`<iframe\n  src="${bookingUrl}?embed=1"\n  width="100%"\n  height="700"\n  style="border:none;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,0.08);"\n  title="Book a Session"\n  allow="payment"\n></iframe>`}</pre>
-          <button
-            onClick={() => { navigator.clipboard.writeText(`<iframe\n  src="${bookingUrl}?embed=1"\n  width="100%"\n  height="700"\n  style="border:none;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,0.08);"\n  title="Book a Session"\n  allow="payment"\n></iframe>`); showMsg("Embed code copied!"); }}
-            className="absolute top-2 right-2 text-xs text-[#3486cf] border border-[#3486cf]/20 px-2 py-1 rounded bg-white hover:bg-[#3486cf]/5">
-            Copy
-          </button>
-        </div>
-        <p className="text-[10px] text-gray-400 mt-2">Tip: Add this to your website, bio page, or anywhere clients should be able to book directly.</p>
+      <div className="mb-6">
+        <SettingsDisclosure summary="Embed booking form on your website — View Code">
+          <p className="set-field-desc" style={{ marginTop: 0, marginBottom: 12 }}>Paste this snippet into any website to embed your booking form directly. The header and navigation chrome are hidden inside the iframe.</p>
+          <pre className="text-[11px] bg-[#F8FAFC] border border-gray-200 rounded p-3 overflow-x-auto text-gray-700 leading-relaxed whitespace-pre-wrap break-all">{embedSnippet}</pre>
+          <div className="mt-3 flex items-center gap-3 flex-wrap">
+            <button
+              type="button"
+              onClick={() => { navigator.clipboard.writeText(embedSnippet); showMsg("Embed code copied!"); }}
+              className="set-btn-primary">
+              Copy Code
+            </button>
+            <span className="text-[11px] text-gray-400">Add this to your website, bio page, or anywhere clients should be able to book directly.</span>
+          </div>
+        </SettingsDisclosure>
       </div>
       )}
 
@@ -2293,49 +2385,55 @@ export default function SettingsPage() {
         </p>
 
         {/* Pricing mode */}
-        <div className="mb-5">
-          <label className="label-field">How do you want to charge?</label>
-          <p className="field-help">Pick one. Most photographers charge by house size, so if that&apos;s you, leave the first one picked. You can switch later.</p>
-          {!tenantLoaded ? (
-            <div className="choices2">
-              {[0,1].map((i) => <div key={i} className="h-20 bg-gray-100 rounded-xl animate-pulse" />)}
-            </div>
-          ) : (
-            <div className="choices2">
-              {[
-                { value: "sqft",   label: "By house size", desc: "Bigger house = higher price. Most common." },
-                { value: "flat",   label: "One flat price", desc: "Same price every time. The simplest." },
-                { value: "photos", label: "By photo count", desc: "Price goes up with the number of photos.", adv: true },
-                { value: "custom", label: "Your own way", desc: "Make up your own question and ranges.", adv: true },
-              ].map((m) => (
-                <button key={m.value} type="button" onClick={() => switchPricingMode(m.value)}
-                  className={`choice ${pricingMode === m.value ? "on" : ""}${m.adv ? " adv" : ""}`}>
-                  <span className="pick" />
-                  <span className="ct">{m.label}{m.adv && <span className="adv-tag">Extra</span>}</span>
-                  <span className="cs">{m.desc}</span>
-                </button>
-              ))}
-            </div>
-          )}
+        <div className="mb-3">
+          <SettingsField
+            label="How do you want to charge?"
+            htmlFor="pricing-mode"
+            description={
+              pricingMode === "sqft" ? "Bigger house = higher price. Most common."
+              : pricingMode === "flat" ? "Same price every time. The simplest."
+              : pricingMode === "photos" ? "Price goes up with the number of photos."
+              : "Make up your own question and ranges."
+            }
+            stacked
+          >
+            {!tenantLoaded ? (
+              <div className="h-11 bg-gray-100 rounded-xl animate-pulse w-full" />
+            ) : (
+              <select
+                id="pricing-mode"
+                className="set-select"
+                value={pricingMode}
+                onChange={(e) => switchPricingMode(e.target.value)}
+              >
+                <option value="sqft">By house size</option>
+                <option value="flat">One flat price</option>
+                <option value="photos">By photo count</option>
+                <option value="custom">Your own way</option>
+              </select>
+            )}
+          </SettingsField>
         </div>
 
         {/* Measurement units — only relevant when charging by house size */}
         {pricingMode === "sqft" && (
-          <div className="mb-5">
-            <label className="label-field">Measurement units</label>
-            <p className="field-help">Choose the unit clients enter and see for property size.</p>
-            <div className="flex gap-2">
-              {[
-                { value: "sqft", label: "Imperial", desc: "Square feet (sq ft)" },
-                { value: "sqm",  label: "Metric",   desc: "Square meters (m²)" },
-              ].map((u) => (
-                <button key={u.value} type="button" onClick={() => changeMeasurementUnit(u.value)}
-                  className={`flex-1 px-3 py-2.5 rounded-xl border-2 text-left transition-all ${measurementUnit === u.value ? "border-[#3486cf] bg-[#3486cf]/5" : "border-gray-200 hover:border-gray-300"}`}>
-                  <p className="text-sm font-semibold text-[#0F172A]">{u.label}</p>
-                  <p className="text-[11px] text-gray-400">{u.desc}</p>
-                </button>
-              ))}
-            </div>
+          <div className="mb-3">
+            <SettingsField
+              label="Measurement units"
+              htmlFor="measurement-unit"
+              description="The unit clients enter and see for property size."
+              stacked
+            >
+              <select
+                id="measurement-unit"
+                className="set-select"
+                value={measurementUnit}
+                onChange={(e) => changeMeasurementUnit(e.target.value)}
+              >
+                <option value="sqft">Imperial — square feet (sq ft)</option>
+                <option value="sqm">Metric — square meters (m²)</option>
+              </select>
+            </SettingsField>
           </div>
         )}
 
@@ -2351,8 +2449,9 @@ export default function SettingsPage() {
             <p className="field-help">A property that falls in each range gets that group&apos;s price. The middle name is what clients see.</p>
           </div>
         )}
-        <div className={`space-y-2 mb-4 ${pricingMode === "flat" ? "opacity-40 pointer-events-none" : ""}`}>
-          <div className="grid grid-cols-12 text-xs text-gray-400 uppercase tracking-wide font-medium px-1 mb-1">
+        <div className={`space-y-3 sm:space-y-2 mb-4 ${pricingMode === "flat" ? "opacity-40 pointer-events-none" : ""}`}>
+          {/* Column headers (desktop only) */}
+          <div className="hidden sm:grid grid-cols-12 text-xs text-gray-400 uppercase tracking-wide font-medium px-1 mb-1">
             <div className="col-span-3">Group</div>
             <div className="col-span-4">What the client sees</div>
             <div className="col-span-2 text-right pr-2">Smallest</div>
@@ -2363,34 +2462,43 @@ export default function SettingsPage() {
             const prevMax = i === 0 ? 0 : (tiers[i - 1].max === 999999 ? null : tiers[i - 1].max + 1);
             const isLast  = i === tiers.length - 1;
             return (
-              <div key={i} className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-3">
+              <div key={i} className="grid grid-cols-1 gap-2 sm:grid-cols-12 sm:gap-2 sm:items-center border border-gray-100 rounded-xl p-3 sm:p-0 sm:border-0">
+                <div className="sm:col-span-3">
+                  <label className="block text-[11px] font-medium text-gray-400 mb-1 sm:hidden">Group</label>
                   <input type="text" value={tier.name} onChange={(e) => updateTier(i, "name", e.target.value)}
-                    className="input-field py-2 text-sm font-mono" placeholder="Tier ID" />
+                    className="input-field py-2 text-sm font-mono w-full" placeholder="Tier ID" />
                 </div>
-                <div className="col-span-4">
+                <div className="sm:col-span-4">
+                  <label className="block text-[11px] font-medium text-gray-400 mb-1 sm:hidden">What the client sees</label>
                   <input type="text" value={tier.label} onChange={(e) => updateTier(i, "label", e.target.value)}
-                    className="input-field py-2 text-sm" placeholder="Shown to client" />
+                    className="input-field py-2 text-sm w-full" placeholder="Shown to client" />
                 </div>
-                {/* "From" - read-only, derived from previous tier */}
-                <div className="col-span-2 text-right pr-2">
-                  <span className="text-sm text-gray-400 font-mono">
-                    {i === 0 ? "0" : prevMax?.toLocaleString()}
-                  </span>
+                <div className="grid grid-cols-2 gap-2 sm:contents">
+                  {/* "From" - read-only, derived from previous tier */}
+                  <div className="sm:col-span-2 sm:text-right sm:pr-2">
+                    <label className="block text-[11px] font-medium text-gray-400 mb-1 sm:hidden">Smallest</label>
+                    <span className="text-sm text-gray-400 font-mono">
+                      {i === 0 ? "0" : prevMax?.toLocaleString()}
+                    </span>
+                  </div>
+                  {/* "To" - editable max */}
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-medium text-gray-400 mb-1 sm:hidden">Biggest</label>
+                    {!isLast ? (
+                      <input type="number" value={tier.max === 999999 ? "" : tier.max}
+                        onChange={(e) => updateTier(i, "max", e.target.value)}
+                        className="input-field py-2 text-sm w-full" placeholder="e.g. 800" min="1" />
+                    ) : (
+                      <span className="text-sm text-gray-400">unlimited</span>
+                    )}
+                  </div>
                 </div>
-                {/* "To" - editable max */}
-                <div className="col-span-2">
-                  {!isLast ? (
-                    <input type="number" value={tier.max === 999999 ? "" : tier.max}
-                      onChange={(e) => updateTier(i, "max", e.target.value)}
-                      className="input-field py-2 text-sm" placeholder="e.g. 800" min="1" />
-                  ) : (
-                    <span className="text-sm text-gray-400">unlimited</span>
-                  )}
-                </div>
-                <div className="col-span-1 flex justify-center">
+                <div className="sm:col-span-1 flex sm:justify-center">
                   {tiers.length > 2 && (
-                    <button onClick={() => removeTier(i)} className="text-red-400 hover:text-red-600 text-lg leading-none">×</button>
+                    <button onClick={() => removeTier(i)} className="text-red-400 hover:text-red-600 text-sm font-medium sm:text-lg sm:leading-none">
+                      <span className="sm:hidden">Remove tier</span>
+                      <span className="hidden sm:inline">×</span>
+                    </button>
                   )}
                 </div>
               </div>
@@ -2417,9 +2525,9 @@ export default function SettingsPage() {
                 <p className="text-sm font-medium text-[#0F172A]">Set a maximum I'll accept</p>
                 <p className="text-xs text-gray-400">Turn off unlimited. Online bookings above this {pricingMode === "custom" ? (customGateLabel || "value").toLowerCase() : (modeLabels[pricingMode]?.gate?.toLowerCase() || "size")} are blocked (clients are told to contact you).</p>
               </div>
-              <button type="button" onClick={() => setCapEnabled((v) => !v)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${capEnabled ? "bg-[#3486cf]" : "bg-gray-300"}`}>
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${capEnabled ? "translate-x-6" : "translate-x-1"}`} />
+              <button type="button" role="switch" aria-checked={capEnabled} aria-label="Set a maximum" onClick={() => setCapEnabled((v) => !v)}
+                className={`set-switch ${capEnabled ? "on" : ""}`}>
+                <span className="set-switch-knob" />
               </button>
             </label>
             {capEnabled && (
@@ -2470,7 +2578,7 @@ export default function SettingsPage() {
         <div id="settings-deposits" className="scroll-mt-24">
           <h3 className="text-sm font-semibold text-[#0F172A] mb-1">Money up front</h3>
           <p className="field-help">Choose how much a client pays to lock in a shoot. The rest is due later. Most studios take a 50% deposit.</p>
-          <div className="grid grid-cols-3 gap-2 mb-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3">
             {[
               { value: "percent", label: "% of total",  desc: "e.g. 50% deposit" },
               { value: "fixed",   label: "Fixed amount", desc: "e.g. $200 flat deposit" },
@@ -2609,204 +2717,78 @@ export default function SettingsPage() {
           )}
         </div>
 
-        {/* Package step: services expanded by default */}
+        {/* Booking-form behavior toggles (standardized rows) */}
         <div className="pt-4 border-t border-gray-100 mt-2">
-          <div className="flex items-center justify-between">
-            <div className="pr-4">
-              <span className="text-sm text-[#0F172A]">Show individual services expanded by default</span>
-              <p className="text-xs text-gray-400 mt-0.5">
-                When on, the “individual services” list on the package step starts open instead of collapsed.
-              </p>
-            </div>
-            <button type="button" onClick={() => setServicesExpanded((v) => !v)}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors ${servicesExpanded ? "bg-[#3486cf]" : "bg-gray-200"}`}>
-              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${servicesExpanded ? "translate-x-4" : "translate-x-0"}`} />
-            </button>
-          </div>
-        </div>
-
-        {/* Package step: savings callout */}
-        <div className="pt-4 border-t border-gray-100 mt-2">
-          <div className="flex items-center justify-between">
-            <div className="pr-4">
-              <span className="text-sm text-[#0F172A]">Show “Save $X vs. à la carte” callout</span>
-              <p className="text-xs text-gray-400 mt-0.5">
-                When on, package cards highlight how much a client saves versus buying the services individually. Turn off if you’d rather not draw attention to the discount.
-              </p>
-            </div>
-            <button type="button" onClick={() => setShowSavings((v) => !v)}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors ${showSavings ? "bg-[#3486cf]" : "bg-gray-200"}`}>
-              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${showSavings ? "translate-x-4" : "translate-x-0"}`} />
-            </button>
-          </div>
-        </div>
-
-        {/* Package step: show images */}
-        <div className="pt-4 border-t border-gray-100 mt-2">
-          <div className="flex items-center justify-between">
-            <div className="pr-4">
-              <span className="text-sm text-[#0F172A]">Show photos on package &amp; service cards</span>
-              <p className="text-xs text-gray-400 mt-0.5">
-                When on, package and service cards show any photos you&apos;ve uploaded for that product. Turn off for a cleaner, text-only layout. (Cards never show a photo unless one is uploaded for the product.)
-              </p>
-            </div>
-            <button type="button" onClick={() => setShowPackageImages((v) => !v)}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors ${showPackageImages ? "bg-[#3486cf]" : "bg-gray-200"}`}>
-              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${showPackageImages ? "translate-x-4" : "translate-x-0"}`} />
-            </button>
-          </div>
-        </div>
-
-        {/* Package step: show ongoing plans */}
-        <div className="pt-4 border-t border-gray-100 mt-2">
-          <div className="flex items-center justify-between">
-            <div className="pr-4">
-              <span className="text-sm text-[#0F172A]">Show ongoing plans (retainers) on the booking form</span>
-              <p className="text-xs text-gray-400 mt-0.5">
-                When on, any active recurring plans appear as an optional section on the services step. Turn off to keep ongoing plans out of the standard booking flow (your plans and subscriptions are not deleted).
-              </p>
-            </div>
-            <button type="button" onClick={() => setShowRetainers((v) => !v)}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors ${showRetainers ? "bg-[#3486cf]" : "bg-gray-200"}`}>
-              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${showRetainers ? "translate-x-4" : "translate-x-0"}`} />
-            </button>
-          </div>
-        </div>
-
-        {/* APN toggle */}
-        <div className="pt-4 border-t border-gray-100 mt-2">
-          <div className="flex items-start gap-3">
-            <button
-              type="button"
-              onClick={() => setEnableApn((v) => !v)}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors mt-0.5 ${enableApn ? "bg-[#3486cf]" : "bg-gray-200"}`}
-            >
-              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${enableApn ? "translate-x-4" : "translate-x-0"}`} />
-            </button>
-            <div>
-              <p className="text-sm font-medium text-[#0F172A]">Enable APN / Land Parcel Field</p>
-              <p className="text-xs text-gray-400 mt-0.5">
-                Shows an optional APN (Assessor Parcel Number) field on the booking form.
-                Useful if you offer land or vacant lot photography.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Service area gate toggle */}
-        <div className="pt-4 border-t border-gray-100">
-          <div className="flex items-start gap-3">
-            <button
-              type="button"
-              onClick={() => setRequireServiceArea((v) => !v)}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors mt-0.5 ${requireServiceArea ? "bg-[#3486cf]" : "bg-gray-200"}`}
-            >
-              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${requireServiceArea ? "translate-x-4" : "translate-x-0"}`} />
-            </button>
-            <div>
-              <p className="text-sm font-medium text-[#0F172A]">Require address to be in a service zone</p>
-              <p className="text-xs text-gray-400 mt-0.5">
-                If enabled, bookings are blocked for addresses outside your defined service areas.
-                Clients will see your contact info (phone &amp; email) and be asked to reach out.
-                Configure zones in the <a href="/dashboard/service-areas" className="text-[#3486cf] underline">Service Areas</a> page.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Auto-convert to listing toggle */}
-        <div className="pt-4 border-t border-gray-100">
-          <div className="flex items-start gap-3">
-            <button
-              type="button"
-              onClick={() => setAutoConvertToListing((v) => !v)}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors mt-0.5 ${autoConvertToListing ? "bg-[#3486cf]" : "bg-gray-200"}`}
-            >
-              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${autoConvertToListing ? "translate-x-4" : "translate-x-0"}`} />
-            </button>
-            <div>
-              <p className="text-sm font-medium text-[#0F172A]">Auto-convert bookings to listing workspaces</p>
-              <p className="text-xs text-gray-400 mt-0.5">
-                When ON, every new booking automatically becomes a listing workspace (gallery, property site, deliverables).
-                When OFF, bookings are plain orders - you manually promote them via "Create Listing Workspace" on the booking page.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Revision Requests toggle */}
-        <div className="pt-4 border-t border-gray-100">
-          <div className="flex items-start gap-3">
-            <button
-              type="button"
-              onClick={() => setAllowRevisionRequests((v) => !v)}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors mt-0.5 ${allowRevisionRequests ? "bg-[#3486cf]" : "bg-gray-200"}`}
-            >
-              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${allowRevisionRequests ? "translate-x-4" : "translate-x-0"}`} />
-            </button>
-            <div>
-              <p className="text-sm font-medium text-[#0F172A]">Allow agent revision requests</p>
-              <p className="text-xs text-gray-400 mt-0.5">
-                When ON, agents can submit revision requests from their portal. Requests appear in your Revisions inbox.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Schedule approval toggle */}
-        <div className="pt-4 border-t border-gray-100">
-          <div className="flex items-start gap-3">
-            <button
-              type="button"
-              onClick={() => setRequireScheduleApproval((v) => !v)}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors mt-0.5 ${requireScheduleApproval ? "bg-[#3486cf]" : "bg-gray-200"}`}
-            >
-              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${requireScheduleApproval ? "translate-x-4" : "translate-x-0"}`} />
-            </button>
-            <div>
-              <p className="text-sm font-medium text-[#0F172A]">Require schedule approval</p>
-              <p className="text-xs text-gray-400 mt-0.5">
-                When ON, the time an agent selects during booking is a preference, not a confirmed appointment.
-                You review and confirm (or propose a new time) from the booking detail page.
-                The agent is notified by email once the time is confirmed or changed.
-              </p>
-            </div>
-          </div>
-
-          {/* Checkout tipping toggle */}
-          <div className="flex items-start gap-3 py-3 border-t border-gray-100">
-            <button
-              type="button"
-              onClick={() => setTipsEnabled((v) => !v)}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors mt-0.5 ${tipsEnabled ? "bg-[#3486cf]" : "bg-gray-200"}`}
-            >
-              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${tipsEnabled ? "translate-x-4" : "translate-x-0"}`} />
-            </button>
-            <div>
-              <p className="text-sm font-medium text-[#0F172A]">Offer tipping at checkout</p>
-              <p className="text-xs text-gray-400 mt-0.5">
-                When ON, customers can add an optional tip on the checkout screen before the shoot.
-                Turn OFF to remove the tip selector entirely.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-3 py-3 border-t border-gray-100">
-            <button
-              type="button"
-              onClick={() => setRequireAgentPortal((v) => !v)}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors mt-0.5 ${requireAgentPortal ? "bg-[#3486cf]" : "bg-gray-200"}`}
-            >
-              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${requireAgentPortal ? "translate-x-4" : "translate-x-0"}`} />
-            </button>
-            <div>
-              <p className="text-sm font-medium text-[#0F172A]">Require agent portal signup to download</p>
-              <p className="text-xs text-gray-400 mt-0.5">
-                When ON, clients can view their gallery freely but must create a free agent portal account before downloading any files.
-                When OFF, a subtle sign-up callout is shown at the top and bottom of the gallery instead.
-              </p>
-            </div>
-          </div>
+          <SettingsToggleRow
+            label="Show individual services expanded by default"
+            description="When on, the “individual services” list on the package step starts open instead of collapsed."
+            checked={servicesExpanded}
+            onChange={() => setServicesExpanded((v) => !v)}
+          />
+          <SettingsToggleRow
+            label="Show “Save $X vs. à la carte” callout"
+            description="When on, package cards highlight how much a client saves versus buying the services individually. Turn off if you’d rather not draw attention to the discount."
+            checked={showSavings}
+            onChange={() => setShowSavings((v) => !v)}
+          />
+          <SettingsToggleRow
+            label="Show photos on package & service cards"
+            description="When on, package and service cards show any photos you've uploaded for that product. Turn off for a cleaner, text-only layout. (Cards never show a photo unless one is uploaded for the product.)"
+            checked={showPackageImages}
+            onChange={() => setShowPackageImages((v) => !v)}
+          />
+          <SettingsToggleRow
+            label="Show ongoing plans (retainers) on the booking form"
+            description="When on, any active recurring plans appear as an optional section on the services step. Turn off to keep ongoing plans out of the standard booking flow (your plans and subscriptions are not deleted)."
+            checked={showRetainers}
+            onChange={() => setShowRetainers((v) => !v)}
+          />
+          <SettingsToggleRow
+            label="Enable APN / Land Parcel field"
+            description="Shows an optional APN (Assessor Parcel Number) field on the booking form. Useful if you offer land or vacant lot photography."
+            checked={enableApn}
+            onChange={() => setEnableApn((v) => !v)}
+          />
+          <SettingsToggleRow
+            label="Require address to be in a service zone"
+            description={
+              <>
+                If enabled, bookings are blocked for addresses outside your defined service areas. Clients will see your contact info (phone &amp; email) and be asked to reach out. Configure zones in the <a href="/dashboard/service-areas" className="text-[#3486cf] underline">Service Areas</a> page.
+              </>
+            }
+            checked={requireServiceArea}
+            onChange={() => setRequireServiceArea((v) => !v)}
+          />
+          <SettingsToggleRow
+            label="Auto-convert bookings to listing workspaces"
+            description="When ON, every new booking automatically becomes a listing workspace (gallery, property site, deliverables). When OFF, bookings are plain orders — you manually promote them via “Create Listing Workspace” on the booking page."
+            checked={autoConvertToListing}
+            onChange={() => setAutoConvertToListing((v) => !v)}
+          />
+          <SettingsToggleRow
+            label="Allow agent revision requests"
+            description="When ON, agents can submit revision requests from their portal. Requests appear in your Revisions inbox."
+            checked={allowRevisionRequests}
+            onChange={() => setAllowRevisionRequests((v) => !v)}
+          />
+          <SettingsToggleRow
+            label="Require schedule approval"
+            description="When ON, the time an agent selects during booking is a preference, not a confirmed appointment. You review and confirm (or propose a new time) from the booking detail page. The agent is notified by email once the time is confirmed or changed."
+            checked={requireScheduleApproval}
+            onChange={() => setRequireScheduleApproval((v) => !v)}
+          />
+          <SettingsToggleRow
+            label="Offer tipping at checkout"
+            description="When ON, customers can add an optional tip on the checkout screen before the shoot. Turn OFF to remove the tip selector entirely."
+            checked={tipsEnabled}
+            onChange={() => setTipsEnabled((v) => !v)}
+          />
+          <SettingsToggleRow
+            label="Require agent portal signup to download"
+            description="When ON, clients can view their gallery freely but must create a free agent portal account before downloading any files. When OFF, a subtle sign-up callout is shown at the top and bottom of the gallery instead."
+            checked={requireAgentPortal}
+            onChange={() => setRequireAgentPortal((v) => !v)}
+          />
         </div>
 
         <div className="pt-4 border-t border-gray-100">
@@ -2905,7 +2887,7 @@ export default function SettingsPage() {
         {/* Slot interval - shown for time grid + real availability */}
         <div className={`mb-5 ${availMode === "named" ? "hidden" : ""}`}>
           <label className="label-field mb-2">Timing</label>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="label-field text-[11px]">Slot interval</label>
               <select value={availInterval} onChange={(e) => setAvailInterval(e.target.value)} className="input-field w-full text-sm">
@@ -2933,19 +2915,13 @@ export default function SettingsPage() {
               Availability is always duration-aware by design, so the toggle
               would be redundant there. */}
           {availMode === "slots" && (
-            <div className="mt-4 flex items-center justify-between gap-4 border border-gray-100 rounded-xl px-4 py-3">
-              <div>
-                <p className="text-sm font-medium text-[#0F172A]">Duration-aware slot blocking</p>
-                <p className="text-xs text-gray-400 mt-0.5">
-                  Hide grid slots where the full service duration can&apos;t fit - e.g. a 1-hour service blocks 9:30 AM if 10:00 AM is busy.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDurationAwareSlots((v) => !v)}
-                className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors ${durationAwareSlots ? "bg-[#3486cf]" : "bg-gray-200"}`}>
-                <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transform transition-transform ${durationAwareSlots ? "translate-x-4" : "translate-x-0"}`} />
-              </button>
+            <div className="mt-4">
+              <SettingsToggleRow
+                label="Duration-aware slot blocking"
+                description="Hide grid slots where the full service duration can't fit — e.g. a 1-hour service blocks 9:30 AM if 10:00 AM is busy."
+                checked={durationAwareSlots}
+                onChange={() => setDurationAwareSlots((v) => !v)}
+              />
             </div>
           )}
           {availMode === "real" && (
@@ -3191,173 +3167,152 @@ export default function SettingsPage() {
 
       {/* ─── Service Areas (Travel Fees) ───────────────────────────────────── */}
       {show("travel") && (
-      <div id="settings-service-areas" className="card mt-6 scroll-mt-24">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="font-semibold text-[#0F172A] text-base">Service Areas & Zones</h2>
-            <p className="text-sm text-gray-500 mt-0.5">Draw include/exclude zones on a map, assign photographers to regions.</p>
-          </div>
-          <a href="/dashboard/service-areas" className="btn-outline text-sm px-4 py-2">
-            Manage Service Areas →
-          </a>
-        </div>
+      <div id="settings-service-areas" className="mt-6">
+        <SettingsNavRow
+          label="Service Areas & Zones"
+          sub="Draw include/exclude zones on a map, assign photographers to regions."
+          href="/dashboard/service-areas"
+        />
       </div>
       )}
 
       {/* ─── Travel Fees ─────────────────────────────────────────────────────── */}
       {show("travel") && (
-      <div id="settings-travel" className="card mt-6 scroll-mt-24">
-        <div className="flex items-center justify-between mb-1">
-          <h2 className="font-semibold text-[#0F172A] text-base">Travel Fees</h2>
-          <button
-            type="button"
-            onClick={() => setTravelEnabled((v) => !v)}
-            className={`relative w-10 h-6 rounded-full flex-shrink-0 transition-colors ${travelEnabled ? "bg-[#3486cf]" : "bg-gray-200"}`}>
-            <div className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${travelEnabled ? "translate-x-5" : "translate-x-1"}`} />
-          </button>
-        </div>
-        <p className="text-sm text-gray-500 mb-3">
-          Automatically add a travel fee to bookings based on drive distance from the photographer's home base.
-          {!travelEnabled && <span className="text-gray-400"> (Currently disabled - clients won't be charged travel fees.)</span>}
-        </p>
-        <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 mb-5 text-xs text-blue-700 leading-relaxed">
-          <strong>Home base ZIP:</strong> Currently using <code className="bg-blue-100 px-1 rounded">{form.fromZip || "not set"}</code> (from Business settings).{" "}
-          {form.fromZip ? "" : <span className="text-blue-600">Set your ZIP in Business settings first.</span>}
-          {" "}Each team member can also have their own home ZIP (set in Team → edit member) so photographers in different cities charge the right travel rate from their location.
-        </div>
+      <div id="settings-travel" className="mt-6">
+        <SettingsSection
+          title="Travel Fees"
+          description={
+            <>
+              Automatically add a travel fee to bookings based on drive distance from the photographer&apos;s home base.
+              {!travelEnabled && <span className="text-gray-400"> Currently disabled — clients won&apos;t be charged travel fees.</span>}
+            </>
+          }
+          action={
+            <button
+              type="button"
+              role="switch"
+              aria-checked={travelEnabled}
+              aria-label="Enable travel fees"
+              onClick={() => setTravelEnabled((v) => !v)}
+              className={`set-switch ${travelEnabled ? "on" : ""}`}>
+              <span className="set-switch-knob" />
+            </button>
+          }
+        >
+          {travelEnabled && (
+            <div className="set-sec-body">
+              <SettingsField
+                label="Fee type"
+                htmlFor="travel-mode"
+                description={
+                  travelMode === "perMile" ? "Rate × distance beyond the free radius."
+                  : travelMode === "flat" ? "Same amount added to every booking."
+                  : "Different fee per geographic zone."
+                }
+                stacked
+              >
+                <select
+                  id="travel-mode"
+                  className="set-select"
+                  value={travelMode}
+                  onChange={(e) => setTravelMode(e.target.value)}
+                >
+                  <option value="perMile">Per Mile</option>
+                  <option value="flat">Flat Fee</option>
+                  <option value="zones">By Service Area</option>
+                </select>
+              </SettingsField>
 
-        {travelEnabled && (
-          <div className="space-y-5">
-            {/* Mode selection */}
-            <div>
-              <label className="label-field">Fee Type</label>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { value: "perMile", label: "Per Mile",        desc: "Rate × distance beyond free radius" },
-                  { value: "flat",    label: "Flat Fee",         desc: "Same amount for all bookings" },
-                  { value: "zones",   label: "By Service Area",  desc: "Different fee per geographic zone" },
-                ].map((m) => (
-                  <button key={m.value} type="button" onClick={() => setTravelMode(m.value)}
-                    className={`p-2.5 border rounded-xl text-left transition-colors ${
-                      travelMode === m.value ? "border-[#3486cf] bg-[#3486cf]/5" : "border-gray-200 hover:border-[#3486cf]/30"
-                    }`}>
-                    <p className={`text-xs font-semibold ${travelMode === m.value ? "text-[#3486cf]" : "text-[#0F172A]"}`}>{m.label}</p>
-                    <p className="text-xs text-gray-400 mt-0.5">{m.desc}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Flat fee config */}
-            {travelMode === "flat" && (
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="label-field">Flat travel fee</label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
-                    <input type="number" min="0" step="1" value={travelFlatFee}
-                      onChange={(e) => setTravelFlatFee(e.target.value)}
-                      className="input-field w-full pl-6" />
-                  </div>
-                  <p className="text-xs text-gray-400 mt-1">Added to every booking</p>
-                </div>
-                <div>
-                  <label className="label-field">Max service radius (miles)</label>
-                  <input type="number" min="0" max="500" value={travelMaxRadius}
-                    onChange={(e) => setTravelMaxRadius(e.target.value)} className="input-field w-full" />
-                  <p className="text-xs text-gray-400 mt-1">0 = no limit</p>
-                </div>
-              </div>
-            )}
-
-            {/* Per-mile config */}
-            {travelMode === "perMile" && (
-              <>
-                <div className="grid grid-cols-3 gap-4">
-                  <div>
-                    <label className="label-field">Free radius (miles)</label>
-                    <input type="number" min="0" max="200" value={travelFreeRadius}
-                      onChange={(e) => setTravelFreeRadius(e.target.value)} className="input-field w-full" />
-                    <p className="text-xs text-gray-400 mt-1">No charge within this distance</p>
-                  </div>
-                  <div>
-                    <label className="label-field">Rate per mile</label>
+              {/* Flat fee config */}
+              {travelMode === "flat" && (
+                <>
+                  <SettingsField label="Flat travel fee" htmlFor="travel-flat" description="Added to every booking">
                     <div className="relative">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
-                      <input type="number" min="0" step="0.25" value={travelRate}
-                        onChange={(e) => setTravelRate(e.target.value)} className="input-field w-full pl-6" />
+                      <input id="travel-flat" type="number" min="0" step="1" value={travelFlatFee}
+                        onChange={(e) => setTravelFlatFee(e.target.value)}
+                        className="input-field input-compact pl-6" />
                     </div>
-                    <p className="text-xs text-gray-400 mt-1">Per mile beyond free radius</p>
-                  </div>
-                  <div>
-                    <label className="label-field">Max service radius (miles)</label>
-                    <input type="number" min="0" max="500" value={travelMaxRadius}
-                      onChange={(e) => setTravelMaxRadius(e.target.value)} className="input-field w-full" />
-                    <p className="text-xs text-gray-400 mt-1">0 = no limit</p>
-                  </div>
-                </div>
-                <div className="bg-gray-50 rounded-lg border border-gray-200 p-4 text-sm">
-                  <p className="font-medium text-[#0F172A] mb-2">Example</p>
-                  <div className="space-y-1 text-gray-500 text-xs">
-                    <div className="flex justify-between">
-                      <span>Within {travelFreeRadius} miles</span>
-                      <span className="font-medium text-green-600">Free</span>
+                  </SettingsField>
+                  <SettingsField label="Max service radius (miles)" htmlFor="travel-flat-radius" description="0 = no limit">
+                    <input id="travel-flat-radius" type="number" min="0" max="500" value={travelMaxRadius}
+                      onChange={(e) => setTravelMaxRadius(e.target.value)} className="input-field input-compact" />
+                  </SettingsField>
+                </>
+              )}
+
+              {/* Per-mile config */}
+              {travelMode === "perMile" && (
+                <>
+                  <SettingsField label="Free radius (miles)" htmlFor="travel-free" description="No charge within this distance">
+                    <input id="travel-free" type="number" min="0" max="200" value={travelFreeRadius}
+                      onChange={(e) => setTravelFreeRadius(e.target.value)} className="input-field input-compact" />
+                  </SettingsField>
+                  <SettingsField label="Rate per mile" htmlFor="travel-rate" description="Per mile beyond the free radius">
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
+                      <input id="travel-rate" type="number" min="0" step="0.25" value={travelRate}
+                        onChange={(e) => setTravelRate(e.target.value)} className="input-field input-compact pl-6" />
                     </div>
-                    <div className="flex justify-between">
-                      <span>{Number(travelFreeRadius) + 10} miles away</span>
-                      <span className="font-medium">${(10 * Number(travelRate)).toFixed(0)} fee</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>{Number(travelFreeRadius) + 30} miles away</span>
-                      <span className="font-medium">${(30 * Number(travelRate)).toFixed(0)} fee</span>
-                    </div>
-                    {Number(travelMaxRadius) > 0 && (
-                      <div className="flex justify-between text-gray-400">
-                        <span>Beyond {travelMaxRadius} miles</span>
-                        <span className="font-medium">Outside service area</span>
+                  </SettingsField>
+                  <SettingsField label="Max service radius (miles)" htmlFor="travel-radius" description="0 = no limit">
+                    <input id="travel-radius" type="number" min="0" max="500" value={travelMaxRadius}
+                      onChange={(e) => setTravelMaxRadius(e.target.value)} className="input-field input-compact" />
+                  </SettingsField>
+                  <SettingsDisclosure summary="See a pricing example">
+                    <div className="space-y-1 text-gray-500 text-xs">
+                      <div className="flex justify-between">
+                        <span>Within {travelFreeRadius} miles</span>
+                        <span className="font-medium text-green-600">Free</span>
                       </div>
-                    )}
-                  </div>
-                </div>
-              </>
-            )}
+                      <div className="flex justify-between">
+                        <span>{Number(travelFreeRadius) + 10} miles away</span>
+                        <span className="font-medium">${(10 * Number(travelRate)).toFixed(0)} fee</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>{Number(travelFreeRadius) + 30} miles away</span>
+                        <span className="font-medium">${(30 * Number(travelRate)).toFixed(0)} fee</span>
+                      </div>
+                      {Number(travelMaxRadius) > 0 && (
+                        <div className="flex justify-between text-gray-400">
+                          <span>Beyond {travelMaxRadius} miles</span>
+                          <span className="font-medium">Outside service area</span>
+                        </div>
+                      )}
+                    </div>
+                  </SettingsDisclosure>
+                  <SettingsToggleRow
+                    label="Calculate from photographer's home ZIP"
+                    description="Travel fees use each photographer's individual home ZIP instead of the business ZIP. Requires a home ZIP on each team member (Team → edit member)."
+                    checked={usePhotographerZip}
+                    onChange={() => setUsePhotographerZip((v) => !v)}
+                  />
+                </>
+              )}
 
-            {/* Zones config */}
-            {travelMode === "zones" && (
-              <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm">
-                <p className="font-medium text-amber-800 mb-1">Zone-based pricing</p>
-                <p className="text-amber-700 text-xs">Draw service zones in <a href="/dashboard/service-areas" className="underline">Service Areas</a> and assign a travel fee to each zone. Fees will be applied automatically based on the property address.</p>
-              </div>
-            )}
-
-            {/* Per-photographer ZIP toggle - only relevant when calculating by distance (not flat fee or zones) */}
-            {travelMode === "perMile" && <div className="border border-gray-200 rounded-lg p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-[#0F172A]">Calculate from photographer's home ZIP</p>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    When on, travel fees use each photographer's individual home ZIP instead of the business ZIP. Requires setting a home ZIP on each team member.
-                  </p>
-                </div>
-                <button type="button" onClick={() => setUsePhotographerZip((v) => !v)}
-                  className={`relative w-10 h-6 rounded-full flex-shrink-0 ml-4 transition-colors ${usePhotographerZip ? "bg-[#3486cf]" : "bg-gray-200"}`}>
-                  <div className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${usePhotographerZip ? "translate-x-5" : "translate-x-1"}`} />
-                </button>
-              </div>
-              {usePhotographerZip && (
-                <p className="text-xs text-[#3486cf]/70 mt-2 bg-[#3486cf]/5 rounded px-3 py-2">
-                  A photographer in LA shooting in LA, and one in San Diego shooting in San Diego, will each be charged travel from their own home ZIP - not yours. Set home ZIPs under Team → edit member.
+              {/* Zones config */}
+              {travelMode === "zones" && (
+                <p className="set-field-desc" style={{ paddingTop: 12 }}>
+                  Draw service zones in <a href="/dashboard/service-areas" className="text-[#3486cf] underline">Service Areas</a> and assign a travel fee to each zone. Fees apply automatically based on the property address.
                 </p>
               )}
-            </div>}
-          </div>
-        )}
 
-        <div className="mt-5 pt-4 border-t border-gray-100">
-          <button onClick={saveTravelFee} disabled={savingTravel} className="btn-primary px-8 py-3">
-            {savingTravel ? "Saving…" : "Save Travel Fee Settings"}
-          </button>
-        </div>
+              <SettingsDisclosure summary={`Home base ZIP: ${form.fromZip || "not set"}`}>
+                <p className="set-field-desc" style={{ marginTop: 0 }}>
+                  Currently using <code className="bg-gray-100 px-1 rounded">{form.fromZip || "not set"}</code> (from Business settings).{" "}
+                  {form.fromZip ? "" : "Set your ZIP in Business settings first. "}
+                  Each team member can also have their own home ZIP (Team → edit member) so photographers in different cities charge the right travel rate from their location.
+                </p>
+              </SettingsDisclosure>
+            </div>
+          )}
+
+          <SettingsSaveFooter
+            onSave={saveTravelFee}
+            saving={savingTravel}
+            saveLabel="Save Travel Fee Settings"
+          />
+        </SettingsSection>
       </div>
       )}
 
@@ -3409,7 +3364,7 @@ export default function SettingsPage() {
                   min="0.01" max={promoForm.type === "percent" ? "100" : undefined} step="0.01" required />
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="label-field">Expiry Date <span className="text-gray-400 font-normal">(optional)</span></label>
                 <input type="date" value={promoForm.expiresAt}
@@ -3556,9 +3511,12 @@ export default function SettingsPage() {
           </div>
           <button
             type="button"
+            role="switch"
+            aria-checked={serviceAgreementEnabled}
+            aria-label="Require service agreement"
             onClick={() => setServiceAgreementEnabled((v) => !v)}
-            className={`relative w-10 h-6 rounded-full flex-shrink-0 transition-colors ml-4 ${serviceAgreementEnabled ? "bg-[#3486cf]" : "bg-gray-200"}`}>
-            <div className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${serviceAgreementEnabled ? "translate-x-5" : "translate-x-1"}`} />
+            className={`set-switch ${serviceAgreementEnabled ? "on" : ""}`}>
+            <span className="set-switch-knob" />
           </button>
         </div>
 
@@ -4093,40 +4051,22 @@ export default function SettingsPage() {
         </div>
         <p className="text-sm text-gray-500 mb-5">Control how client gallery views and downloads are tracked.</p>
 
-        <div className="flex items-start justify-between gap-4 py-3 border-b border-gray-100 last:border-0">
-          <div>
-            <p className="text-sm font-medium text-[#0F172A]">Enable Viewer Tracking</p>
-            <p className="text-xs text-gray-400 mt-0.5">
-              When on, every gallery view logs the viewer&apos;s name, email, IP address, and device. Downloads are also recorded.
-              Disable if your clients require stricter privacy.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setViewerTracking((v) => !v)}
-            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 mt-0.5 ${viewerTracking ? "bg-[#3486cf]" : "bg-gray-300"}`}
-          >
-            <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${viewerTracking ? "translate-x-4" : "translate-x-0.5"}`} />
-          </button>
-        </div>
-
-        <div className="flex items-start justify-between gap-4 py-3 border-b border-gray-100 last:border-0">
-          <div>
-            <p className="text-sm font-medium text-[#0F172A]">Auto-rename photos on download</p>
-            <p className="text-xs text-gray-400 mt-0.5">
-              When on, files in the downloaded package are renamed sequentially by folder
-              (e.g. <span className="font-medium">Print Ready Photo 1</span>, <span className="font-medium">Print Ready Photo 2</span>…)
-              instead of keeping their original upload filenames. Floor plans are renamed the same way.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setAutoRenameDownloads((v) => !v)}
-            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 mt-0.5 ${autoRenameDownloads ? "bg-[#3486cf]" : "bg-gray-300"}`}
-          >
-            <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${autoRenameDownloads ? "translate-x-4" : "translate-x-0.5"}`} />
-          </button>
-        </div>
+        <SettingsToggleRow
+          label="Enable viewer tracking"
+          description="When on, every gallery view logs the viewer's name, email, IP address, and device. Downloads are also recorded. Disable if your clients require stricter privacy."
+          checked={viewerTracking}
+          onChange={() => setViewerTracking((v) => !v)}
+        />
+        <SettingsToggleRow
+          label="Auto-rename photos on download"
+          description={
+            <>
+              When on, files in the downloaded package are renamed sequentially by folder (e.g. <span className="font-medium">Print Ready Photo 1</span>, <span className="font-medium">Print Ready Photo 2</span>…) instead of keeping their original upload filenames. Floor plans are renamed the same way.
+            </>
+          }
+          checked={autoRenameDownloads}
+          onChange={() => setAutoRenameDownloads((v) => !v)}
+        />
       </div>
       </>
       )}
@@ -4454,19 +4394,12 @@ export default function SettingsPage() {
           When an agent connects their own domain (e.g. <span className="font-mono bg-gray-100 px-1 rounded">listings.theirbrokerage.com</span>) to a property website, charge them a set fee for it.
         </p>
 
-        <div className="flex items-start justify-between gap-4 py-3 border-b border-gray-100">
-          <div>
-            <p className="text-sm font-medium text-[#0F172A]">Charge clients for a custom domain</p>
-            <p className="text-xs text-gray-400 mt-0.5">When off, agents can connect a custom domain for free.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setDomainChargeEnabled((v) => !v)}
-            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 mt-0.5 ${domainChargeEnabled ? "bg-[#3486cf]" : "bg-gray-300"}`}
-          >
-            <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${domainChargeEnabled ? "translate-x-4" : "translate-x-0.5"}`} />
-          </button>
-        </div>
+        <SettingsToggleRow
+          label="Charge clients for a custom domain"
+          description="When off, agents can connect a custom domain for free."
+          checked={domainChargeEnabled}
+          onChange={() => setDomainChargeEnabled((v) => !v)}
+        />
 
         {domainChargeEnabled && (
           <div className="flex items-center gap-3 py-3">
