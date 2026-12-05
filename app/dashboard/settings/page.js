@@ -5,6 +5,7 @@
 const VIMEO_ENABLED = false;
 
 import { useEffect, useState, useCallback } from "react";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { auth } from "@/lib/firebase";
 import { isDemo, getDemoSettingsTenant, DEMO_TEAM } from "@/lib/demoData";
 import AryeoImport from "@/components/dashboard/AryeoImport";
@@ -39,6 +40,50 @@ const SETTINGS_ICONS = {
   team:         _ico("M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"),
   comms:        _ico("M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"),
   integrations: _ico("M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z"),
+  // ── new-IA category icons ──
+  business:     _ico("M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0H5m14 0h2M5 21H3m4-4h.01M7 13h.01M7 9h.01M11 17h.01M11 13h.01M11 9h.01"),
+  travel:       _ico("M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z M15 11a3 3 0 11-6 0 3 3 0 016 0z"),
+  teamrates:    _ico("M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"),
+  clientportal: _ico("M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"),
+  policies:     _ico("M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"),
+  notifications:_ico("M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"),
+};
+
+// ─── New information architecture: 10 categories in 4 groups ─────────────────
+// Secondary navigation inside Settings (the global dashboard sidebar/header are
+// kept). Each category renders on its own; URL is driven by ?section=<key>.
+const SETTINGS_GROUPS = [
+  { label: "Business", items: [
+    { key: "business", label: "Business & Branding" },
+    { key: "pricing",  label: "Pricing" },
+  ]},
+  { label: "Operations", items: [
+    { key: "booking",    label: "Booking & Checkout" },
+    { key: "scheduling", label: "Scheduling" },
+    { key: "travel",     label: "Travel Fees" },
+    { key: "teamrates",  label: "Team Rates" },
+  ]},
+  { label: "Customer Experience", items: [
+    { key: "clientportal", label: "Client Portal & Delivery" },
+    { key: "policies",     label: "Policies & Discounts" },
+  ]},
+  { label: "Preferences", items: [
+    { key: "notifications", label: "Notifications" },
+    { key: "integrations",  label: "Integrations" },
+  ]},
+];
+const SETTINGS_KEYS = SETTINGS_GROUPS.flatMap((g) => g.items.map((i) => i.key));
+const SETTINGS_META = {
+  business:     { title: "Business & Branding",      desc: "Your business details, contact info, brand identity and regional preferences." },
+  pricing:      { title: "Pricing",                  desc: "How you price shoots — pricing model, measurement units and tiers." },
+  booking:      { title: "Booking & Checkout",       desc: "Deposits, booking form behavior, service selection and checkout preferences." },
+  scheduling:   { title: "Scheduling",               desc: "Availability, appointment timing, booking limits and photographer assignment." },
+  travel:       { title: "Travel Fees",              desc: "Service-area limits, travel charges and the travel origin used to calculate them." },
+  teamrates:    { title: "Team Rates",               desc: "Internal compensation rates used for cost and payout calculations." },
+  clientportal: { title: "Client Portal & Delivery", desc: "Portal access, online booking and how listings are delivered to clients." },
+  policies:     { title: "Policies & Discounts",     desc: "Cancellation and rescheduling rules, promo codes and legal terms." },
+  notifications:{ title: "Notifications",            desc: "Email and text templates, events, recipients and channels." },
+  integrations: { title: "Integrations",             desc: "Connected apps and services. Credentials are never shown here." },
 };
 
 const SETTINGS_CSS = `
@@ -140,6 +185,42 @@ const SETTINGS_CSS = `
 .set .seg button.on{background:#fff;color:#0F172A;box-shadow:0 1px 3px rgba(15,23,42,.10);}
 @media(max-width:900px){.set .viewbar{padding-left:16px;padding-right:16px;flex-wrap:wrap;}}
 @media(max-width:900px){.set .set-grid{grid-template-columns:1fr;gap:14px;padding-left:16px;padding-right:16px;}.set .set-toc{display:none;}.set .setup{margin-left:16px;margin-right:16px;}}
+
+/* ═══ New IA: section-based navigation shell ═══════════════════════════════ */
+.set .set-shell{display:grid;grid-template-columns:220px minmax(0,1fr);gap:32px;align-items:start;max-width:1440px;margin:0 auto;padding:4px 28px 120px;}
+.set .set-nav{position:sticky;top:20px;display:flex;flex-direction:column;gap:14px;}
+.set .set-nav-group{display:flex;flex-direction:column;gap:2px;}
+.set .set-nav-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#9CA3AF;padding:2px 10px 4px;}
+.set .set-nav-btn{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 11px;border:none;background:none;border-radius:9px;cursor:pointer;font:inherit;font-size:13.5px;font-weight:500;color:#4B5261;transition:background .12s,color .12s;}
+.set .set-nav-btn:hover{background:#fff;color:#0F172A;}
+.set .set-nav-btn.on{background:#EEF4FA;color:#1E5A8A;font-weight:600;}
+.set .set-nav-btn .ic{width:18px;height:18px;flex-shrink:0;color:#9CA3AF;display:flex;}
+.set .set-nav-btn .ic svg{width:18px;height:18px;}
+.set .set-nav-btn.on .ic{color:#3486cf;}
+.set .set-main2{min-width:0;display:flex;flex-direction:column;gap:22px;}
+.set .set-main2 > .set-cat-wrap{display:contents;}
+.set .set-cat-wrap .pt-2.pb-4{display:flex;flex-direction:column;gap:22px;padding:0;}
+.set .set-cat-head{margin-bottom:2px;}
+.set .set-cat-head .ti{font-size:23px;font-weight:800;letter-spacing:-.4px;color:#0F172A;}
+.set .set-cat-head .de{font-size:13.5px;color:#5B6472;margin-top:4px;line-height:1.5;max-width:720px;}
+/* content cards inside the new shell: subtle panels, not heavy nested cards */
+.set .set-main2 .card{background:#fff;border:1px solid #EAEDF1;box-shadow:none;border-radius:10px;padding:24px;}
+.set .set-main2 .card + .card{margin-top:0;}
+.set .set-main2 h2{font-size:17px;font-weight:800;color:#0F172A;}
+.set .set-main2 h3{font-size:15px;font-weight:700;color:#0F172A;}
+.set .set-main2 .input-field{height:42px;font-size:14px;}
+.set .set-main2 .input-field:focus{border-color:#3486cf;box-shadow:0 0 0 3px rgba(52,134,207,.12);}
+.set .set-cat-divider{height:1px;background:#EEF0F3;border:none;margin:0;}
+/* mobile category selector (hidden on desktop) */
+.set .set-mobile-nav{display:none;}
+.set .set-mobile-nav select{width:100%;height:46px;font-size:16px;font-weight:600;color:#0F172A;border:1.5px solid #E2E6EC;border-radius:10px;padding:0 14px;background:#fff;font-family:inherit;}
+@media(max-width:1024px){
+  .set .set-shell{grid-template-columns:1fr;gap:18px;padding:4px 16px 110px;}
+  .set .set-nav{display:none;}
+  .set .set-mobile-nav{display:block;position:sticky;top:0;z-index:5;background:var(--dash-bg,#F6F7F9);padding:8px 0 10px;margin:0 0 4px;}
+  .set .set-main2 .card{padding:18px;}
+  .set .set-cat-head .ti{font-size:21px;}
+}
 `;
 
 // ─── Notification definitions (shared with notifications page) ───────────────
@@ -701,6 +782,22 @@ export default function SettingsPage() {
   // un-hides every "Extra" field via the `.set.detailed` wrapper class.
   const viewMode = "detailed";
   const [viewedSections, setViewedSections] = useState({}); // sections the user has opened to review
+
+  // ─── URL-driven section navigation (?section=<key>) ───────────────────────
+  // Renders ONE category at a time; preserves the active category across
+  // refresh and browser back/forward via the query string.
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const sectionParam = searchParams?.get("section");
+  const activeSection = SETTINGS_KEYS.includes(sectionParam) ? sectionParam : "business";
+  const goToSection = useCallback((key) => {
+    const qs = new URLSearchParams(Array.from(searchParams?.entries?.() || []));
+    qs.set("section", key);
+    router.push(`${pathname}?${qs.toString()}`, { scroll: false });
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [router, pathname, searchParams]);
+  const show = (key) => activeSection === key;
 
   const [openSections, setOpenSections] = useState({
     identity: false,
@@ -1868,78 +1965,58 @@ export default function SettingsPage() {
   return (
     <div className={`set ${viewMode} min-h-screen`} style={{ background: "#f7f8fa" }}>
     <style dangerouslySetInnerHTML={{ __html: SETTINGS_CSS }} />
-    <div className="max-w-[1280px] mx-auto px-6 pt-8">
-      <div className="mb-4">
+    <div className="max-w-[1440px] mx-auto px-7 pt-8">
+      <div className="mb-5">
         <h1 className="page-title mb-1">Settings</h1>
-        <p className="page-subtitle">This is where you set up your studio. Don&apos;t worry - go one box at a time, and we&apos;ll tell you in plain words what each thing does.</p>
+        <p className="page-subtitle">Manage your business and workspace preferences.</p>
       </div>
     </div>
 
-    {/* Guided setup progress — disappears once everything's reviewed */}
-    {setupPct < 100 && (
-    <div className="setup">
-      <div className="top">
-        <div className="ring">
-          <svg width="52" height="52" viewBox="0 0 52 52">
-            <circle cx="26" cy="26" r="22" fill="none" stroke="#EDF0F4" strokeWidth="6" />
-            <circle cx="26" cy="26" r="22" fill="none" stroke="#3486cf" strokeWidth="6" strokeLinecap="round"
-              strokeDasharray={ringCirc} strokeDashoffset={ringCirc * (1 - setupPct / 100)} />
-          </svg>
-          <div className="pct">{setupPct}%</div>
-        </div>
-        <div className="copy">
-          <div className="t">{setupPct === 100 ? "Your studio is ready!" : "You're almost set up!"}</div>
-          <div className="s">
-            {setupPct === 100
-              ? "Every section is filled in - you're ready to take bookings."
-              : `${doneCount} of ${totalCount} done. Tap a box below to jump in and finish the ones marked “Needs you.”`}
+    <div className="set-shell">
+      {/* Secondary settings navigation — the global dashboard sidebar/header are kept */}
+      <aside className="set-nav">
+        {SETTINGS_GROUPS.map((group) => (
+          <div className="set-nav-group" key={group.label}>
+            <div className="set-nav-label">{group.label}</div>
+            {group.items.map((item) => (
+              <button key={item.key} type="button"
+                className={`set-nav-btn ${activeSection === item.key ? "on" : ""}`}
+                onClick={() => goToSection(item.key)}>
+                <span className="ic">{SETTINGS_ICONS[item.key]}</span>{item.label}
+              </button>
+            ))}
           </div>
-        </div>
-      </div>
-      <div className="checklist">
-        {SETTINGS_TOC.map(([key, label]) => {
-          const done = sectionDone[key];
-          return (
-            <button key={key} type="button" className={`check ${done ? "done" : "todo"}`} onClick={() => openAndScroll(key)}>
-              <span className="mark">
-                {done && <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>}
-              </span>
-              {label}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-    )}
-
-    <div className="set-grid">
-      {/* Sticky table of contents */}
-      <aside className="set-toc">
-        <div className="t">Sections</div>
-        {SETTINGS_TOC.map(([key, label], i) => (
-          <button key={key} type="button" className={openSections[key] ? "on" : ""} onClick={() => openAndScroll(key)}>
-            <span className="num">{i + 1}</span>{label}
-          </button>
         ))}
       </aside>
 
-      <div className="set-main space-y-3.5">
+      <div className="set-main2">
+        {/* Mobile category selector (desktop uses the sidebar nav above) */}
+        <div className="set-mobile-nav">
+          <select value={activeSection} onChange={(e) => goToSection(e.target.value)} aria-label="Settings section">
+            {SETTINGS_GROUPS.map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.items.map((item) => (
+                  <option key={item.key} value={item.key}>{item.label}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+
+        {/* Active category heading */}
+        {SETTINGS_META[activeSection] && (
+          <div className="set-cat-head">
+            <div className="ti">{SETTINGS_META[activeSection].title}</div>
+            <div className="de">{SETTINGS_META[activeSection].desc}</div>
+          </div>
+        )}
 
       {/* ─── BUSINESS INFO & BRANDING ─────────────────────────────────────── */}
-      <div id="set-identity" className={`set-section ${openSections.identity ? "open" : ""}`}>
-        <button type="button" className="set-head" onClick={() => toggleSection("identity")}>
-          <span className="ic">{SETTINGS_ICONS.identity}</span>
-          <span className="bd">
-            <span className="ti">Business Info &amp; Branding</span>
-            <span className="de">Your name, logo, and how clients reach you.</span>
-          </span>
-          <StatusPill section="identity" />
-          <span className="chev"><svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg></span>
-        </button>
-        {openSections.identity && (
+      <div className="set-cat-wrap">
+        {(show("business") || show("booking") || show("clientportal")) && (
         <div className="pt-2 pb-4">
-      <PlainIntro><b>What is this?</b> These details show up on your booking page, your invoices, and the emails clients get. Fill them in like you&apos;re introducing your business to someone new.</PlainIntro>
-      {/* Booking URL */}
+      {show("booking") && (
+      /* Booking URL — relocated into Booking & Checkout */
       <div className="bg-gray-50 rounded-xl border border-gray-200 p-4 mb-4">
         <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Your Booking Page</p>
         <div className="flex items-center gap-2">
@@ -1950,8 +2027,10 @@ export default function SettingsPage() {
             className="text-xs text-[#3486cf] border border-[#3486cf]/20 px-2 py-1 rounded hover:bg-[#3486cf]/5">Open</a>
         </div>
       </div>
+      )}
 
-      {/* Agent Portal Login URL */}
+      {show("clientportal") && (
+      /* Agent Portal Login — relocated into Client Portal & Delivery */
       <div className="bg-gray-50 rounded-xl border border-gray-200 p-4 mb-4">
         <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Agent Portal Login</p>
         <p className="text-xs text-gray-400 mb-2">
@@ -1965,8 +2044,10 @@ export default function SettingsPage() {
             className="text-xs text-[#3486cf] border border-[#3486cf]/20 px-2 py-1 rounded hover:bg-[#3486cf]/5">Open</a>
         </div>
       </div>
+      )}
 
-      {/* Embed Code */}
+      {show("booking") && (
+      /* Embed Code — relocated into Booking & Checkout */
       <div className="bg-gray-50 rounded-xl border border-gray-200 p-4 mb-6">
         <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Embed Booking Form</p>
         <p className="text-xs text-gray-400 mb-3">Paste this snippet into any website to embed your booking form directly. The header and navigation chrome are hidden inside the iframe.</p>
@@ -1980,7 +2061,9 @@ export default function SettingsPage() {
         </div>
         <p className="text-[10px] text-gray-400 mt-2">Tip: Add this to your website, bio page, or anywhere clients should be able to book directly.</p>
       </div>
+      )}
 
+      {show("business") && (
       <form id="settings-branding" onSubmit={saveBranding} className="space-y-6 scroll-mt-24">
         {/* Business info */}
         <div className="card">
@@ -2149,24 +2232,15 @@ export default function SettingsPage() {
           {saving ? "Saving…" : "Save Settings"}
         </button>
       </form>
+      )}
         </div>
         )}
       </div>
 
       {/* ─── PRICING ─────────────────────────────────────────────────────────── */}
-      <div id="set-pricing" className={`set-section ${openSections.pricing ? "open" : ""}`}>
-        <button type="button" className="set-head" onClick={() => toggleSection("pricing")}>
-          <span className="ic">{SETTINGS_ICONS.pricing}</span>
-          <span className="bd">
-            <span className="ti">Your prices</span>
-            <span className="de">How much you charge. We&apos;ll use this everywhere automatically.</span>
-          </span>
-          <StatusPill section="pricing" />
-          <span className="chev"><svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg></span>
-        </button>
-        {openSections.pricing && (
+      <div className="set-cat-wrap">
+        {show("pricing") && (
         <div className="pt-2 pb-4">
-      <PlainIntro><b>What is this?</b> First, pick how you want to charge. Most photographers charge by house size - a bigger house costs more. If that&apos;s you, leave the first option picked.</PlainIntro>
       {/* ─── Pricing Tiers ─────────────────────────────────────────────────────── */}
       <div id="settings-pricing" className="card mt-6 scroll-mt-24">
         <div className="flex items-center justify-between mb-1">
@@ -2341,19 +2415,9 @@ export default function SettingsPage() {
       </div>
 
       {/* ─── BOOKING SETTINGS ────────────────────────────────────────────────── */}
-      <div id="set-booking" className={`set-section ${openSections.booking ? "open" : ""}`}>
-        <button type="button" className="set-head" onClick={() => toggleSection("booking")}>
-          <span className="ic">{SETTINGS_ICONS.booking}</span>
-          <span className="bd">
-            <span className="ti">Booking &amp; deposit</span>
-            <span className="de">What clients pay up front and the questions on your booking form.</span>
-          </span>
-          <StatusPill section="booking" />
-          <span className="chev"><svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg></span>
-        </button>
-        {openSections.booking && (
+      <div className="set-cat-wrap">
+        {show("booking") && (
         <div className="pt-2 pb-4">
-      <PlainIntro><b>What is this?</b> Set how much clients pay to lock in a shoot, and the questions they answer when booking. Scheduling, travel, and policies are in the next section.</PlainIntro>
       {/* ─── Booking Config ──────────────────────────────────────────────────── */}
       <div id="settings-booking" className="card mt-8 space-y-8 scroll-mt-24">
         <div>
@@ -2715,21 +2779,12 @@ export default function SettingsPage() {
       </div>
 
       {/* ─── SCHEDULING & POLICIES (split out of Booking) ───────────────────── */}
-      <div id="set-scheduling" className={`set-section ${openSections.scheduling ? "open" : ""}`}>
-        <button type="button" className="set-head" onClick={() => toggleSection("scheduling")}>
-          <span className="ic">{SETTINGS_ICONS.scheduling}</span>
-          <span className="bd">
-            <span className="ti">Scheduling &amp; policies</span>
-            <span className="de">Availability, travel fees, cancellations, promos, and your legal terms.</span>
-          </span>
-          <StatusPill section="scheduling" />
-          <span className="chev"><svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg></span>
-        </button>
-        {openSections.scheduling && (
+      <div className="set-cat-wrap">
+        {(show("scheduling") || show("travel") || show("policies")) && (
         <div className="pt-2 pb-4">
-      <PlainIntro><b>What is this?</b> When you&apos;re available, how far you travel, what happens on a late cancel, any promo codes, and the terms clients agree to.</PlainIntro>
 
-      {/* ─── Availability ────────────────────────────────────────────────────── */}
+      {/* ─── Availability (Scheduling) ─────────────────────────────────────── */}
+      {show("scheduling") && (
       <div id="settings-availability" className="card mt-6 scroll-mt-24">
         <h2 className="font-semibold text-[#0F172A] text-base mb-1">Availability & Scheduling</h2>
         <p className="text-sm text-gray-500 mb-6">
@@ -2986,77 +3041,7 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* Cancellation & Reschedule Fees */}
-        <div className="pt-4 border-t border-gray-100">
-          <h3 className="text-sm font-semibold text-[#0F172A] mb-1">Late cancel &amp; reschedule fees</h3>
-          <p className="field-help mb-3">
-            Set a fee for clients who cancel or move a shoot at the last minute. This is just a note for you - you decide whether to actually charge it from the booking.
-          </p>
-
-          {/* Cancel fee */}
-          <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 mb-3">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-sm font-medium text-[#0F172A]">Late Cancellation Fee</p>
-              <button type="button" onClick={() => setCancelFeeEnabled((v) => !v)}
-                className={`w-10 h-5 rounded-full transition-colors relative flex-shrink-0 ${cancelFeeEnabled ? "bg-[#3486cf]" : "bg-gray-200"}`}>
-                <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${cancelFeeEnabled ? "left-5" : "left-0.5"}`} />
-              </button>
-            </div>
-            {cancelFeeEnabled && (
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="label-field text-[11px]">Fee (%)</label>
-                  <input type="number" value={cancelFeePercent} min={0} max={100} step={5}
-                    onChange={(e) => setCancelFeePercent(e.target.value)}
-                    className="input-field w-full text-sm" />
-                </div>
-                <div>
-                  <label className="label-field text-[11px]">Within (hours of shoot)</label>
-                  <input type="number" value={cancelFeeWindowHrs} min={1} step={1}
-                    onChange={(e) => setCancelFeeWindowHrs(e.target.value)}
-                    className="input-field w-full text-sm" />
-                </div>
-              </div>
-            )}
-            {cancelFeeEnabled && (
-              <p className="text-[10px] text-gray-400 mt-2">
-                e.g. {cancelFeePercent}% of booking total if cancelled within {cancelFeeWindowHrs} hours of the scheduled shoot.
-              </p>
-            )}
-          </div>
-
-          {/* Reschedule fee */}
-          <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-sm font-medium text-[#0F172A]">Late Reschedule Fee</p>
-              <button type="button" onClick={() => setRescheduleFeeEnabled((v) => !v)}
-                className={`w-10 h-5 rounded-full transition-colors relative flex-shrink-0 ${rescheduleFeeEnabled ? "bg-[#3486cf]" : "bg-gray-200"}`}>
-                <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${rescheduleFeeEnabled ? "left-5" : "left-0.5"}`} />
-              </button>
-            </div>
-            {rescheduleFeeEnabled && (
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="label-field text-[11px]">Fee (%)</label>
-                  <input type="number" value={rescheduleFeePercent} min={0} max={100} step={5}
-                    onChange={(e) => setRescheduleFeePercent(e.target.value)}
-                    className="input-field w-full text-sm" />
-                </div>
-                <div>
-                  <label className="label-field text-[11px]">Within (hours of shoot)</label>
-                  <input type="number" value={rescheduleFeeWindowHrs} min={1} step={1}
-                    onChange={(e) => setRescheduleFeeWindowHrs(e.target.value)}
-                    className="input-field w-full text-sm" />
-                </div>
-              </div>
-            )}
-            {rescheduleFeeEnabled && (
-              <p className="text-[10px] text-gray-400 mt-2">
-                e.g. {rescheduleFeePercent}% of booking total if rescheduled within {rescheduleFeeWindowHrs} hours of the scheduled shoot.
-              </p>
-            )}
-          </div>
-        </div>
+        {/* Cancellation & reschedule fees relocated to Policies & Discounts */}
 
         {/* Agent Photographer Selection */}
         <div className="pt-4 border-t border-gray-100">
@@ -3081,8 +3066,90 @@ export default function SettingsPage() {
           </button>
         </div>
       </div>
+      )}
 
-      {/* ─── Service Areas ──────────────────────────────────────────────────────── */}
+      {/* ─── Cancellation & Rescheduling (Policies) — persisted by the availability save handler ─── */}
+      {show("policies") && (
+      <div id="settings-cancellation" className="card scroll-mt-24">
+        <h2 className="font-semibold text-[#0F172A] text-base mb-1">Cancellation &amp; Rescheduling</h2>
+        <p className="field-help mb-3">
+          Set a fee for clients who cancel or move a shoot at the last minute. This is just a note for you - you decide whether to actually charge it from the booking.
+        </p>
+
+        {/* Cancel fee */}
+        <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 mb-3">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-sm font-medium text-[#0F172A]">Late Cancellation Fee</p>
+            <button type="button" onClick={() => setCancelFeeEnabled((v) => !v)}
+              className={`w-10 h-5 rounded-full transition-colors relative flex-shrink-0 ${cancelFeeEnabled ? "bg-[#3486cf]" : "bg-gray-200"}`}>
+              <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${cancelFeeEnabled ? "left-5" : "left-0.5"}`} />
+            </button>
+          </div>
+          {cancelFeeEnabled && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="label-field text-[11px]">Fee (%)</label>
+                <input type="number" value={cancelFeePercent} min={0} max={100} step={5}
+                  onChange={(e) => setCancelFeePercent(e.target.value)}
+                  className="input-field w-full text-sm" />
+              </div>
+              <div>
+                <label className="label-field text-[11px]">Within (hours of shoot)</label>
+                <input type="number" value={cancelFeeWindowHrs} min={1} step={1}
+                  onChange={(e) => setCancelFeeWindowHrs(e.target.value)}
+                  className="input-field w-full text-sm" />
+              </div>
+            </div>
+          )}
+          {cancelFeeEnabled && (
+            <p className="text-[10px] text-gray-400 mt-2">
+              e.g. {cancelFeePercent}% of booking total if cancelled within {cancelFeeWindowHrs} hours of the scheduled shoot.
+            </p>
+          )}
+        </div>
+
+        {/* Reschedule fee */}
+        <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-sm font-medium text-[#0F172A]">Late Reschedule Fee</p>
+            <button type="button" onClick={() => setRescheduleFeeEnabled((v) => !v)}
+              className={`w-10 h-5 rounded-full transition-colors relative flex-shrink-0 ${rescheduleFeeEnabled ? "bg-[#3486cf]" : "bg-gray-200"}`}>
+              <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${rescheduleFeeEnabled ? "left-5" : "left-0.5"}`} />
+            </button>
+          </div>
+          {rescheduleFeeEnabled && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="label-field text-[11px]">Fee (%)</label>
+                <input type="number" value={rescheduleFeePercent} min={0} max={100} step={5}
+                  onChange={(e) => setRescheduleFeePercent(e.target.value)}
+                  className="input-field w-full text-sm" />
+              </div>
+              <div>
+                <label className="label-field text-[11px]">Within (hours of shoot)</label>
+                <input type="number" value={rescheduleFeeWindowHrs} min={1} step={1}
+                  onChange={(e) => setRescheduleFeeWindowHrs(e.target.value)}
+                  className="input-field w-full text-sm" />
+              </div>
+            </div>
+          )}
+          {rescheduleFeeEnabled && (
+            <p className="text-[10px] text-gray-400 mt-2">
+              e.g. {rescheduleFeePercent}% of booking total if rescheduled within {rescheduleFeeWindowHrs} hours of the scheduled shoot.
+            </p>
+          )}
+        </div>
+
+        <div className="pt-4 border-t border-gray-100 mt-4">
+          <button onClick={saveAvailability} disabled={savingAvail} className="btn-primary px-8 py-3">
+            {savingAvail ? "Saving…" : "Save Policies"}
+          </button>
+        </div>
+      </div>
+      )}
+
+      {/* ─── Service Areas (Travel Fees) ───────────────────────────────────── */}
+      {show("travel") && (
       <div id="settings-service-areas" className="card mt-6 scroll-mt-24">
         <div className="flex items-center justify-between">
           <div>
@@ -3094,8 +3161,10 @@ export default function SettingsPage() {
           </a>
         </div>
       </div>
+      )}
 
       {/* ─── Travel Fees ─────────────────────────────────────────────────────── */}
+      {show("travel") && (
       <div id="settings-travel" className="card mt-6 scroll-mt-24">
         <div className="flex items-center justify-between mb-1">
           <h2 className="font-semibold text-[#0F172A] text-base">Travel Fees</h2>
@@ -3249,8 +3318,10 @@ export default function SettingsPage() {
           </button>
         </div>
       </div>
+      )}
 
-      {/* ─── Promo Codes ─────────────────────────────────────────────────────── */}
+      {/* ─── Promo Codes (Policies) ──────────────────────────────────────────── */}
+      {show("policies") && (
       <div id="settings-promos" className="card mt-6 scroll-mt-24">
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -3429,7 +3500,10 @@ export default function SettingsPage() {
         )}
       </div>
 
-      {/* ─── Legal (within Booking Settings) ─────────────────────────────── */}
+      )}
+
+      {/* ─── Legal Terms (Policies) ──────────────────────────────────────── */}
+      {show("policies") && (<>
       {/* ─── Service Agreement ───────────────────────────────────────────────── */}
       <div id="settings-agreement" className="card mt-6 scroll-mt-24">
         <div className="flex items-start justify-between mb-1">
@@ -3568,25 +3642,16 @@ export default function SettingsPage() {
           )}
         </div>
       </div>
+      </>)}
 
         </div>
         )}
       </div>
 
       {/* ─── TEAM ────────────────────────────────────────────────────────────── */}
-      <div id="set-team" className={`set-section ${openSections.team ? "open" : ""}`}>
-        <button type="button" className="set-head" onClick={() => toggleSection("team")}>
-          <span className="ic">{SETTINGS_ICONS.team}</span>
-          <span className="bd">
-            <span className="ti">Team</span>
-            <span className="de">Default rates used to estimate what each job costs you.</span>
-          </span>
-          <StatusPill section="team" />
-          <span className="chev"><svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg></span>
-        </button>
-        {openSections.team && (
+      <div className="set-cat-wrap">
+        {show("teamrates") && (
         <div className="pt-2 pb-4">
-      <PlainIntro><b>What is this?</b> Optional default rates we use to estimate what each shoot costs you (pay, editing, travel). They don&apos;t change what clients pay - they just help your profit numbers in Reports.</PlainIntro>
       {/* ─── Job Cost Rates ──────────────────────────────────────────────────── */}
       <div id="settings-cost-rates" className="card mt-6 scroll-mt-24">
         <h2 className="font-semibold text-[#0F172A] text-base mb-1">What a shoot costs you</h2>
@@ -3641,20 +3706,11 @@ export default function SettingsPage() {
       </div>
 
       {/* ─── NOTIFICATIONS ───────────────────────────────────────────────────── */}
-      <div id="set-comms" className={`set-section ${openSections.comms ? "open" : ""}`}>
-        <button type="button" className="set-head" onClick={() => toggleSection("comms")}>
-          <span className="ic">{SETTINGS_ICONS.comms}</span>
-          <span className="bd">
-            <span className="ti">Notifications</span>
-            <span className="de">The emails and texts clients and your team get, and what they say.</span>
-          </span>
-          <StatusPill section="comms" />
-          <span className="chev"><svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg></span>
-        </button>
-        {openSections.comms && (
+      <div className="set-cat-wrap">
+        {(show("notifications") || show("clientportal")) && (
         <div className="pt-2 pb-4">
-      <PlainIntro><b>What is this?</b> Decide which updates clients and your team get by email or text, and customize what those messages say. Everything works out of the box - only change what you want.</PlainIntro>
 
+      {show("notifications") && (<>
       {/* ─── Email Templates ─────────────────────────────────────────────────── */}
       <div id="settings-email" className="card mt-6 scroll-mt-24">
         <h2 className="font-semibold text-[#0F172A] text-base mb-1">What your emails say</h2>
@@ -3982,7 +4038,10 @@ export default function SettingsPage() {
             onToggle={(ch) => toggleNotifChannel(notif.id, ch)} />
         ))}
       </div>
+      </>)}
 
+      {show("clientportal") && (
+      <>
       {/* ─── Gallery Settings ────────────────────────────────────────────────── */}
       <div className="card mt-6 scroll-mt-24">
         <div className="flex items-center justify-between mb-1">
@@ -4028,25 +4087,17 @@ export default function SettingsPage() {
           </button>
         </div>
       </div>
+      </>
+      )}
 
         </div>
         )}
       </div>
 
       {/* ─── INTEGRATIONS ────────────────────────────────────────────────────── */}
-      <div id="set-integrations" className={`set-section ${openSections.integrations ? "open" : ""}`}>
-        <button type="button" className="set-head" onClick={() => toggleSection("integrations")}>
-          <span className="ic">{SETTINGS_ICONS.integrations}</span>
-          <span className="bd">
-            <span className="ti">Integrations</span>
-            <span className="de">Connect your own domain and the other tools you use.</span>
-          </span>
-          <StatusPill section="integrations" />
-          <span className="chev"><svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg></span>
-        </button>
-        {openSections.integrations && (
+      <div className="set-cat-wrap">
+        {show("integrations") && (
         <div className="pt-2 pb-4">
-      <PlainIntro><b>What is this?</b> Connect KyoriaOS to your own web address and the other tools you already use, like your calendar, Stripe, and thousands of apps via Zapier.</PlainIntro>
       {/* Google Calendar */}
       <details id="settings-google-calendar" className="card mt-6 scroll-mt-24 group">
         <summary className="flex items-center justify-between gap-3 cursor-pointer list-none">
