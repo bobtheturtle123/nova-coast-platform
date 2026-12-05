@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { adminDb } from "@/lib/firebase-admin";
 import { getTenantBySlug, getTenantCatalog, getTenantForm } from "@/lib/tenants";
-import { calculateTenantPrice, getSqftTier, getItemPrice, clampMoney, roundMoney } from "@/lib/catalogUtils";
+import { calculateTenantPrice, getSqftTier, getItemPrice, clampMoney, roundMoney, getPricingMode } from "@/lib/catalogUtils";
 import { createConnectedPaymentIntent, paymentDescription } from "@/lib/stripe";
 import { sendBookingConfirmation } from "@/lib/email";
 import { v4 as uuidv4 } from "uuid";
@@ -89,6 +89,23 @@ export async function POST(req, { params }) {
     // Clamp client-supplied money — negative/NaN values must never lower the price.
     const safeTravelFee = clampMoney(travelFee);
     const catalog = await getTenantCatalog(tenant.id);
+
+    // Require the property-size gate value server-side (defense in depth). When the
+    // tenant prices by size/photos/custom tiers AND the cart contains an item whose
+    // price actually depends on the tier, a missing/zero size would silently fall
+    // back to the base price — underpricing the job. Flat pricing (no gate) and
+    // flat-priced-only carts are exempt so nothing that doesn't need a size is blocked.
+    if (getPricingMode(catalog.pricingConfig) !== "flat") {
+      const sqftVal = Number(squareFootage);
+      const selectedIds = new Set([...packageIds, ...(serviceIds || []), ...(addonIds || [])]);
+      const cartHasTierPricedItem = [
+        ...(catalog.packages || []), ...(catalog.services || []), ...(catalog.addons || []),
+      ].some((it) => selectedIds.has(it.id) && it.priceTiers && typeof it.priceTiers === "object" && Object.keys(it.priceTiers).length > 0);
+      if (cartHasTierPricedItem && (!Number.isFinite(sqftVal) || sqftVal <= 0)) {
+        return Response.json({ error: "Property size is required to price this booking. Please enter the property size and try again." }, { status: 400 });
+      }
+    }
+
     const pricing = calculateTenantPrice(packageIds, serviceIds, addonIds, safeTravelFee, catalog, squareFootage || 0, itemOptions);
     const tip = clampMoney(rawTip);
 

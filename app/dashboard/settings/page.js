@@ -1538,6 +1538,47 @@ export default function SettingsPage() {
     switchPricingMode(pricingMode);
   }
 
+  // Switch measurement units (Imperial ⇄ Metric) WITHOUT changing the physical
+  // size each tier covers. Stored thresholds are plain numbers; if we only flipped
+  // the unit flag, a client entering 232 m² would be scored against the 2,500 "sqft"
+  // threshold. So we convert the numbers (2,500 sq ft ≈ 232 m²). Custom labels are
+  // preserved; only auto-generated range labels (a number + a unit word) are rebuilt.
+  const SQFT_PER_SQM = 10.7639104;
+  function isDefaultRangeLabel(label) {
+    const s = String(label || "");
+    return /\d/.test(s) && /(sq\.?\s?ft|sqft|m²|m2|square\s?met|sq\.?\s?met)/i.test(s);
+  }
+  function changeMeasurementUnit(newUnit) {
+    if (newUnit === measurementUnit) return;
+    // Only sqft⇄sqm conversion is meaningful here (unit toggle only shows these two).
+    const factor = newUnit === "sqm" ? (1 / SQFT_PER_SQM) : SQFT_PER_SQM;
+    const w = newUnit === "sqm" ? "m²" : "sqft";
+    const convMax = (m) => {
+      const n = Number(m);
+      if (!Number.isFinite(n) || n <= 0 || n >= 999999) return n; // keep "unlimited"
+      return Math.max(1, Math.round(n * factor));
+    };
+    setTiers((prev) => {
+      const converted = prev.map((t) => ({ ...t, max: convMax(t.max) }));
+      return converted.map((t, i) => {
+        if (!isDefaultRangeLabel(t.label)) return t; // leave custom labels alone
+        const isUnlimited = !(Number(t.max) > 0) || Number(t.max) >= 999999;
+        let label;
+        if (isUnlimited) label = `${Number(converted[i - 1]?.max || 0).toLocaleString()}+ ${w}`;
+        else if (i === 0) label = `Under ${Number(t.max).toLocaleString()} ${w}`;
+        else label = `${(Number(converted[i - 1].max) + 1).toLocaleString()} – ${Number(t.max).toLocaleString()} ${w}`;
+        return { ...t, label };
+      });
+    });
+    setCapMax((prev) => {
+      const n = Number(prev);
+      if (!Number.isFinite(n) || n <= 0) return prev;
+      return String(Math.round(n * factor));
+    });
+    setMeasurementUnit(newUnit);
+    showMsg(`Converted size ranges to ${newUnit === "sqm" ? "square meters" : "square feet"} — review them, then Save.`);
+  }
+
   // ─── Booking config helpers ───────────────────────────────────────────────
   function toggleTimeSlot(value) {
     setTimeSlots((prev) => prev.map((s) => s.value === value ? { ...s, enabled: !s.enabled } : s));
@@ -2288,7 +2329,7 @@ export default function SettingsPage() {
                 { value: "sqft", label: "Imperial", desc: "Square feet (sq ft)" },
                 { value: "sqm",  label: "Metric",   desc: "Square meters (m²)" },
               ].map((u) => (
-                <button key={u.value} type="button" onClick={() => setMeasurementUnit(u.value)}
+                <button key={u.value} type="button" onClick={() => changeMeasurementUnit(u.value)}
                   className={`flex-1 px-3 py-2.5 rounded-xl border-2 text-left transition-all ${measurementUnit === u.value ? "border-[#3486cf] bg-[#3486cf]/5" : "border-gray-200 hover:border-gray-300"}`}>
                   <p className="text-sm font-semibold text-[#0F172A]">{u.label}</p>
                   <p className="text-[11px] text-gray-400">{u.desc}</p>
