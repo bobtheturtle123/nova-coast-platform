@@ -6,6 +6,71 @@ import { ZONE_COLORS } from "@/lib/zoneColors";
 import { useDashboardPermissions } from "@/lib/dashboardPermissions";
 import { isDemo, getDemoServiceAreas } from "@/lib/demoData";
 
+// Scoped styles for the Service Areas workspace. Keeps the map lifecycle
+// imperative (window.L) while making layout + controls responsive and
+// native-app-like on mobile. Nothing here is tenant-specific.
+const SA_CSS = `
+.sa-map-card{
+  position:relative; height:70vh; min-height:420px;
+  border-radius:14px; overflow:hidden; border:1px solid #E9ECF0; background:#E8E5DC;
+}
+@media (min-width:1024px){
+  .sa-map-card{ height:calc(100vh - 208px); min-height:560px; max-height:860px; }
+}
+/* Full-screen map editor on small screens while drawing / reshaping */
+.sa-map-card.sa-full{
+  position:fixed; inset:0; height:100vh !important; min-height:0;
+  max-height:none; border-radius:0; border:0; z-index:1400;
+}
+.sa-ctrlbtn{
+  width:40px; height:40px; background:#fff; border:1px solid #E9ECF0; border-radius:10px;
+  display:flex; align-items:center; justify-content:center; color:#475569; cursor:pointer;
+  box-shadow:0 2px 6px rgba(15,23,42,0.06); transition:border-color .12s, background .12s;
+}
+.sa-ctrlbtn:hover{ border-color:#C7D2E8; }
+.sa-ctrlbtn:active{ background:#F3F6FA; }
+.sa-select{
+  -webkit-appearance:none; appearance:none; width:100%; height:40px;
+  padding:0 34px 0 12px; font-size:13px; color:#0F172A; font-family:inherit;
+  border:1px solid #E9ECF0; border-radius:10px; background:#fff; outline:none; cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239CA3AF' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 10px center;
+}
+.sa-select:focus{ border-color:#3486cf; box-shadow:0 0 0 3px rgba(52,134,207,0.12); }
+.sa-search{
+  width:100%; height:40px; padding:0 12px 0 34px; font-size:13px; color:#0F172A; font-family:inherit;
+  border:1px solid #E9ECF0; border-radius:10px; background:#fff; outline:none;
+}
+.sa-search:focus{ border-color:#3486cf; box-shadow:0 0 0 3px rgba(52,134,207,0.12); }
+.sa-row{
+  background:#fff; border:1px solid #E9ECF0; border-radius:12px; padding:11px 13px;
+  cursor:pointer; transition:border-color .14s, box-shadow .14s, transform .14s;
+  width:100%; text-align:left;
+}
+.sa-row:hover{ border-color:#C7D2E8; box-shadow:0 4px 14px rgba(15,23,42,0.08); }
+.sa-row.sel{ border-color:#3486cf; box-shadow:0 0 0 1px #3486cf, 0 6px 18px rgba(52,134,207,0.14); }
+.sa-mapbar{
+  position:absolute; left:50%; transform:translateX(-50%); bottom:16px; z-index:1402;
+  max-width:calc(100% - 96px);
+  background:#101317; color:#fff; border-radius:13px; box-shadow:0 14px 36px rgba(0,0,0,0.34);
+  display:flex; align-items:center; gap:12px; padding:10px 12px 10px 16px;
+  padding-bottom:calc(10px + env(safe-area-inset-bottom));
+}
+@media (max-width:480px){
+  .sa-mapbar{ left:12px; right:12px; transform:none; max-width:none; justify-content:space-between; }
+}
+.sa-tab{
+  flex:1; height:42px; border:none; background:transparent; font-size:13.5px; font-weight:600;
+  color:#64748B; cursor:pointer; border-radius:9px; display:flex; align-items:center;
+  justify-content:center; gap:7px;
+}
+.sa-tab.on{ background:#fff; color:#0F172A; box-shadow:0 1px 3px rgba(15,23,42,0.08); }
+@media (max-width:1023px){
+  /* avoid iOS zoom on focus */
+  .sa-select, .sa-search{ font-size:16px; }
+}
+`;
+
 // ── Zone modal ────────────────────────────────────────────────────────────────
 
 function ZoneModal({ zone, teamMembers, onSave, onDelete, onClose, onAdjustShape }) {
@@ -19,6 +84,10 @@ function ZoneModal({ zone, teamMembers, onSave, onDelete, onClose, onAdjustShape
     notes:      zone?.notes      || "",
   });
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const confirmTimer = useRef(null);
+
+  useEffect(() => () => clearTimeout(confirmTimer.current), []);
 
   function toggleMember(id) {
     setForm(f => ({
@@ -40,10 +109,21 @@ function ZoneModal({ zone, teamMembers, onSave, onDelete, onClose, onAdjustShape
     setSaving(false);
   }
 
+  // Two-step delete safeguard — a stray click can't wipe a zone.
+  function handleDeleteClick() {
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      confirmTimer.current = setTimeout(() => setConfirmDelete(false), 3500);
+      return;
+    }
+    clearTimeout(confirmTimer.current);
+    onDelete();
+  }
+
   const labelStyle = { fontSize: 11.5, fontWeight: 600, color: "#0F172A", display: "block", marginBottom: 5 };
   const inputStyle = {
-    width: "100%", height: 38, padding: "0 12px", fontSize: 13,
-    border: "1px solid #E9ECF0", borderRadius: 9, outline: "none",
+    width: "100%", height: 42, padding: "0 12px", fontSize: 14,
+    border: "1px solid #E9ECF0", borderRadius: 10, outline: "none",
     background: "#fff", color: "#0F172A", fontFamily: "inherit",
   };
 
@@ -51,12 +131,12 @@ function ZoneModal({ zone, teamMembers, onSave, onDelete, onClose, onAdjustShape
     <div style={{ position: "fixed", inset: 0, zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(15,23,42,0.45)", backdropFilter: "blur(2px)", padding: "0 16px" }}>
       <div style={{ position: "absolute", inset: 0 }} onClick={onClose} />
       <div className="relative" style={{
-        background: "#fff", borderRadius: 18, width: "100%", maxWidth: 480,
+        background: "#fff", borderRadius: 18, width: "100%", maxWidth: 480, maxHeight: "92vh", overflowY: "auto",
         boxShadow: "0 24px 64px rgba(0,0,0,0.24), 0 0 0 1px rgba(0,0,0,0.05)",
       }}>
-        <div style={{ padding: "16px 20px", borderBottom: "1px solid #E9ECF0", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "#0F172A" }}>{zone ? "Edit Zone" : "New Zone"}</h2>
-          <button onClick={onClose} style={{ width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 7, border: "none", background: "transparent", cursor: "pointer", fontSize: 18, color: "#9CA3AF", lineHeight: 1 }}
+        <div style={{ position: "sticky", top: 0, background: "#fff", padding: "16px 20px", borderBottom: "1px solid #E9ECF0", display: "flex", alignItems: "center", justifyContent: "space-between", borderRadius: "18px 18px 0 0", zIndex: 1 }}>
+          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "#0F172A" }}>{zone?.id ? "Manage Zone" : "New Zone"}</h2>
+          <button onClick={onClose} style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 7, border: "none", background: "transparent", cursor: "pointer", fontSize: 18, color: "#9CA3AF", lineHeight: 1 }}
             onMouseEnter={e => e.currentTarget.style.background = "#F3F4F6"}
             onMouseLeave={e => e.currentTarget.style.background = "transparent"}>×</button>
         </div>
@@ -66,7 +146,7 @@ function ZoneModal({ zone, teamMembers, onSave, onDelete, onClose, onAdjustShape
             <label style={labelStyle}>Zone Name</label>
             <input type="text" value={form.name}
               onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-              placeholder="e.g. Los Angeles, Miami Beach"
+              placeholder="e.g. Downtown, North County"
               style={inputStyle}
               onFocus={e => { e.target.style.borderColor = "#3486cf"; e.target.style.boxShadow = "0 0 0 3px rgba(52,134,207,0.12)"; }}
               onBlur={e => { e.target.style.borderColor = "#E9ECF0"; e.target.style.boxShadow = "none"; }} />
@@ -85,7 +165,7 @@ function ZoneModal({ zone, teamMembers, onSave, onDelete, onClose, onAdjustShape
                   <button key={opt.value} type="button"
                     onClick={() => setForm(f => ({ ...f, type: opt.value }))}
                     style={{
-                      padding: 12, borderRadius: 9, textAlign: "left", cursor: "pointer",
+                      padding: 12, borderRadius: 10, textAlign: "left", cursor: "pointer",
                       border: on ? `1.5px solid ${isExclude ? "#DC2626" : "#3486cf"}` : "1.5px solid #E9ECF0",
                       background: on ? (isExclude ? "#FEE2E2" : "#EEF4FA") : "#fff",
                       transition: "all 0.12s",
@@ -104,50 +184,54 @@ function ZoneModal({ zone, teamMembers, onSave, onDelete, onClose, onAdjustShape
               {ZONE_COLORS.map(c => (
                 <button key={c} type="button"
                   onClick={() => setForm(f => ({ ...f, color: c }))}
+                  aria-label={`Color ${c}`}
                   style={{
-                    width: 28, height: 28, borderRadius: "50%", background: c, border: "none", cursor: "pointer",
+                    width: 30, height: 30, borderRadius: "50%", background: c, border: "none", cursor: "pointer",
                     transform: form.color === c ? "scale(1.1)" : "scale(1)",
                     boxShadow: form.color === c ? "0 0 0 2px #fff, 0 0 0 4px #9CA3AF" : "none",
                     transition: "all 0.12s",
                   }} />
               ))}
             </div>
+            {form.type === "exclude" && (
+              <p style={{ fontSize: 11, color: "#9CA3AF", marginTop: 6 }}>Excluded areas always render in red on the map.</p>
+            )}
           </div>
 
           {teamMembers.length > 0 && (
             <div>
-              <label style={labelStyle}>Assign Photographers & Travel Fee</label>
+              <label style={labelStyle}>Assign Photographers &amp; Travel Fee</label>
               <p style={{ fontSize: 11.5, color: "#9CA3AF", marginBottom: 8 }}>Only assigned photographers are scheduled here. Set each one&apos;s travel fee for this zone — the fee charged depends on who covers it.</p>
-              <div style={{ border: "1px solid #E9ECF0", borderRadius: 9, padding: "4px 0", maxHeight: 220, overflowY: "auto" }}>
+              <div style={{ border: "1px solid #E9ECF0", borderRadius: 10, padding: "4px 0", maxHeight: 220, overflowY: "auto" }}>
                 {teamMembers.map(m => {
                   const assigned = form.assignedTo.includes(m.id);
                   return (
-                  <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 12px" }}
+                  <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px" }}
                     onMouseEnter={e => e.currentTarget.style.background = "#F9FAFB"}
                     onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
                     <div onClick={() => toggleMember(m.id)} style={{
-                      width: 14, height: 14, borderRadius: 3, cursor: "pointer", border: assigned ? "none" : "1.5px solid #D1D5DB",
+                      width: 16, height: 16, borderRadius: 4, cursor: "pointer", border: assigned ? "none" : "1.5px solid #D1D5DB",
                       background: assigned ? "#3486cf" : "#fff",
                       display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
                     }}>
                       {assigned && (
-                        <svg width="9" height="9" viewBox="0 0 12 12" fill="none">
+                        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
                           <path d="M2.5 6L5 8.5 9.5 3.5" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
                         </svg>
                       )}
                     </div>
-                    <div onClick={() => toggleMember(m.id)} style={{ width: 22, height: 22, borderRadius: "50%", background: m.color || "#6B7280", color: "#fff", fontSize: 10, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer" }}>
+                    <div onClick={() => toggleMember(m.id)} style={{ width: 24, height: 24, borderRadius: "50%", background: m.color || "#6B7280", color: "#fff", fontSize: 10, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer" }}>
                       {m.name?.[0]?.toUpperCase()}
                     </div>
                     <span onClick={() => toggleMember(m.id)} style={{ fontSize: 13, color: "#0F172A", flex: 1, cursor: "pointer" }}>{m.name}</span>
                     {assigned ? (
                       <div style={{ position: "relative", flexShrink: 0 }}>
                         <span style={{ position: "absolute", left: 8, top: "50%", transform: "translateY(-50%)", fontSize: 12, color: "#9CA3AF" }}>$</span>
-                        <input type="number" min="0" step="1"
+                        <input type="number" min="0" step="1" inputMode="decimal"
                           value={form.feeByPhotographer[m.id] ?? ""}
                           onChange={e => setFee(m.id, e.target.value)}
                           placeholder="0"
-                          style={{ width: 80, height: 30, padding: "0 8px 0 18px", fontSize: 12, border: "1px solid #E9ECF0", borderRadius: 7, outline: "none", color: "#0F172A" }} />
+                          style={{ width: 84, height: 34, padding: "0 8px 0 18px", fontSize: 13, border: "1px solid #E9ECF0", borderRadius: 8, outline: "none", color: "#0F172A" }} />
                       </div>
                     ) : (
                       <span style={{ fontSize: 11, color: "#9CA3AF" }}>{m.role}</span>
@@ -170,35 +254,92 @@ function ZoneModal({ zone, teamMembers, onSave, onDelete, onClose, onAdjustShape
           </div>
         </div>
 
-        <div style={{ padding: "12px 20px", borderTop: "1px solid #E9ECF0", background: "#FAFAFA", borderRadius: "0 0 18px 18px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ position: "sticky", bottom: 0, padding: "12px 20px", borderTop: "1px solid #E9ECF0", background: "#FAFAFA", borderRadius: "0 0 18px 18px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
           <div style={{ display: "flex", gap: 8 }}>
             {zone?.id && (
-              <button onClick={onDelete}
-                style={{ height: 34, padding: "0 14px", border: "1px solid transparent", background: "transparent", color: "#DC2626", borderRadius: 8, fontSize: 13, fontWeight: 500, cursor: "pointer" }}
-                onMouseEnter={e => { e.currentTarget.style.background = "#FEE2E2"; e.currentTarget.style.borderColor = "#FECACA"; }}
-                onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "transparent"; }}>
-                Delete zone
+              <button onClick={handleDeleteClick}
+                style={{ height: 36, padding: "0 14px", border: `1px solid ${confirmDelete ? "#DC2626" : "transparent"}`, background: confirmDelete ? "#DC2626" : "transparent", color: confirmDelete ? "#fff" : "#DC2626", borderRadius: 9, fontSize: 13, fontWeight: confirmDelete ? 600 : 500, cursor: "pointer" }}
+                onMouseEnter={e => { if (!confirmDelete) { e.currentTarget.style.background = "#FEE2E2"; e.currentTarget.style.borderColor = "#FECACA"; } }}
+                onMouseLeave={e => { if (!confirmDelete) { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "transparent"; } }}>
+                {confirmDelete ? "Click again to delete" : "Delete zone"}
               </button>
             )}
             {zone?.id && zone?.paths?.length >= 3 && onAdjustShape && (
               <button onClick={() => onAdjustShape(zone)}
-                style={{ height: 34, padding: "0 14px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 8, fontSize: 13, fontWeight: 500, cursor: "pointer" }}
+                style={{ height: 36, padding: "0 14px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 9, fontSize: 13, fontWeight: 500, cursor: "pointer" }}
                 onMouseEnter={e => e.currentTarget.style.borderColor = "#C7D2E8"}
                 onMouseLeave={e => e.currentTarget.style.borderColor = "#E9ECF0"}>
-                Adjust pins
+                Edit boundary
               </button>
             )}
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, marginLeft: "auto" }}>
             <button onClick={onClose}
-              style={{ height: 34, padding: "0 14px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 8, fontSize: 13, fontWeight: 500, cursor: "pointer" }}>
+              style={{ height: 36, padding: "0 14px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 9, fontSize: 13, fontWeight: 500, cursor: "pointer" }}>
               Cancel
             </button>
             <button onClick={handleSave} disabled={saving || !form.name.trim()}
-              style={{ height: 34, padding: "0 18px", border: "1px solid #3486cf", background: "#3486cf", color: "#fff", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: saving || !form.name.trim() ? "not-allowed" : "pointer", opacity: saving || !form.name.trim() ? 0.6 : 1 }}>
+              style={{ height: 36, padding: "0 18px", border: "1px solid #3486cf", background: "#3486cf", color: "#fff", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: saving || !form.name.trim() ? "not-allowed" : "pointer", opacity: saving || !form.name.trim() ? 0.6 : 1 }}>
               {saving ? "Saving…" : "Save Zone"}
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── GeoJSON import preview / confirmation ─────────────────────────────────────
+
+function ImportPreviewModal({ preview, importing, onConfirm, onCancel }) {
+  if (!preview) return null;
+  const { fileName, features, error } = preview;
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(15,23,42,0.45)", backdropFilter: "blur(2px)", padding: "0 16px" }}>
+      <div style={{ position: "absolute", inset: 0 }} onClick={onCancel} />
+      <div className="relative" style={{ background: "#fff", borderRadius: 18, width: "100%", maxWidth: 460, maxHeight: "88vh", display: "flex", flexDirection: "column", boxShadow: "0 24px 64px rgba(0,0,0,0.24), 0 0 0 1px rgba(0,0,0,0.05)" }}>
+        <div style={{ padding: "16px 20px", borderBottom: "1px solid #E9ECF0" }}>
+          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "#0F172A" }}>Import GeoJSON</h2>
+          <p style={{ margin: "3px 0 0", fontSize: 12, color: "#9CA3AF", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fileName}</p>
+        </div>
+
+        {error ? (
+          <div style={{ padding: "20px" }}>
+            <div style={{ background: "#FEF3C7", border: "1px solid #FDE68A", color: "#92400E", borderRadius: 10, padding: "12px 14px", fontSize: 13, lineHeight: 1.5 }}>
+              {error}
+            </div>
+          </div>
+        ) : (
+          <>
+            <div style={{ padding: "14px 20px", borderBottom: "1px solid #F3F4F6" }}>
+              <p style={{ margin: 0, fontSize: 13, color: "#0F172A" }}>
+                <strong>{features.length}</strong> boundar{features.length === 1 ? "y" : "ies"} ready to import as new service area{features.length === 1 ? "" : "s"}.
+              </p>
+              <p style={{ margin: "4px 0 0", fontSize: 11.5, color: "#9CA3AF" }}>Your existing zones are kept — nothing is overwritten.</p>
+            </div>
+            <div style={{ overflowY: "auto", padding: "8px 12px", flex: 1 }}>
+              {features.map((f, i) => (
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 8px" }}>
+                  <span style={{ width: 12, height: 12, borderRadius: 3, background: f.color, flexShrink: 0 }} />
+                  <span style={{ fontSize: 13, color: "#0F172A", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
+                  <span style={{ fontSize: 11.5, color: "#9CA3AF", flexShrink: 0 }}>{f.paths.length} points</span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        <div style={{ padding: "12px 20px", borderTop: "1px solid #E9ECF0", background: "#FAFAFA", borderRadius: "0 0 18px 18px", display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <button onClick={onCancel}
+            style={{ height: 36, padding: "0 14px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 9, fontSize: 13, fontWeight: 500, cursor: "pointer" }}>
+            Cancel
+          </button>
+          {!error && (
+            <button onClick={onConfirm} disabled={importing}
+              style={{ height: 36, padding: "0 18px", border: "1px solid #3486cf", background: "#3486cf", color: "#fff", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: importing ? "not-allowed" : "pointer", opacity: importing ? 0.6 : 1 }}>
+              {importing ? "Importing…" : `Import ${features.length} zone${features.length === 1 ? "" : "s"}`}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -265,22 +406,22 @@ function AddressSearch({ mapRef, mapReady, onUseArea, creatingArea }) {
   if (!mapReady) return null;
 
   return (
-    <div ref={wrapRef} style={{ position: "absolute", top: 14, left: 14, right: 14, maxWidth: 420, zIndex: 1001 }}>
-      <div style={{ background: "#fff", border: "1px solid #E9ECF0", borderRadius: 10, boxShadow: "0 4px 12px rgba(15,23,42,0.08)", display: "flex", alignItems: "center", gap: 10, padding: "0 14px", height: 40 }}>
+    <div ref={wrapRef} style={{ position: "absolute", top: 14, left: 14, right: 66, maxWidth: 420, zIndex: 1001 }}>
+      <div style={{ background: "#fff", border: "1px solid #E9ECF0", borderRadius: 10, boxShadow: "0 4px 12px rgba(15,23,42,0.08)", display: "flex", alignItems: "center", gap: 10, padding: "0 14px", height: 42 }}>
         <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="2" style={{ flexShrink: 0 }}>
           <circle cx="11" cy="11" r="8"/><path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35"/>
         </svg>
         <input ref={inputRef} type="text" value={query} onChange={handleChange} onKeyDown={handleKeyDown}
           onFocus={() => results.length > 0 && setOpen(true)}
-          placeholder="Jump to address, city, or ZIP…"
-          style={{ flex: 1, border: "none", outline: "none", fontSize: 13, color: "#0F172A", background: "transparent", fontFamily: "inherit" }} />
+          placeholder="Search address, city, or ZIP…"
+          style={{ flex: 1, minWidth: 0, border: "none", outline: "none", fontSize: 14, color: "#0F172A", background: "transparent", fontFamily: "inherit" }} />
         {searching && <div className="w-3 h-3 border-2 border-gray-200 border-t-gray-400 rounded-full animate-spin flex-shrink-0" />}
         {query && !searching && (
           <button onClick={() => { setQuery(""); setResults([]); setOpen(false); }}
             style={{ color: "#9CA3AF", fontSize: 16, lineHeight: 1, border: "none", background: "transparent", cursor: "pointer", flexShrink: 0 }}>×</button>
         )}
         {!query && (
-          <span style={{ fontSize: 10, color: "#9CA3AF", padding: "2px 6px", border: "1px solid #E5E7EB", borderRadius: 4, background: "#FAFAFA", fontFamily: "monospace", flexShrink: 0 }}>⌘K</span>
+          <span className="hidden sm:inline" style={{ fontSize: 10, color: "#9CA3AF", padding: "2px 6px", border: "1px solid #E5E7EB", borderRadius: 4, background: "#FAFAFA", fontFamily: "monospace", flexShrink: 0 }}>⌘K</span>
         )}
       </div>
       {open && results.length > 0 && (
@@ -296,14 +437,14 @@ function AddressSearch({ mapRef, mapReady, onUseArea, creatingArea }) {
                 onMouseEnter={e => e.currentTarget.style.background = "#F9FAFB"}
                 onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
                 <button onClick={() => selectResult(r)}
-                  style={{ flex: 1, minWidth: 0, padding: "9px 14px", background: "transparent", border: "none", cursor: "pointer", textAlign: "left" }}>
+                  style={{ flex: 1, minWidth: 0, padding: "10px 14px", background: "transparent", border: "none", cursor: "pointer", textAlign: "left" }}>
                   <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "#0F172A", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{parts[0]?.trim()}</p>
                   <p style={{ margin: "2px 0 0", fontSize: 11.5, color: "#9CA3AF", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{parts.slice(1, 3).join(",").trim()}</p>
                 </button>
                 {isArea && (
                   <button onClick={() => { onUseArea?.(r); setOpen(false); }} disabled={creatingArea}
                     title="Create a service area from this place's real boundary"
-                    style={{ flexShrink: 0, margin: "0 10px", padding: "5px 10px", fontSize: 11.5, fontWeight: 600, color: "#1E5A8A", background: "#EEF5FC", border: "1px solid #CFE3F5", borderRadius: 7, cursor: "pointer", whiteSpace: "nowrap" }}>
+                    style={{ flexShrink: 0, margin: "0 10px", padding: "6px 10px", fontSize: 11.5, fontWeight: 600, color: "#1E5A8A", background: "#EEF5FC", border: "1px solid #CFE3F5", borderRadius: 7, cursor: "pointer", whiteSpace: "nowrap" }}>
                     {creatingArea ? "Adding…" : "+ Add area"}
                   </button>
                 )}
@@ -326,6 +467,9 @@ export default function ServiceAreasPage() {
   const mapLoadedRef    = useRef(false);
   const zonesRef        = useRef([]);
   const fileInputRef    = useRef(null);
+  const lastFitRef      = useRef(null);   // geometry signature of the last auto-fit
+  const selectedIdRef   = useRef(null);
+  const onZoneClickRef  = useRef(() => {});
 
   // Drawing state — all in refs so handlers don't capture stale values
   const drawVertsRef   = useRef([]);   // [[lat,lng], ...]
@@ -352,14 +496,30 @@ export default function ServiceAreasPage() {
   const [msg,            setMsg]            = useState({ text: "", type: "success" });
   const [filterPhotog,   setFilterPhotog]   = useState("all");
   const [importing,      setImporting]      = useState(false);
+  const [importPreview,  setImportPreview]  = useState(null);
   const [creatingArea,   setCreatingArea]   = useState(false);
   const [shapeEditing,   setShapeEditing]   = useState(null); // zone whose pins are being dragged
+  const [selectedId,     setSelectedId]     = useState(null);
+  const [zoneQuery,      setZoneQuery]      = useState("");
+  const [activeTab,      setActiveTab]      = useState("map"); // mobile tabs: map | zones
+  const [isMobile,       setIsMobile]       = useState(false);
   const shapeMarkersRef  = useRef([]);
   const shapePolyRef     = useRef(null);
   const shapePathsRef    = useRef([]);
 
   const { userRole } = useDashboardPermissions();
   const isOwnerOrAdmin = userRole === "owner" || userRole === "admin" || userRole === null;
+
+  // Track the mobile/desktop breakpoint (two-column layout kicks in at lg = 1024px,
+  // since the dashboard sidebar already claims 240px at md and would cramp the map).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const apply = () => setIsMobile(mq.matches);
+    apply();
+    mq.addEventListener?.("change", apply);
+    return () => mq.removeEventListener?.("change", apply);
+  }, []);
 
   // Load data
   useEffect(() => {
@@ -413,7 +573,8 @@ export default function ServiceAreasPage() {
     );
   }, []);
 
-  // renderZones — redraws saved zones on the Leaflet map
+  // renderZones — redraws saved zones on the Leaflet map, with the selected
+  // zone highlighted and brought to the front. Click selects (not edit).
   const renderZones = useCallback(() => {
     const map = mapRef.current;
     if (!map || !window.L) return;
@@ -421,13 +582,23 @@ export default function ServiceAreasPage() {
     zoneLayersRef.current = [];
     zonesRef.current.forEach(zone => {
       if (!zone.paths?.length) return;
-      const color   = zone.type === "exclude" ? "#EF4444" : (zone.color || "#3B82F6");
-      const latlngs = zone.paths.map(p => [p.lat, p.lng]);
-      const poly    = window.L.polygon(latlngs, { color, fillColor: color, fillOpacity: 0.2, weight: 2 });
-      poly.on("click",     () => setEditing(zone));
+      const color    = zone.type === "exclude" ? "#EF4444" : (zone.color || "#3B82F6");
+      const selected = selectedIdRef.current === zone.id;
+      const latlngs  = zone.paths.map(p => [p.lat, p.lng]);
+      let poly;
+      try {
+        poly = window.L.polygon(latlngs, {
+          color, fillColor: color,
+          fillOpacity: selected ? 0.38 : 0.2,
+          weight: selected ? 3.5 : 2,
+          dashArray: zone.type === "exclude" ? "5 4" : null,
+        });
+      } catch { return; }
+      poly.on("click",     () => onZoneClickRef.current(zone));
       poly.on("mouseover", () => { map.getContainer().style.cursor = "pointer"; });
       poly.on("mouseout",  () => { map.getContainer().style.cursor = ""; });
       poly.addTo(map);
+      if (selected) { try { poly.bringToFront(); } catch {} }
       zoneLayersRef.current.push(poly);
     });
   }, []);
@@ -440,6 +611,8 @@ export default function ServiceAreasPage() {
     mapLoadedRef.current = true;
 
     const currentZones = zonesRef.current;
+    // Sensible opening view when the tenant has no drawn geometry yet. When they
+    // DO have zones, the fit-to-zones effect below snaps to their real bounds.
     let initCenter = [39.8283, -98.5795];
     let initZoom   = 4;
     if (!currentZones.some(z => z.paths?.length >= 3)) {
@@ -459,24 +632,55 @@ export default function ServiceAreasPage() {
     setMapInitialized(true);
     renderZones();
 
-    const allCoords = currentZones.flatMap(z => (z.paths || []).map(p => [p.lat, p.lng]));
-    if (allCoords.length >= 2) {
-      try { map.fitBounds(allCoords, { padding: [60, 60], maxZoom: 13, animate: false }); } catch {}
-    }
-
     return () => {
       try { map.remove(); } catch {}
       mapRef.current    = null;
       mapLoadedRef.current = false;
+      lastFitRef.current = null;
       setMapInitialized(false);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapsReady]);
 
-  zonesRef.current = zones;
+  zonesRef.current      = zones;
+  selectedIdRef.current = selectedId;
+  onZoneClickRef.current = selectZone;
+
   useEffect(() => {
     if (mapInitialized) renderZones();
-  }, [zones, mapInitialized, renderZones]);
+  }, [zones, selectedId, mapInitialized, renderZones]);
+
+  // Auto-fit the map to the tenant's real saved boundaries once they load (and
+  // again if the set of zones meaningfully changes — e.g. after an import).
+  // Adapted from the FitServiceZones reference to our imperative map lifecycle:
+  // a geometry signature stands in for `fitKey` so a plain rerender never refits.
+  const geomKey = zones
+    .filter(z => z.paths?.length >= 3)
+    .map(z => `${z.id}:${z.paths.length}`)
+    .join("|");
+
+  useEffect(() => {
+    if (!mapInitialized || !mapRef.current || !window.L) return;
+    if (!geomKey) return;
+    if (lastFitRef.current === geomKey) return;
+    fitAllZones(false);
+    lastFitRef.current = geomKey;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapInitialized, geomKey]);
+
+  // Leaflet needs invalidateSize whenever its container becomes visible or
+  // changes size (mobile tab switch, entering/leaving the full-screen editor).
+  useEffect(() => {
+    if (!mapInitialized) return;
+    const t = setTimeout(() => { try { mapRef.current?.invalidateSize(); } catch {} }, 80);
+    return () => clearTimeout(t);
+  }, [activeTab, drawingMode, shapeEditing, isMobile, mapInitialized]);
+
+  useEffect(() => {
+    function onResize() { try { mapRef.current?.invalidateSize(); } catch {} }
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   // Escape cancels drawing
   useEffect(() => {
@@ -487,9 +691,50 @@ export default function ServiceAreasPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawingMode]);
 
+  // ── Selection + camera ──────────────────────────────────────────────────────
+
+  function focusZone(zone, animate = true) {
+    const map = mapRef.current;
+    if (!map || !window.L || !zone?.paths?.length) return;
+    try {
+      const b = window.L.polygon(zone.paths.map(p => [p.lat, p.lng])).getBounds();
+      if (b.isValid()) map.fitBounds(b, { padding: [60, 60], maxZoom: 14, animate });
+    } catch {}
+  }
+
+  function fitAllZones(animate = true) {
+    const map = mapRef.current;
+    if (!map || !window.L) return;
+    const bounds = window.L.latLngBounds([]);
+    zonesRef.current.forEach(z => {
+      if (!z.paths || z.paths.length < 3) return;
+      try {
+        const b = window.L.polygon(z.paths.map(p => [p.lat, p.lng])).getBounds();
+        if (b.isValid()) bounds.extend(b);
+      } catch {}
+    });
+    if (!bounds.isValid()) return;
+    try { map.fitBounds(bounds, { padding: [40, 40], maxZoom: 12, animate }); } catch {}
+  }
+
+  function selectZone(zone) {
+    if (!zone?.id) return;
+    setSelectedId(zone.id);
+    if (!isMobile) focusZone(zone);
+  }
+
+  // From the directory on mobile: show the zone on the map tab.
+  function showZoneOnMap(zone) {
+    setSelectedId(zone.id);
+    setActiveTab("map");
+    setTimeout(() => { try { mapRef.current?.invalidateSize(); } catch {}; focusZone(zone); }, 120);
+  }
+
   function startDrawing() {
     const map = mapRef.current;
     if (!map || !window.L) return;
+    setSelectedId(null);
+    if (isMobile) setActiveTab("map");
 
     // Clear any previous draw state
     drawVertsRef.current = [];
@@ -620,10 +865,7 @@ export default function ServiceAreasPage() {
       }
       if (!ring || ring.length < 3) { showMsg("That place has no usable boundary. Try a city or county.", "warn"); return; }
 
-      // Downsample very dense rings so the zone stays light to render/edit.
-      const MAX = 150;
-      const step = Math.max(1, Math.floor(ring.length / MAX));
-      const paths = ring.filter((_, i) => i % step === 0).map(([lng, lat]) => ({ lat, lng }));
+      const paths = ringToPaths(ring);
 
       // Clear any in-progress drawing/pending layer first.
       drawCleanupRef.current?.();
@@ -650,6 +892,7 @@ export default function ServiceAreasPage() {
   function startShapeEdit(zone) {
     setEditing(null);
     if (!window.L || !mapRef.current) return;
+    if (isMobile) setActiveTab("map");
     const map = mapRef.current;
     const paths = (zone.paths || []).map(p => ({ lat: p.lat, lng: p.lng }));
     if (paths.length < 3) return;
@@ -660,8 +903,8 @@ export default function ServiceAreasPage() {
     shapeMarkersRef.current = paths.map((p, i) => {
       const m = window.L.marker([p.lat, p.lng], {
         draggable: true,
-        icon: window.L.divIcon({ className: "", iconSize: [14, 14], iconAnchor: [7, 7],
-          html: `<div style="width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid ${color};box-shadow:0 1px 4px rgba(0,0,0,0.35);cursor:grab"></div>` }),
+        icon: window.L.divIcon({ className: "", iconSize: [16, 16], iconAnchor: [8, 8],
+          html: `<div style="width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid ${color};box-shadow:0 1px 4px rgba(0,0,0,0.35);cursor:grab"></div>` }),
       }).addTo(map);
       m.on("drag", (e) => {
         const ll = e.target.getLatLng();
@@ -670,7 +913,7 @@ export default function ServiceAreasPage() {
       });
       return m;
     });
-    try { map.fitBounds(paths.map(p => [p.lat, p.lng]), { padding: [70, 70], maxZoom: 14 }); } catch {}
+    setTimeout(() => { try { map.invalidateSize(); } catch {} ; try { map.fitBounds(paths.map(p => [p.lat, p.lng]), { padding: [70, 70], maxZoom: 14 }); } catch {} }, 120);
     setShapeEditing(zone);
   }
 
@@ -701,13 +944,6 @@ export default function ServiceAreasPage() {
 
   function cancelShapeEdit() { teardownShapeEdit(); setShapeEditing(null); }
 
-  function recenterMap() {
-    const allCoords = zones.flatMap(z => (z.paths || []).map(p => [p.lat, p.lng]));
-    if (allCoords.length >= 2 && mapRef.current) {
-      try { mapRef.current.fitBounds(allCoords, { padding: [60, 60], maxZoom: 13 }); } catch {}
-    }
-  }
-
   async function saveZone(formData) {
     const token   = await auth.currentUser.getIdToken();
     const isNew   = editing?.isNew;
@@ -722,6 +958,7 @@ export default function ServiceAreasPage() {
       });
       const data = await res.json();
       setZones(prev => [...prev, data.zone]);
+      if (data.zone?.id) setSelectedId(data.zone.id);
       if (pendingLayerRef.current && mapRef.current) {
         try { mapRef.current.removeLayer(pendingLayerRef.current); } catch {}
         pendingLayerRef.current = null;
@@ -748,6 +985,7 @@ export default function ServiceAreasPage() {
       headers: { Authorization: `Bearer ${token}` },
     });
     setZones(prev => prev.filter(z => z.id !== editing.id));
+    if (selectedId === editing.id) setSelectedId(null);
     setEditing(null);
     showMsg("Zone deleted.", "success");
   }
@@ -757,285 +995,430 @@ export default function ServiceAreasPage() {
     setTimeout(() => setMsg({ text: "", type: "success" }), 3500);
   }
 
-  async function handleGeoJSONImport(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setImporting(true);
-    try {
-      const text     = await file.text();
-      const geojson  = JSON.parse(text);
-      const features = (geojson.type === "FeatureCollection" ? geojson.features : [geojson])
-        .filter(f => f?.geometry?.type === "Polygon");
-      if (!features.length) { showMsg("No Polygon features found in file.", "warn"); setImporting(false); return; }
-
-      const token = await auth.currentUser.getIdToken();
-      let count = 0;
-      for (let i = 0; i < features.length; i++) {
-        const f     = features[i];
-        const name  = f.properties?.name || `Imported Zone ${i + 1}`;
-        const paths = f.geometry.coordinates[0].slice(0, -1).map(([lng, lat]) => ({ lat, lng }));
-        const color = ZONE_COLORS[i % ZONE_COLORS.length];
-        const res   = await fetch("/api/dashboard/service-areas", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ name, type: "include", color, paths, assignedTo: [], notes: "" }),
-        });
-        if (res.ok) { const data = await res.json(); setZones(prev => [...prev, data.zone]); count++; }
-      }
-      showMsg(`Imported ${count} zone${count !== 1 ? "s" : ""} from ${file.name}.`, "success");
-    } catch { showMsg("Failed to parse GeoJSON.", "warn"); }
-    setImporting(false);
-    e.target.value = "";
+  // Downsample a dense GeoJSON ring so a zone stays light to render/edit.
+  function ringToPaths(ring) {
+    const MAX = 150;
+    const step = Math.max(1, Math.floor(ring.length / MAX));
+    return ring.filter((_, i) => i % step === 0).map(([lng, lat]) => ({ lat, lng }));
   }
 
-  const visibleZones       = filterPhotog === "all" ? zones : zones.filter(z => z.assignedTo?.includes(filterPhotog));
-  const sortedVisibleZones = [...visibleZones].sort((a, b) => {
+  // Step 1 of import: parse + validate the file, then show a confirmation preview.
+  // Nothing is written to the account until the user confirms.
+  async function handleGeoJSONFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    let geojson;
+    try {
+      geojson = JSON.parse(await file.text());
+    } catch {
+      setImportPreview({ fileName: file.name, error: "This file isn't valid JSON. Export a .geojson or .json file and try again." });
+      return;
+    }
+
+    const raw = geojson?.type === "FeatureCollection"
+      ? (geojson.features || [])
+      : (geojson?.type === "Feature" ? [geojson] : (geojson?.type ? [{ type: "Feature", geometry: geojson, properties: {} }] : []));
+
+    const features = [];
+    raw.forEach((f, i) => {
+      const g = f?.geometry || f;
+      if (!g || (g.type !== "Polygon" && g.type !== "MultiPolygon")) return;
+      let ring = null;
+      if (g.type === "Polygon") ring = g.coordinates?.[0];
+      else ring = (g.coordinates || []).map(p => p?.[0]).filter(Boolean).sort((a, b) => b.length - a.length)[0];
+      if (!Array.isArray(ring) || ring.length < 3) return;
+      // Drop the GeoJSON closing point if present (first === last).
+      const open = ring.length > 1 && ring[0]?.[0] === ring[ring.length - 1]?.[0] && ring[0]?.[1] === ring[ring.length - 1]?.[1]
+        ? ring.slice(0, -1) : ring;
+      const paths = ringToPaths(open).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+      if (paths.length < 3) return;
+      features.push({
+        name: (f?.properties?.name || f?.properties?.NAME || `Imported Zone ${features.length + 1}`).toString().slice(0, 80),
+        paths,
+        color: ZONE_COLORS[features.length % ZONE_COLORS.length],
+      });
+    });
+
+    if (!features.length) {
+      setImportPreview({ fileName: file.name, error: "No polygon boundaries were found in this file. Service areas must be GeoJSON Polygon or MultiPolygon features." });
+      return;
+    }
+    setImportPreview({ fileName: file.name, features });
+  }
+
+  // Step 2 of import: write the confirmed zones. Always creates NEW zones —
+  // existing zones are never overwritten.
+  async function confirmImport() {
+    const features = importPreview?.features || [];
+    if (!features.length) return;
+    setImporting(true);
+    try {
+      const token = await auth.currentUser.getIdToken();
+      let count = 0;
+      const added = [];
+      for (const f of features) {
+        const res = await fetch("/api/dashboard/service-areas", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ name: f.name, type: "include", color: f.color, paths: f.paths, assignedTo: [], notes: "" }),
+        });
+        if (res.ok) { const data = await res.json(); added.push(data.zone); count++; }
+      }
+      if (added.length) setZones(prev => [...prev, ...added]);
+      showMsg(`Imported ${count} zone${count !== 1 ? "s" : ""} from ${importPreview.fileName}.`, "success");
+    } catch {
+      showMsg("Failed to import. Please try again.", "warn");
+    }
+    setImporting(false);
+    setImportPreview(null);
+  }
+
+  // ── Derived zone lists ──────────────────────────────────────────────────────
+  const byPhotog = filterPhotog === "all" ? zones : zones.filter(z => z.assignedTo?.includes(filterPhotog));
+  const q = zoneQuery.trim().toLowerCase();
+  const searched = q
+    ? byPhotog.filter(z => (z.name || "").toLowerCase().includes(q) || (z.notes || "").toLowerCase().includes(q))
+    : byPhotog;
+  const sortedVisibleZones = [...searched].sort((a, b) => {
     if (a.type === b.type) return (a.name || "").localeCompare(b.name || "");
     return a.type === "include" ? -1 : 1;
   });
+  const selectedZone = zones.find(z => z.id === selectedId) || null;
+  const includeCount = zones.filter(z => z.type !== "exclude").length;
+  const excludeCount = zones.filter(z => z.type === "exclude").length;
+
+  const mapFull = isMobile && (drawingMode || !!shapeEditing);
+
+  // ── Small building blocks ───────────────────────────────────────────────────
+
+  function ZoneRow({ zone }) {
+    const dotColor  = zone.type === "exclude" ? "#EF4444" : (zone.color || "#3B82F6");
+    const assigned  = (zone.assignedTo || []).map(uid => assignableMembers.find(m => m.id === uid)).filter(Boolean);
+    const isExclude = zone.type === "exclude";
+    return (
+      <button type="button" onClick={() => (isMobile ? selectZone(zone) : selectZone(zone))}
+        className={`sa-row${selectedId === zone.id ? " sel" : ""}`}
+        style={{ opacity: isExclude ? 0.95 : 1 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+          <span style={{ width: 10, height: 10, borderRadius: "50%", background: dotColor, flexShrink: 0, display: "inline-block" }} />
+          <span style={{ fontSize: 13.5, fontWeight: 600, color: "#0F172A", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{zone.name}</span>
+          <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 700, letterSpacing: "0.03em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 999, background: isExclude ? "#FEE2E2" : "#E6F4EA", color: isExclude ? "#DC2626" : "#067647" }}>
+            {isExclude ? "Excluded" : "Service"}
+          </span>
+        </div>
+        <div style={{ marginLeft: 18 }}>
+          {assigned.length > 0 ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ display: "flex" }}>
+                {assigned.slice(0, 4).map((m, i) => (
+                  <div key={m.id} title={m.name}
+                    style={{ width: 20, height: 20, borderRadius: "50%", background: m.color || "#6B7280", color: "#fff", fontSize: 9, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", border: "1.5px solid #fff", marginLeft: i > 0 ? -6 : 0, zIndex: assigned.length - i, position: "relative" }}>
+                    {m.name?.[0]?.toUpperCase()}
+                  </div>
+                ))}
+              </div>
+              <span style={{ fontSize: 11, color: "#9CA3AF" }}>{assigned.length} photographer{assigned.length !== 1 ? "s" : ""}</span>
+            </div>
+          ) : (
+            <p style={{ margin: 0, fontSize: 11, color: "#9CA3AF", fontStyle: "italic" }}>Unassigned</p>
+          )}
+          {zone.notes && (
+            <p style={{ margin: "6px 0 0", fontSize: 11.5, color: "#9CA3AF", fontStyle: "italic", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {zone.notes}
+            </p>
+          )}
+        </div>
+      </button>
+    );
+  }
+
+  function SelectedDetail({ zone }) {
+    const isExclude = zone.type === "exclude";
+    const dotColor  = isExclude ? "#EF4444" : (zone.color || "#3B82F6");
+    const assigned  = (zone.assignedTo || []).map(uid => assignableMembers.find(m => m.id === uid)).filter(Boolean);
+    const canReshape = (zone.paths?.length || 0) >= 3;
+    return (
+      <div style={{ background: "#fff", border: "1px solid #3486cf", borderRadius: 14, boxShadow: "0 6px 18px rgba(52,134,207,0.12)", padding: 14, marginBottom: 12 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+          <span style={{ width: 12, height: 12, borderRadius: "50%", background: dotColor, flexShrink: 0, marginTop: 4 }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "#0F172A", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{zone.name}</p>
+            <span style={{ display: "inline-block", marginTop: 4, fontSize: 10.5, fontWeight: 700, letterSpacing: "0.03em", textTransform: "uppercase", padding: "2px 8px", borderRadius: 999, background: isExclude ? "#FEE2E2" : "#E6F4EA", color: isExclude ? "#DC2626" : "#067647" }}>
+              {isExclude ? "Excluded Area" : "Service Area"}
+            </span>
+          </div>
+          <button onClick={() => setSelectedId(null)} title="Clear selection"
+            style={{ width: 26, height: 26, borderRadius: 7, border: "none", background: "transparent", color: "#9CA3AF", fontSize: 17, lineHeight: 1, cursor: "pointer", flexShrink: 0 }}>×</button>
+        </div>
+
+        <div style={{ marginTop: 12 }}>
+          <p style={{ margin: "0 0 6px", fontSize: 10.5, fontWeight: 700, color: "#9CA3AF", textTransform: "uppercase", letterSpacing: "0.06em" }}>Photographers</p>
+          {assigned.length > 0 ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {assigned.map(m => {
+                const fee = zone.feeByPhotographer?.[m.id];
+                return (
+                  <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <div style={{ width: 22, height: 22, borderRadius: "50%", background: m.color || "#6B7280", color: "#fff", fontSize: 10, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                      {m.name?.[0]?.toUpperCase()}
+                    </div>
+                    <span style={{ fontSize: 13, color: "#0F172A", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</span>
+                    {fee !== undefined && fee !== "" && Number(fee) > 0 && (
+                      <span style={{ fontSize: 12, fontWeight: 600, color: "#475569", flexShrink: 0 }}>${Number(fee).toLocaleString()} travel</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p style={{ margin: 0, fontSize: 12.5, color: "#9CA3AF", fontStyle: "italic" }}>No photographers assigned yet.</p>
+          )}
+          {zone.notes && (
+            <p style={{ margin: "10px 0 0", fontSize: 12, color: "#6B7280", lineHeight: 1.5 }}>{zone.notes}</p>
+          )}
+        </div>
+
+        <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+          {isMobile && canReshape && (
+            <button onClick={() => showZoneOnMap(zone)}
+              style={{ flex: "1 1 auto", height: 40, padding: "0 12px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+              Show on map
+            </button>
+          )}
+          {canReshape && (
+            <button onClick={() => startShapeEdit(zone)}
+              style={{ flex: "1 1 auto", height: 40, padding: "0 12px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+              onMouseEnter={e => e.currentTarget.style.borderColor = "#C7D2E8"}
+              onMouseLeave={e => e.currentTarget.style.borderColor = "#E9ECF0"}>
+              Edit boundary
+            </button>
+          )}
+          <button onClick={() => setEditing(zone)}
+            style={{ flex: "1 1 auto", height: 40, padding: "0 12px", border: "1px solid #3486cf", background: "#3486cf", color: "#fff", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+            onMouseEnter={e => e.currentTarget.style.background = "#2a6dab"}
+            onMouseLeave={e => e.currentTarget.style.background = "#3486cf"}>
+            Manage zone
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // The zone management rail (shared by desktop column + mobile Zones tab).
+  const RailContent = (
+    <>
+      {/* Filter + search */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
+        {assignableMembers.length > 0 && (
+          <select className="sa-select" value={filterPhotog} onChange={e => setFilterPhotog(e.target.value)} aria-label="Filter zones by photographer">
+            <option value="all">All photographers</option>
+            {assignableMembers.map(m => (
+              <option key={m.id} value={m.id}>{m.name}</option>
+            ))}
+          </select>
+        )}
+        <div style={{ position: "relative" }}>
+          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="2" style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)" }}>
+            <circle cx="11" cy="11" r="8"/><path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35"/>
+          </svg>
+          <input className="sa-search" type="text" value={zoneQuery} onChange={e => setZoneQuery(e.target.value)} placeholder="Search zones…" aria-label="Search zones" />
+        </div>
+      </div>
+
+      {selectedZone && <SelectedDetail zone={selectedZone} />}
+
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+        <p style={{ fontSize: 11, fontWeight: 700, color: "#9CA3AF", textTransform: "uppercase", letterSpacing: "0.08em", margin: 0 }}>
+          {sortedVisibleZones.length} zone{sortedVisibleZones.length !== 1 ? "s" : ""}
+        </p>
+        {!loading && zones.length > 0 && (
+          <span style={{ fontSize: 11, color: "#9CA3AF" }}>{includeCount} service · {excludeCount} excluded</span>
+        )}
+      </div>
+
+      {loading && (
+        <div className="flex justify-center py-8">
+          <div className="w-4 h-4 border-2 border-gray-200 border-t-gray-500 rounded-full animate-spin" />
+        </div>
+      )}
+
+      {!loading && sortedVisibleZones.length === 0 && (
+        <div style={{ border: "1.5px dashed #E9ECF0", borderRadius: 14, padding: "32px 16px", textAlign: "center" }}>
+          <div style={{ width: 40, height: 40, borderRadius: 12, background: "#EEF4FA", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px" }}>
+            <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#3486cf" strokeWidth="1.5">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+            </svg>
+          </div>
+          <p style={{ fontSize: 13, fontWeight: 600, color: "#6B7280", margin: 0 }}>
+            {zoneQuery ? "No zones match your search." : filterPhotog === "all" ? "No zones yet." : "No zones for this photographer."}
+          </p>
+          <p style={{ fontSize: 12, color: "#9CA3AF", marginTop: 4 }}>
+            {zoneQuery ? "Try a different name." : filterPhotog === "all" ? 'Tap "Draw New Zone" to start.' : "Draw a zone and assign them to it."}
+          </p>
+        </div>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {sortedVisibleZones.map(zone => <ZoneRow key={zone.id} zone={zone} />)}
+      </div>
+    </>
+  );
+
+  // Top-right map controls (zoom + fit all).
+  const MapControls = (
+    <div style={{ position: "absolute", top: 14, right: 14, display: "flex", flexDirection: "column", gap: 6, zIndex: 1001 }}>
+      <button title="Fit all zones" aria-label="Fit all zones" className="sa-ctrlbtn" onClick={() => fitAllZones(true)}>
+        <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M4 8V6a2 2 0 012-2h2M4 16v2a2 2 0 002 2h2m8-16h2a2 2 0 012 2v2m-4 12h2a2 2 0 002-2v-2" />
+        </svg>
+      </button>
+      <button title="Zoom in" aria-label="Zoom in" className="sa-ctrlbtn" onClick={() => mapRef.current?.zoomIn()}>
+        <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v12m6-6H6" />
+        </svg>
+      </button>
+      <button title="Zoom out" aria-label="Zoom out" className="sa-ctrlbtn" onClick={() => mapRef.current?.zoomOut()}>
+        <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M18 12H6" />
+        </svg>
+      </button>
+    </div>
+  );
+
+  const MapCard = (
+    <div className={`sa-map-card${mapFull ? " sa-full" : ""}`}>
+      {!mapsReady && (
+        <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2 }}>
+          <div className="w-5 h-5 border-2 border-gray-200 border-t-gray-500 rounded-full animate-spin" />
+        </div>
+      )}
+
+      <AddressSearch mapRef={mapRef} mapReady={mapInitialized} onUseArea={createAreaFromResult} creatingArea={creatingArea} />
+      {mapInitialized && MapControls}
+
+      <div ref={mapContainerRef} style={{ width: "100%", height: "100%" }} />
+
+      {/* Drawing toolbar (bottom-center, above the support launcher) */}
+      {drawingMode && (
+        <div className="sa-mapbar">
+          <span style={{ fontSize: 13, color: "rgba(255,255,255,0.9)", lineHeight: 1.35 }}>
+            {drawVertCount < 3
+              ? `Tap the map to place points. (${drawVertCount} placed)`
+              : `${drawVertCount} points — tap the first point to close.`}
+          </span>
+          <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+            <button onClick={cancelDrawing}
+              style={{ fontSize: 13, color: "rgba(255,255,255,0.75)", background: "transparent", border: "1px solid rgba(255,255,255,0.22)", borderRadius: 8, padding: "7px 12px", cursor: "pointer" }}>
+              Cancel
+            </button>
+            {drawVertCount >= 3 && (
+              <button onClick={() => finishDrawRef.current?.()}
+                style={{ fontSize: 13, fontWeight: 600, color: "#101317", background: "#fff", border: "none", borderRadius: 8, padding: "7px 14px", cursor: "pointer" }}>
+                Finish
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Adjust-pins toolbar */}
+      {shapeEditing && (
+        <div className="sa-mapbar">
+          <span style={{ fontSize: 13, color: "rgba(255,255,255,0.9)", lineHeight: 1.35 }}>
+            Drag the dots to reshape <strong>{shapeEditing.name}</strong>
+          </span>
+          <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+            <button onClick={cancelShapeEdit}
+              style={{ fontSize: 13, color: "rgba(255,255,255,0.75)", background: "transparent", border: "1px solid rgba(255,255,255,0.22)", borderRadius: 8, padding: "7px 12px", cursor: "pointer" }}>
+              Cancel
+            </button>
+            <button onClick={saveShapeEdit}
+              style={{ fontSize: 13, fontWeight: 600, color: "#101317", background: "#fff", border: "none", borderRadius: 8, padding: "7px 14px", cursor: "pointer" }}>
+              Save shape
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   return (
-    <div className="p-6">
+    <div className="p-4 sm:p-6">
+      <style dangerouslySetInnerHTML={{ __html: SA_CSS }} />
 
       {/* Header */}
-      <div className="flex items-start justify-between gap-4 mb-4">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
         <div>
           <h1 className="page-title">Service Areas</h1>
-          <p style={{ fontSize: 13, color: "#6B7280", marginTop: 4 }}>Draw zones where you work and assign photographers to each area</p>
+          <p style={{ fontSize: 13, color: "#6B7280", marginTop: 4 }}>Map the zones you cover, assign photographers, and set per-zone travel fees.</p>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
           {isOwnerOrAdmin && (
             <>
-              <input ref={fileInputRef} type="file" accept=".json,.geojson" style={{ display: "none" }} onChange={handleGeoJSONImport} />
+              <input ref={fileInputRef} type="file" accept=".json,.geojson" style={{ display: "none" }} onChange={handleGeoJSONFile} />
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing || !mapInitialized}
-                style={{ height: 36, padding: "0 14px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 9, fontSize: 13, fontWeight: 500, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, opacity: importing || !mapInitialized ? 0.5 : 1 }}
+                style={{ height: 40, padding: "0 14px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 10, fontSize: 13, fontWeight: 500, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, opacity: importing || !mapInitialized ? 0.5 : 1 }}
                 onMouseEnter={e => { if (!importing && mapInitialized) e.currentTarget.style.borderColor = "#C7D2E8"; }}
                 onMouseLeave={e => e.currentTarget.style.borderColor = "#E9ECF0"}>
-                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                 </svg>
-                {importing ? "Importing…" : "Import GeoJSON"}
+                <span className="hidden xs:inline sm:inline">{importing ? "Importing…" : "Import GeoJSON"}</span>
               </button>
             </>
           )}
           {!drawingMode ? (
             <button onClick={startDrawing} disabled={!mapInitialized}
-              style={{ height: 36, padding: "0 16px", border: "1px solid #3486cf", background: "#3486cf", color: "#fff", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: !mapInitialized ? "not-allowed" : "pointer", display: "inline-flex", alignItems: "center", gap: 6, opacity: !mapInitialized ? 0.5 : 1 }}
+              style={{ height: 40, padding: "0 16px", border: "1px solid #3486cf", background: "#3486cf", color: "#fff", borderRadius: 10, fontSize: 13, fontWeight: 600, cursor: !mapInitialized ? "not-allowed" : "pointer", display: "inline-flex", alignItems: "center", gap: 6, opacity: !mapInitialized ? 0.5 : 1 }}
               onMouseEnter={e => { if (mapInitialized) e.currentTarget.style.background = "#2a6dab"; }}
               onMouseLeave={e => e.currentTarget.style.background = "#3486cf"}>
-              <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+              <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
               </svg>
               Draw New Zone
             </button>
           ) : (
             <button onClick={cancelDrawing}
-              style={{ height: 36, padding: "0 16px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 9, fontSize: 13, fontWeight: 500, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}>
+              style={{ height: 40, padding: "0 16px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 10, fontSize: 13, fontWeight: 500, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}>
               Cancel Drawing
             </button>
           )}
         </div>
       </div>
 
-      {/* Filter row */}
-      {assignableMembers.length > 0 && (
-        <div className="flex items-center gap-2 mb-4 flex-wrap">
-          <span style={{ fontSize: 10.5, fontWeight: 700, color: "#6B7280", letterSpacing: "0.08em", textTransform: "uppercase", marginRight: 4 }}>View:</span>
-          <button onClick={() => setFilterPhotog("all")}
-            style={{ height: 30, padding: "0 14px", borderRadius: 99, border: "1px solid", borderColor: filterPhotog === "all" ? "#3486cf" : "#E9ECF0", background: filterPhotog === "all" ? "#3486cf" : "#fff", color: filterPhotog === "all" ? "#fff" : "#4B5261", fontSize: 12, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center" }}>
-            All Zones
-          </button>
-          {assignableMembers.map(m => {
-            const on = filterPhotog === m.id;
-            return (
-              <button key={m.id} onClick={() => setFilterPhotog(m.id)}
-                style={{ height: 30, padding: "0 12px 0 6px", borderRadius: 99, border: "1px solid", borderColor: on ? "#3486cf" : "#E9ECF0", background: on ? "#3486cf" : "#fff", color: on ? "#fff" : "#4B5261", fontSize: 12, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 7 }}>
-                <div style={{ width: 22, height: 22, borderRadius: "50%", background: on ? "rgba(255,255,255,0.3)" : (m.color || "#6B7280"), color: "#fff", fontSize: 10, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                  {m.name?.[0]?.toUpperCase()}
-                </div>
-                {m.name}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {/* Toast */}
       {msg.text && (
-        <div style={{ padding: "8px 16px", borderRadius: 9, marginBottom: 14, fontSize: 13, background: msg.type === "warn" ? "#FEF3C7" : "#ECFDF5", border: `1px solid ${msg.type === "warn" ? "#FDE68A" : "#A7F3D0"}`, color: msg.type === "warn" ? "#92400E" : "#059669" }}>
+        <div style={{ padding: "9px 16px", borderRadius: 10, marginBottom: 14, fontSize: 13, background: msg.type === "warn" ? "#FEF3C7" : "#ECFDF5", border: `1px solid ${msg.type === "warn" ? "#FDE68A" : "#A7F3D0"}`, color: msg.type === "warn" ? "#92400E" : "#059669" }}>
           {msg.text}
         </div>
       )}
 
-      {/* Body: map + rail */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 320px", gap: 18, alignItems: "flex-start" }}
-        className="block lg:grid">
+      {/* Mobile tab switch (below lg) */}
+      <div className="lg:hidden" style={{ display: mapFull ? "none" : "flex", gap: 4, padding: 4, background: "#F1F5F9", borderRadius: 12, marginBottom: 14 }}>
+        <button className={`sa-tab${activeTab === "map" ? " on" : ""}`} onClick={() => setActiveTab("map")}>
+          <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+          </svg>
+          Map
+        </button>
+        <button className={`sa-tab${activeTab === "zones" ? " on" : ""}`} onClick={() => setActiveTab("zones")}>
+          <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+          Zones{zones.length > 0 ? ` (${zones.length})` : ""}
+        </button>
+      </div>
 
-        {/* Map column */}
-        <div>
-          {/* Drawing instructions banner */}
-          {drawingMode && (
-            <div style={{ marginBottom: 10, background: "#DBEAFE", border: "1px solid #93C5FD", color: "#1D4ED8", padding: "9px 14px", borderRadius: 9, fontSize: 12.5, fontWeight: 500, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0 }}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                {drawVertCount < 3
-                  ? `Click on the map to place points. (${drawVertCount} placed)`
-                  : `${drawVertCount} points placed — click the first point to close, or finish below.`}
-              </div>
-              {drawVertCount >= 3 && (
-                <button
-                  onClick={() => finishDrawRef.current?.()}
-                  style={{ height: 28, padding: "0 12px", border: "1px solid #3B82F6", background: "#3B82F6", color: "#fff", borderRadius: 7, fontSize: 12, fontWeight: 600, cursor: "pointer", flexShrink: 0 }}>
-                  Finish Shape
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Map card */}
-          <div style={{ position: "relative", height: 640, borderRadius: 14, overflow: "hidden", border: "1px solid #E9ECF0", background: "#E8E5DC" }}
-            className="h-[380px] sm:h-[520px] lg:h-[640px]">
-
-            {!mapsReady && (
-              <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2 }}>
-                <div className="w-5 h-5 border-2 border-gray-200 border-t-gray-500 rounded-full animate-spin" />
-              </div>
-            )}
-
-            <AddressSearch mapRef={mapRef} mapReady={mapInitialized} onUseArea={createAreaFromResult} creatingArea={creatingArea} />
-
-            {mapInitialized && !drawingMode && (
-              <div style={{ position: "absolute", top: 14, right: 14, display: "flex", flexDirection: "column", gap: 6, zIndex: 1001 }}>
-                {[
-                  { title: "Recenter", onClick: recenterMap, icon: (
-                    <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                    </svg>
-                  )},
-                  { title: "Zoom in",  onClick: () => mapRef.current?.zoomIn(), icon: (
-                    <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v12m6-6H6" />
-                    </svg>
-                  )},
-                  { title: "Zoom out", onClick: () => mapRef.current?.zoomOut(), icon: (
-                    <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M18 12H6" />
-                    </svg>
-                  )},
-                ].map(ctrl => (
-                  <button key={ctrl.title} title={ctrl.title} onClick={ctrl.onClick}
-                    style={{ width: 36, height: 36, background: "#fff", border: "1px solid #E9ECF0", borderRadius: 9, display: "flex", alignItems: "center", justifyContent: "center", color: "#475569", cursor: "pointer", boxShadow: "0 2px 6px rgba(15,23,42,0.06)" }}
-                    onMouseEnter={e => e.currentTarget.style.borderColor = "#C7D2E8"}
-                    onMouseLeave={e => e.currentTarget.style.borderColor = "#E9ECF0"}>
-                    {ctrl.icon}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div ref={mapContainerRef} style={{ width: "100%", height: "100%" }} />
-
-            {/* Adjust-pins control bar */}
-            {shapeEditing && (
-              <div style={{ position: "absolute", bottom: 14, left: "50%", transform: "translateX(-50%)", zIndex: 1002,
-                background: "#181B20", color: "#fff", borderRadius: 12, boxShadow: "0 12px 32px rgba(0,0,0,0.3)",
-                display: "flex", alignItems: "center", gap: 14, padding: "10px 14px" }}>
-                <span style={{ fontSize: 13, color: "rgba(255,255,255,0.85)" }}>
-                  Drag the dots to reshape <strong>{shapeEditing.name}</strong>
-                </span>
-                <button onClick={cancelShapeEdit}
-                  style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", background: "transparent", border: "1px solid rgba(255,255,255,0.2)", borderRadius: 8, padding: "6px 12px", cursor: "pointer" }}>
-                  Cancel
-                </button>
-                <button onClick={saveShapeEdit}
-                  style={{ fontSize: 13, fontWeight: 600, color: "#181B20", background: "#fff", border: "none", borderRadius: 8, padding: "6px 14px", cursor: "pointer" }}>
-                  Save shape
-                </button>
-              </div>
-            )}
-          </div>
+      {/* Body: map + rail. Two columns at lg+, tabbed single column below. */}
+      <div className="lg:grid lg:gap-5" style={{ gridTemplateColumns: "minmax(0,1fr) 320px", alignItems: "start" }}>
+        <div className={`${mapFull ? "block" : activeTab === "map" ? "block" : "hidden"} lg:block`}>
+          {MapCard}
         </div>
-
-        {/* Zone rail */}
-        <div className="mt-4 lg:mt-0">
-          <p style={{ fontSize: 11, fontWeight: 700, color: "#9CA3AF", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>
-            Zones ({sortedVisibleZones.length})
-          </p>
-
-          {loading && (
-            <div className="flex justify-center py-8">
-              <div className="w-4 h-4 border-2 border-gray-200 border-t-gray-500 rounded-full animate-spin" />
-            </div>
-          )}
-
-          {!loading && sortedVisibleZones.length === 0 && (
-            <div style={{ border: "1.5px dashed #E9ECF0", borderRadius: 14, padding: "32px 16px", textAlign: "center" }}>
-              <div style={{ width: 40, height: 40, borderRadius: 12, background: "#EEF4FA", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px" }}>
-                <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#3486cf" strokeWidth="1.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
-                </svg>
-              </div>
-              <p style={{ fontSize: 13, fontWeight: 600, color: "#6B7280", margin: 0 }}>
-                {filterPhotog === "all" ? "No zones yet." : "No zones for this photographer."}
-              </p>
-              <p style={{ fontSize: 12, color: "#9CA3AF", marginTop: 4 }}>
-                {filterPhotog === "all" ? 'Click "Draw New Zone" to start.' : "Draw a zone and assign them to it."}
-              </p>
-            </div>
-          )}
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {sortedVisibleZones.map(zone => {
-              const dotColor  = zone.type === "exclude" ? "#EF4444" : (zone.color || "#3B82F6");
-              const assigned  = (zone.assignedTo || []).map(uid => assignableMembers.find(m => m.id === uid)).filter(Boolean);
-              const isExclude = zone.type === "exclude";
-              return (
-                <div key={zone.id} onClick={() => setEditing(zone)}
-                  style={{ background: "#fff", border: "1px solid #E9ECF0", borderRadius: 12, padding: "12px 14px", cursor: "pointer", opacity: isExclude ? 0.92 : 1, transition: "all 0.15s" }}
-                  onMouseEnter={e => { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 4px 14px rgba(15,23,42,0.09)"; e.currentTarget.style.borderColor = "#C7D2E8"; }}
-                  onMouseLeave={e => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "none"; e.currentTarget.style.borderColor = "#E9ECF0"; }}>
-
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <span style={{ width: 10, height: 10, borderRadius: "50%", background: dotColor, flexShrink: 0, display: "inline-block" }} />
-                      <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: "#0F172A", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{zone.name}</p>
-                    </div>
-                  </div>
-
-                  <p style={{ margin: "0 0 8px 18px", fontSize: 11, fontWeight: 600, color: isExclude ? "#DC2626" : "#059669" }}>
-                    {isExclude ? "Excluded" : "Service area"}
-                  </p>
-
-                  {assigned.length > 0 ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: 18 }}>
-                      <div style={{ display: "flex" }}>
-                        {assigned.slice(0, 4).map((m, i) => (
-                          <div key={m.id} title={m.name}
-                            style={{ width: 20, height: 20, borderRadius: "50%", background: m.color || "#6B7280", color: "#fff", fontSize: 9, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", border: "1.5px solid #fff", marginLeft: i > 0 ? -6 : 0, zIndex: assigned.length - i, position: "relative" }}>
-                            {m.name?.[0]?.toUpperCase()}
-                          </div>
-                        ))}
-                      </div>
-                      <span style={{ fontSize: 11, color: "#9CA3AF" }}>{assigned.length} photographer{assigned.length !== 1 ? "s" : ""}</span>
-                    </div>
-                  ) : (
-                    <p style={{ margin: "0 0 0 18px", fontSize: 11, color: "#9CA3AF", fontStyle: "italic" }}>Unassigned</p>
-                  )}
-
-                  {zone.notes && (
-                    <p style={{ margin: "6px 0 0 18px", fontSize: 11.5, color: "#9CA3AF", fontStyle: "italic", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {zone.notes}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+        <div className={`${activeTab === "zones" ? "block" : "hidden"} lg:block`} style={{ display: mapFull ? "none" : undefined }}>
+          {RailContent}
         </div>
       </div>
 
@@ -1049,6 +1432,13 @@ export default function ServiceAreasPage() {
           onAdjustShape={startShapeEdit}
         />
       )}
+
+      <ImportPreviewModal
+        preview={importPreview}
+        importing={importing}
+        onConfirm={confirmImport}
+        onCancel={() => setImportPreview(null)}
+      />
     </div>
   );
 }
