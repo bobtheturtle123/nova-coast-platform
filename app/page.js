@@ -4,9 +4,9 @@ import LandingMobileNav from "@/components/LandingMobileNav";
 import { PLANS } from "@/lib/plans";
 
 export const metadata = {
-  title: "KyoriaOS | Real Estate Media Business Software",
+  title: "KyoriaOS | Real Estate Photography Business Software",
   description:
-    "KyoriaOS is the all-in-one business software for real estate photographers: booking, scheduling, gallery delivery, contracts, payments, and client portals, all connected.",
+    "The all-in-one business management platform for real estate photographers. Manage bookings, scheduling, payments, gallery delivery, CRM and agent marketing in one connected system.",
   alternates: { canonical: "https://kyoriaos.com/" },
 };
 
@@ -299,6 +299,7 @@ const JSON_LD = {
       "@type": "WebSite",
       "@id": "https://kyoriaos.com/#website",
       name: "KyoriaOS",
+      alternateName: "Kyoria OS",
       url: "https://kyoriaos.com",
       publisher: { "@id": "https://kyoriaos.com/#organization" },
     },
@@ -308,7 +309,7 @@ const JSON_LD = {
       applicationCategory: "BusinessApplication",
       operatingSystem: "Web",
       url: "https://kyoriaos.com",
-      description: "The complete business software for real estate media companies: booking, scheduling, gallery delivery, payments, property websites, and an agent portal — all connected.",
+      description: "The all-in-one business management platform for real estate photographers. Manage bookings, scheduling, payments, gallery delivery, CRM and agent marketing in one connected system.",
       offers: {
         "@type": "Offer",
         price: String(PLANS.solo.monthlyPrice),
@@ -582,21 +583,25 @@ export default function MarketingPage() {
               </div>
               <div>
                 <h4>Features</h4>
-                <a href="#features">Online booking</a>
-                <a href="#features">Gallery delivery</a>
-                <a href="#features">Property websites</a>
-                <a href="#features">Agent portal</a>
-                <a href="#features">Payments</a>
+                <Link href="/features/booking">Online booking</Link>
+                <Link href="/features/booking-scheduling">Booking &amp; scheduling</Link>
+                <Link href="/features/gallery-delivery">Gallery delivery</Link>
+                <Link href="/features/agent-portal">Agent portal</Link>
+                <Link href="/features/payments-automation">Payments</Link>
+                <Link href="/features">All features</Link>
               </div>
               <div>
                 <h4>Compare</h4>
                 <Link href="/compare/aryeo-vs-kyoria-os">vs Aryeo</Link>
                 <Link href="/compare/honeybook-vs-kyoria-os">vs HoneyBook</Link>
                 <Link href="/compare/spiro-vs-kyoria-os">vs Spiro</Link>
+                <Link href="/compare">All comparisons</Link>
               </div>
               <div>
                 <h4>Company</h4>
+                <Link href="/guides">Guides</Link>
                 <Link href="/blog">Blog</Link>
+                <Link href="/demo">Live demo</Link>
                 <Link href="/terms">Terms</Link>
                 <Link href="/privacy">Privacy</Link>
                 <Link href="/contact-sales">Contact</Link>
