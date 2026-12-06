@@ -312,6 +312,82 @@ export async function POST(req) {
           break;
         }
 
+        // Tenant bought a custom domain for a property website (Aryeo model).
+        // Payment funded the PLATFORM account; now register the domain through
+        // our Vercel account and attach it to the project. Idempotent; refunds
+        // and alerts the owner if registration fails.
+        if (type === "domainPurchase") {
+          const { listingId, domain } = session.metadata || {};
+          const orderRef = adminDb
+            .collection("tenants").doc(tenantId)
+            .collection("domainOrders").doc(session.id);
+          const orderSnap = await orderRef.get();
+          if (!orderSnap.exists) {
+            console.warn(`[stripe/webhook] domainPurchase has no order doc — session=${session.id}`);
+            break;
+          }
+          const order = orderSnap.data();
+          if (order.status === "completed") {
+            console.log(`[stripe/webhook] domainPurchase already completed — ${order.domain}`);
+            break;
+          }
+          try {
+            const { buyDomain, addDomainToProject } = await import("@/lib/vercelDomains");
+            await buyDomain({
+              domain: order.domain,
+              years: order.years || 1,
+              expectedPrice: order.priceUsd,
+              contact: order.contact,
+            });
+            await addDomainToProject(order.domain);
+
+            const now = new Date();
+            const expires = new Date(now);
+            expires.setFullYear(expires.getFullYear() + (order.years || 1));
+
+            await adminDb.collection("tenants").doc(tenantId).update({
+              customDomain: {
+                domain:          order.domain,
+                verified:        false, // flips true automatically once Vercel serves it
+                defaultBookingId: order.listingId || listingId || null,
+                listingId:       order.listingId || listingId || null,
+                source:          "vercel-registrar",
+                purchasedAt:     now.toISOString(),
+                expiresAt:       expires.toISOString(),
+                autoRenew:       false,
+                stripeSessionId: session.id,
+              },
+            });
+            await orderRef.update({ status: "completed", completedAt: now.toISOString() });
+            console.log(`[stripe/webhook] domain registered + attached — ${order.domain} (tenant=${tenantId})`);
+          } catch (err) {
+            console.error(`[stripe/webhook] domainPurchase FAILED for ${order.domain}:`, err?.message || err);
+            await orderRef.update({
+              status:   "failed",
+              error:    String(err?.message || err).slice(0, 500),
+              failedAt: new Date().toISOString(),
+            });
+            // We couldn't deliver the domain — refund the payment.
+            try {
+              if (session.payment_intent) {
+                await stripe.refunds.create({ payment_intent: session.payment_intent });
+                await orderRef.update({ refunded: true });
+              }
+            } catch (refundErr) {
+              console.error(`[stripe/webhook] domain refund failed — session=${session.id}:`, refundErr?.message || refundErr);
+            }
+            try {
+              const { sendCriticalAlert } = await import("@/lib/alerts");
+              await sendCriticalAlert({
+                type: "domain_purchase_failed",
+                tenantId,
+                message: `Domain registration failed for ${order.domain}: ${err?.message || err}. The Stripe payment has been refunded (verify in dashboard).`,
+              });
+            } catch {}
+          }
+          break;
+        }
+
         if (!bookingId) {
           console.warn(`[stripe/webhook] checkout.session.completed missing bookingId — session=${session.id} type=${type}`);
           break;

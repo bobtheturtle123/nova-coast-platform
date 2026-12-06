@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { auth } from "@/lib/firebase";
+import ListingDomainPanel from "@/components/dashboard/ListingDomainPanel";
 import Link from "next/link";
 import { useToast } from "@/components/Toast";
 import WorkflowStatusBadge from "@/components/WorkflowStatusBadge";
@@ -3393,6 +3394,9 @@ if (loading) return (
             </div>
 
             </div>{/* end 2-col grid */}
+
+            {/* Buy a Custom Domain (self-serve, auto-connected) */}
+            <ListingDomainPanel listingId={id} tenantSlug={tenantSlug} />
 
             <div className="flex items-center gap-4">
               <button onClick={savePropSite} disabled={savingPropSite} className="btn-primary px-8 py-3">

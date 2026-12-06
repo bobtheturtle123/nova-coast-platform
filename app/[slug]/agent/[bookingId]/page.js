@@ -124,11 +124,6 @@ export default async function AgentBookingPage({ params, searchParams }) {
   indexDocs(pkgSnap, "package");
   indexDocs(svcSnap, "service");
   indexDocs(addonSnap, "addon");
-  // Synthetic "custom-domain" add-on isn't in the addons collection.
-  const dc = tenant.customDomainCharge;
-  if (dc?.enabled && Number(dc.amount) > 0) {
-    catalogItem["custom-domain"] = { name: "Custom Website Domain", price: Math.round(Number(dc.amount)), type: "addon" };
-  }
 
   const tier         = getSqftTier(bookingData.squareFootage, tenant.pricingConfig);
   const itemOptions  = bookingData.itemOptions      || {};
