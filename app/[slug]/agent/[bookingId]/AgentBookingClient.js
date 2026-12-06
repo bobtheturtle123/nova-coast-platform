@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -12,7 +12,6 @@ import { formatPrice } from "@/lib/catalogUtils";
 const PrintStudio = dynamic(() => import("@/components/marketing/PrintStudio"), { ssr: false });
 import BrochureImagePicker from "@/components/brochure/BrochureImagePicker";
 import ListingEditor from "@/components/agent/ListingEditor";
-import CustomDomainCard from "@/components/agent/CustomDomainCard";
 
 const roundTo2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -45,18 +44,6 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
   const [tab,      setTab]      = useState("overview");
   const [copied,   setCopied]   = useState(null);
   const [marketingView, setMarketingView] = useState("hub"); // hub | website | brochure
-
-  // Returning from the Stripe custom-domain checkout (?tab=marketing&domain=…):
-  // land the agent back on the website editor where the domain card lives.
-  useEffect(() => {
-    try {
-      const sp = new URLSearchParams(window.location.search);
-      if (sp.get("tab") === "marketing" && sp.get("domain")) {
-        setTab("marketing");
-        setMarketingView("website");
-      }
-    } catch { /* ignore */ }
-  }, []);
   const [revisions,    setRevisions]    = useState(initialRevisions || []);
   const [revMsg,       setRevMsg]       = useState("");
   const [revSending,   setRevSending]   = useState(false);
@@ -521,9 +508,6 @@ export default function AgentBookingClient({ booking, invoice, gallery, branding
                 <div className="eyebrow" style={{ marginBottom: 10 }}>Share your site</div>
                 <LinkRow url={listingUrl} copyKey="pwurl" />
               </div>
-
-              {/* Connect a domain the agent already owns to this property website */}
-              <CustomDomainCard slug={slug} token={token} bookingId={booking.id} pw={pw} />
 
               {/* Hide specific photo categories from the public site */}
               {photoCategories.length >= 1 && (

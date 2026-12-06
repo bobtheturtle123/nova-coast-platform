@@ -328,7 +328,7 @@ export async function POST(req) {
         // Routing verification for checkout payments (deposit/balance links) —
         // retrieve the PI once; block finalization on any routing mismatch.
         let sessionPi = null;
-        if (["deposit", "balance", "customDomain"].includes(type)) {
+        if (["deposit", "balance"].includes(type)) {
           try {
             if (session.payment_intent) sessionPi = await stripe.paymentIntents.retrieve(session.payment_intent);
           } catch {}
@@ -418,29 +418,6 @@ export async function POST(req) {
           if (shouldNotify) {
             console.log(`[stripe/webhook] checkout balance confirmed — bookingId=${bookingId}`);
           }
-          break;
-        }
-
-        if (type === "customDomain") {
-          const domain = session.metadata?.domain || booking.propertyWebsite?.customDomain?.domain || null;
-          await adminDb.runTransaction(async (tx) => {
-            const snap = await tx.get(bookingRef);
-            if (!snap.exists) return;
-            const cd = snap.data().propertyWebsite?.customDomain;
-            if (!cd || cd.paid) return; // already handled, or nothing pending
-            tx.update(bookingRef, {
-              "propertyWebsite.customDomain": {
-                ...cd,
-                domain: domain || cd.domain,
-                paid: true,
-                status: "pending_setup",
-                paidAt: new Date().toISOString(),
-                stripeSessionId: session.id,
-              },
-            });
-          });
-          if (sessionPi) logPiActivity(tenantId, bookingId, booking, sessionPi, "customDomain", { sessionId: session.id, source: "stripe webhook (checkout)" });
-          console.log(`[stripe/webhook] custom domain fee paid — bookingId=${bookingId} domain=${domain}`);
           break;
         }
 
