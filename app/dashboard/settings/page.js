@@ -913,7 +913,7 @@ function ClientPortalBookingFormSelector({ initialSlug, showMsg }) {
     <div className="bg-gray-50 rounded-xl border border-gray-200 p-4 mb-4">
       <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Client portal “Book New Shoot” form</p>
       <p className="text-xs text-gray-400 mb-3">
-        Choose which booking form agents/clients get when they tap <strong>Book New Shoot</strong> inside their portal. Pick your niche’s form (e.g. Real Estate) so the right fields — like square footage — are collected. Edit the forms themselves in <strong>Booking Setup → Booking Forms</strong>.
+        Choose which booking form agents/clients get when they tap <strong>Book New Shoot</strong> inside their portal. Pick your niche’s form (e.g. Real Estate) so the right fields — like square footage — are collected. Edit the forms themselves in <strong>Products and Forms → Booking Forms</strong>.
       </p>
       <select
         value={slug}

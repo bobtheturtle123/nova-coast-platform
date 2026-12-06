@@ -80,7 +80,7 @@ const NAV = [
   },
   {
     href: "/dashboard/booking-setup",
-    label: "Booking Setup",
+    label: "Products and Forms",
     permKey: "canManageProducts",
     icon: (
       <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">

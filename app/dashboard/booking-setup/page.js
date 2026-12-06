@@ -51,7 +51,7 @@ function BookingSetupInner() {
       {/* Page heading */}
       <div style={{ marginBottom: 20 }}>
         <h1 style={{ fontSize: 29, fontWeight: 800, lineHeight: 1.15, letterSpacing: "-0.01em", margin: 0 }}>
-          Booking Setup
+          Products and Forms
         </h1>
         <p style={{ fontSize: 15, color: "#6B7280", marginTop: 6 }}>
           Manage what you sell and how customers book.
@@ -61,7 +61,7 @@ function BookingSetupInner() {
       {/* Primary section tabs */}
       <div
         role="tablist"
-        aria-label="Booking Setup sections"
+        aria-label="Products and Forms sections"
         style={{ display: "flex", gap: 2, marginBottom: 24, borderBottom: "1px solid var(--border-subtle, #E9ECF0)" }}
       >
         {TABS.map((t) => {
