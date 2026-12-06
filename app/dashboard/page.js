@@ -375,7 +375,7 @@ export default function DashboardHome() {
   const starterSteps = tenant ? [
     { id: "booking",     num: 1, done: !!((tenant.bookingConfig && Object.keys(tenant.bookingConfig).length > 0) || (tenant.pricingConfig && Object.keys(tenant.pricingConfig).length > 0)), label: "Booking settings",  desc: "Set your availability, time slots, and booking policies", href: "/dashboard/settings#settings-booking" },
     { id: "serviceArea", num: 2, done: zones.length > 0,                                                              label: "Service area",       desc: "Draw the zones where you accept shoots",                  href: "/dashboard/service-areas" },
-    { id: "products",    num: 3, done: hasProducts,                                                                   label: "Add services",       desc: "Create the packages and add-ons clients can book",        href: "/dashboard/products" },
+    { id: "products",    num: 3, done: hasProducts,                                                                   label: "Add services",       desc: "Create the packages and add-ons clients can book",        href: "/dashboard/booking-setup?section=catalog" },
     { id: "team",        num: 4, done: isSoloTenant || teamMembers.length > 0,                                        label: "Add team members",   desc: isSoloTenant ? "Upgrade to Studio to add teammates" : "Invite photographers, editors, and managers", href: isSoloTenant ? "/dashboard/billing" : "/dashboard/team", isSoloPlan: isSoloTenant },
   ] : [];
   const starterDone      = starterSteps.filter(s => s.done).length;
