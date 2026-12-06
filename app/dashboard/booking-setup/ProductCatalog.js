@@ -268,11 +268,11 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
   };
 
   return (
-    <div className="modal-backdrop">
+    <div className="modal-backdrop z-[60] p-0 sm:p-4">
       <div className="absolute inset-0" onClick={onClose} />
-      <div className="modal-card relative w-full max-w-[1080px] h-[92vh] flex flex-col">
+      <div className="modal-card relative w-full max-w-[1080px] h-[100dvh] sm:h-[92vh] rounded-none sm:rounded-[18px] flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between gap-4 px-5 sm:px-7 py-4 flex-shrink-0 border-b border-gray-100">
+        <div className="flex items-center justify-between gap-4 px-4 sm:px-7 py-3.5 sm:py-4 flex-shrink-0 border-b border-gray-100" style={{ paddingTop: "max(0.875rem, env(safe-area-inset-top))" }}>
           <div className="flex items-center gap-3 min-w-0">
             <span className="inline-flex items-center h-6 px-2.5 rounded-full text-[11px] font-semibold tracking-wide flex-shrink-0"
               style={{ background: `color-mix(in srgb, ${accent} 13%, transparent)`, color: accent }}>
@@ -286,7 +286,7 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
             </div>
           </div>
           <button onClick={onClose} aria-label="Close"
-            className="text-gray-400 hover:text-gray-600 w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 text-xl leading-none transition-colors flex-shrink-0">×</button>
+            className="text-gray-400 hover:text-gray-600 w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg hover:bg-gray-100 text-2xl leading-none transition-colors flex-shrink-0">×</button>
         </div>
 
         {/* Body — type-specific editor workspace */}
@@ -296,19 +296,21 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
         {type === "retainers" && <RetainerEditor ctx={ctx} />}
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 px-5 sm:px-7 py-3.5 flex-shrink-0 border-t border-gray-100 bg-white">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-7 py-3 sm:py-3.5 flex-shrink-0 border-t border-gray-100 bg-white"
+          style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
           {item ? (
             <button onClick={handleDelete} disabled={deleting}
-              className="text-sm text-red-500 hover:text-red-700 disabled:opacity-50">
-              {deleting ? "Deleting…" : `Delete ${TYPE_META[type].singular.toLowerCase()}`}
+              className="text-sm text-red-500 hover:text-red-700 disabled:opacity-50 min-h-[44px] px-1">
+              <span className="hidden sm:inline">{deleting ? "Deleting…" : `Delete ${TYPE_META[type].singular.toLowerCase()}`}</span>
+              <span className="sm:hidden">{deleting ? "Deleting…" : "Delete"}</span>
             </button>
           ) : <div />}
-          <div className="flex gap-3">
-            <button onClick={onClose} className="btn-outline px-4 py-2 text-sm">Cancel</button>
+          <div className="flex gap-2 sm:gap-3">
+            <button onClick={onClose} className="btn-outline px-4 py-2 text-sm min-h-[44px]">Cancel</button>
             <button onClick={handleSave} disabled={saving || !form.name.trim()}
-              className="inline-flex items-center justify-center font-medium px-6 py-2 text-sm rounded-lg text-white transition-all active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
+              className="inline-flex items-center justify-center font-medium px-5 sm:px-6 py-2 min-h-[44px] text-sm rounded-lg text-white transition-all active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
               style={{ background: accent }}>
-              {saving ? "Saving…" : item ? "Save changes" : `Create ${TYPE_META[type].singular.toLowerCase()}`}
+              {saving ? "Saving…" : item ? "Save changes" : <span><span className="hidden sm:inline">Create {TYPE_META[type].singular.toLowerCase()}</span><span className="sm:hidden">Create</span></span>}
             </button>
           </div>
         </div>
@@ -476,12 +478,30 @@ function ProductPreview({ form, type }) {
 }
 
 // At-a-glance status summary for the right rail (and mobile top strip).
-function StatusSummary({ ctx }) {
+function StatusSummary({ ctx, compact = false }) {
   const { form, type, categories } = ctx;
   const rows = [["Price", priceSummary(form, type)]];
   if (type !== "retainers" && !form.tiered && form.duration) rows.push(["Duration", `${form.duration} min`]);
   rows.push(["Photos / videos", form.mediaUrls.length ? `${form.mediaUrls.length}` : "None"]);
   if (categories.length) rows.push(["Form categories", form.categories.length ? `${form.categories.length} tagged` : "All forms"]);
+  if (compact) {
+    return (
+      <div className="min-w-0">
+        <p className="text-[14px] font-semibold text-[#0F172A] truncate">{form.name?.trim() || "Untitled"}</p>
+        <p className="text-[13px] font-medium mt-0.5" style={{ color: ctx.accent }}>{priceSummary(form, type)}</p>
+        <div className="flex flex-wrap gap-1.5 mt-2">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full"
+            style={{ background: form.active ? "#dcfce7" : "#f3f4f6", color: form.active ? "#15803d" : "#6b7280" }}>
+            <span className="w-1.5 h-1.5 rounded-full" style={{ background: form.active ? "#22c55e" : "#9ca3af" }} />
+            {form.active ? "Active" : "Hidden"}
+          </span>
+          {form.featured && type !== "retainers" && (
+            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full" style={{ background: "#fef3c7", color: "#b45309" }}>★ Featured</span>
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <div>
       <p className="label-field mb-2">At a glance</p>
@@ -519,12 +539,12 @@ function EditorWorkspace({ ctx, sections }) {
   const current = sections.find((s) => s.key === active) || sections[0];
   return (
     <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-      <nav className="flex md:flex-col gap-1 flex-shrink-0 md:w-52 px-3 py-2.5 md:py-5 overflow-x-auto md:overflow-y-auto border-b md:border-b-0 md:border-r border-gray-100">
+      <nav className="flex md:flex-col gap-1.5 md:gap-1 flex-shrink-0 md:w-52 px-3 py-2.5 md:py-5 overflow-x-auto md:overflow-y-auto border-b md:border-b-0 md:border-r border-gray-100 [-webkit-overflow-scrolling:touch]">
         {sections.map((s) => {
           const on = s.key === active;
           return (
             <button key={s.key} type="button" onClick={() => setActive(s.key)}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium whitespace-nowrap flex-shrink-0 transition-colors"
+              className="flex items-center gap-2.5 rounded-xl md:rounded-lg px-3.5 md:px-3 py-2.5 md:py-2 min-h-[44px] md:min-h-0 text-left text-[13px] font-medium whitespace-nowrap flex-shrink-0 transition-colors"
               style={on
                 ? { background: `color-mix(in srgb, ${accent} 12%, transparent)`, color: accent }
                 : { color: "#64748b" }}>
@@ -535,10 +555,14 @@ function EditorWorkspace({ ctx, sections }) {
         })}
       </nav>
 
-      <main className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-8 py-6">
-        <div className="md:hidden mb-6 grid grid-cols-[1fr_1.15fr] gap-3 items-start">
-          <ProductPreview form={ctx.form} type={ctx.type} />
-          <StatusSummary ctx={ctx} />
+      <main className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6">
+        <div className="md:hidden mb-5 flex items-center gap-3 rounded-2xl border border-gray-100 bg-gray-50/70 p-3">
+          <div className="w-20 flex-shrink-0">
+            <ProductPreview form={ctx.form} type={ctx.type} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <StatusSummary ctx={ctx} compact />
+          </div>
         </div>
         <div className="max-w-xl">
           <h3 className="text-[15px] font-semibold text-[#0F172A] mb-5">{current.label}</h3>
@@ -634,36 +658,36 @@ function MediaField({ ctx }) {
       {form.mediaUrls.length > 0 && (
         <div className="flex gap-2 flex-wrap mb-3">
           {form.mediaUrls.map((url, idx) => (
-            <div key={url + idx} className="relative w-20 h-20 rounded-lg overflow-hidden border-2 group"
+            <div key={url + idx} className="relative w-[88px] h-[88px] sm:w-20 sm:h-20 rounded-lg overflow-hidden border-2 group"
               style={{ borderColor: idx === 0 ? "#3486cf" : "#e5e7eb" }}>
               {url.match(/\.(mp4|mov|webm)$/i)
                 ? <video src={url} className="w-full h-full object-cover" />
                 : <img src={url} alt="" className="w-full h-full object-cover" />
               }
               {idx === 0 && (
-                <div className="absolute bottom-0 left-0 right-0 bg-[#3486cf]/70 text-white text-[9px] text-center py-0.5 font-semibold tracking-wide">
+                <div className="absolute bottom-0 left-0 right-0 bg-[#3486cf]/70 text-white text-[9px] text-center py-0.5 font-semibold tracking-wide pointer-events-none z-10">
                   COVER
                 </div>
               )}
-              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1">
-                <div className="flex gap-1">
+              <div className="absolute inset-0 bg-black/45 sm:bg-black/50 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1">
+                <div className="flex gap-1.5">
                   <button type="button" onClick={() => moveMedia(idx, idx - 1)} disabled={idx === 0}
-                    className="w-5 h-5 bg-white/20 hover:bg-white/40 text-white rounded text-xs disabled:opacity-30 flex items-center justify-center">
+                    className="w-7 h-7 sm:w-6 sm:h-6 bg-white/25 hover:bg-white/40 text-white rounded text-sm disabled:opacity-30 flex items-center justify-center">
                     ←
                   </button>
                   <button type="button" onClick={() => moveMedia(idx, idx + 1)} disabled={idx === form.mediaUrls.length - 1}
-                    className="w-5 h-5 bg-white/20 hover:bg-white/40 text-white rounded text-xs disabled:opacity-30 flex items-center justify-center">
+                    className="w-7 h-7 sm:w-6 sm:h-6 bg-white/25 hover:bg-white/40 text-white rounded text-sm disabled:opacity-30 flex items-center justify-center">
                     →
                   </button>
                 </div>
                 {idx !== 0 && (
                   <button type="button" onClick={() => setCover(idx)}
-                    className="text-[9px] text-white/90 bg-[#3486cf]/60 hover:bg-[#3486cf] px-1.5 py-0.5 rounded font-semibold tracking-wide">
+                    className="text-[10px] text-white/95 bg-[#3486cf]/70 hover:bg-[#3486cf] px-2 py-1 rounded font-semibold tracking-wide">
                     Set Cover
                   </button>
                 )}
                 <button type="button" onClick={() => removeMedia(idx)}
-                  className="text-[9px] text-white/80 hover:text-red-300">
+                  className="text-[10px] text-white/85 hover:text-red-300 px-2 py-0.5">
                   Remove
                 </button>
               </div>
@@ -793,12 +817,12 @@ function PricingSection({ ctx, modes, retainer = false, showDeposit = false }) {
     <div className="space-y-5">
       {/* Mode picker — only when more than one mode is offered */}
       {!retainer && modes.length > 1 && (
-        <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${modes.length}, minmax(0, 1fr))` }}>
+        <div className="grid grid-cols-1 gap-2 sm:[grid-template-columns:var(--mode-cols)]" style={{ "--mode-cols": `repeat(${modes.length}, minmax(0, 1fr))` }}>
           {modes.map((m) => {
             const on = mode === m;
             return (
               <button key={m} type="button" onClick={() => setPriceMode(m)}
-                className="px-3 py-2.5 rounded-lg border text-left transition-colors"
+                className="px-3.5 py-3 sm:py-2.5 min-h-[44px] rounded-lg border text-left transition-colors"
                 style={on
                   ? { borderColor: accent, background: `color-mix(in srgb, ${accent} 7%, transparent)` }
                   : { borderColor: "var(--border)" }}>
@@ -856,19 +880,19 @@ function PricingSection({ ctx, modes, retainer = false, showDeposit = false }) {
         <div className="space-y-3">
           <div className="space-y-2">
             {form.quantityOptions.map((opt, i) => (
-              <div key={i} className="flex items-center gap-2">
+              <div key={i} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-gray-100 p-2 sm:p-0 sm:border-0">
                 <input type="text" value={opt.label} onChange={setOption(i, "label")}
                   placeholder="Option label — e.g. 3 photos" className="input-field flex-1 text-sm" />
                 <div className="flex items-center gap-1">
                   <span className="text-gray-400 text-sm">$</span>
                   <input type="number" value={opt.price} onChange={setOption(i, "price")} min="0" step="0.01"
-                    placeholder="0" className="input-field py-1.5 text-sm w-24" />
+                    placeholder="0" className="input-field py-1.5 text-sm flex-1 sm:flex-none sm:w-24" />
+                  <button type="button" onClick={() => removeOption(i)} disabled={form.quantityOptions.length <= 1}
+                    title="Remove option"
+                    className="text-gray-300 hover:text-red-500 disabled:opacity-30 w-10 h-10 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg hover:bg-gray-50 text-xl leading-none flex-shrink-0">
+                    ×
+                  </button>
                 </div>
-                <button type="button" onClick={() => removeOption(i)} disabled={form.quantityOptions.length <= 1}
-                  title="Remove option"
-                  className="text-gray-300 hover:text-red-500 disabled:opacity-30 w-7 h-7 flex items-center justify-center rounded-lg hover:bg-gray-50 text-lg leading-none">
-                  ×
-                </button>
               </div>
             ))}
           </div>
@@ -908,11 +932,11 @@ function PayRateSection({ ctx }) {
             const tiers = getActiveTiers(pricingConfig);
             if (tiers.length === 0) return null;
             return (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {tiers.map((tier) => (
-                  <div key={tier.name}>
-                    <label className="block text-xs text-gray-500 mb-1">{tier.label || tier.name}</label>
-                    <div className="flex items-center gap-1">
+                  <div key={tier.name} className="flex items-center justify-between gap-3 sm:block">
+                    <label className="block text-xs text-gray-500 sm:mb-1">{tier.label || tier.name}</label>
+                    <div className="flex items-center gap-1 flex-shrink-0 w-32 sm:w-full">
                       <span className="text-gray-400 text-sm">$</span>
                       <input type="number" value={form.payRateTiers[tier.name] || ""}
                         onChange={(e) => setForm((f) => ({ ...f, payRateTiers: { ...f.payRateTiers, [tier.name]: Number(e.target.value) || 0 } }))}
@@ -983,16 +1007,16 @@ function DurationSection({ ctx }) {
             const tiers = getActiveTiers(pricingConfig);
             if (tiers.length === 0) return <p className="text-xs text-gray-400">No tiers configured — set up tiers in Settings first.</p>;
             return (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {tiers.map((tier) => (
-                  <div key={tier.name}>
-                    <label className="block text-xs text-gray-500 mb-1">
+                  <div key={tier.name} className="flex items-center justify-between gap-3 sm:block">
+                    <label className="block text-xs text-gray-500 sm:mb-1">
                       {tier.label || tier.name}
                       <span className="text-gray-400 ml-1">
                         ({tier.max === 999999 ? "unlimited+" : `to ${(tier.max || 0).toLocaleString()}`})
                       </span>
                     </label>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 flex-shrink-0 w-32 sm:w-full">
                       <input type="number" value={form.durationTiers[tier.name] || ""}
                         onChange={(e) => setForm((f) => ({ ...f, durationTiers: { ...f.durationTiers, [tier.name]: Number(e.target.value) || 0 } }))}
                         min="0" max="480" step="15" className="input-field py-1.5 text-sm w-full" placeholder="min" />
@@ -1206,7 +1230,7 @@ function ProductRow({ item, type, extraInfo, onEdit, onToggleActive, onDuplicate
 
   const [hovered, setHovered] = useState(false);
   return (
-    <div className="flex items-center gap-4 px-4 py-3 transition-colors"
+    <div className="flex items-center gap-3 sm:gap-4 px-3 sm:px-4 py-3 transition-colors"
       style={{
         borderBottom: "1px solid var(--border-subtle)",
         background: dropTarget ? "rgb(52 134 207 / 0.08)" : hovered ? "rgb(15 23 42 / 0.022)" : "transparent",
@@ -1272,18 +1296,24 @@ function ProductRow({ item, type, extraInfo, onEdit, onToggleActive, onDuplicate
           {item.description && (
             <p className="text-xs text-gray-400 truncate mt-0.5">{stripMarkdown(item.description)}</p>
           )}
+          {/* Mobile-only meta line: price + extra info folded in (desktop shows them as columns) */}
+          <div className="sm:hidden mt-1 flex items-center gap-2 flex-wrap">
+            <span className="text-[13px] font-semibold text-[#3486cf]">{fromPrice}</span>
+            {extraInfo && <span className="text-[11px] text-gray-400">· {extraInfo}</span>}
+            {item.active === false && <span className="text-[11px] text-gray-400">· Hidden</span>}
+          </div>
         </div>
       </button>
 
-      {/* Extra info column */}
-      <div className="w-32 flex-shrink-0 text-right">
+      {/* Extra info column (desktop) */}
+      <div className="hidden sm:block w-32 flex-shrink-0 text-right">
         {extraInfo && (
           <span className="text-xs text-gray-400">{extraInfo}</span>
         )}
       </div>
 
-      {/* Price — hover to see each tier / option price */}
-      <div className="relative flex-shrink-0 w-28 text-right group/price">
+      {/* Price — hover to see each tier / option price (desktop) */}
+      <div className="relative flex-shrink-0 w-28 text-right group/price hidden sm:block">
         <p className={`text-sm font-semibold text-[#3486cf] ${priceBreakdown.length > 0 ? "cursor-help border-b border-dashed border-[#3486cf]/30 inline-block" : ""}`}>
           {fromPrice}
         </p>
@@ -1303,22 +1333,23 @@ function ProductRow({ item, type, extraInfo, onEdit, onToggleActive, onDuplicate
       </div>
 
       {/* Active toggle */}
-      <div
+      <button type="button" aria-label={item.active !== false ? "Active — tap to hide" : "Hidden — tap to show"}
         onClick={() => onToggleActive(item)}
-        className={`relative w-9 h-5 rounded-full transition-colors cursor-pointer flex-shrink-0 ${item.active !== false ? "bg-[#3486cf]" : "bg-gray-300"}`}
-      >
-        <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${item.active !== false ? "translate-x-4" : "translate-x-0.5"}`} />
-      </div>
+        className="flex-shrink-0 flex items-center justify-center w-11 h-11 sm:w-9 sm:h-11 -mr-1 sm:mr-0">
+        <span className={`relative block w-9 h-5 rounded-full transition-colors ${item.active !== false ? "bg-[#3486cf]" : "bg-gray-300"}`}>
+          <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${item.active !== false ? "translate-x-4" : "translate-x-0.5"}`} />
+        </span>
+      </button>
 
       {/* Actions */}
       <div className="flex gap-1.5 flex-shrink-0">
         <button onClick={() => onDuplicate(item)}
           title="Duplicate"
-          className="text-xs font-medium text-[#0F172A] border border-gray-300 px-2.5 py-1.5 rounded-xl hover:bg-gray-50 hover:border-gray-400 transition-colors">
+          className="hidden sm:inline-flex text-xs font-medium text-[#0F172A] border border-gray-300 px-2.5 py-1.5 rounded-xl hover:bg-gray-50 hover:border-gray-400 transition-colors">
           Copy
         </button>
         <button onClick={() => onEdit(item)}
-          className="text-xs text-[#3486cf] border border-[#3486cf]/20 px-3 py-1.5 rounded-xl hover:bg-[#3486cf]/5">
+          className="text-xs text-[#3486cf] border border-[#3486cf]/20 px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 inline-flex items-center rounded-xl hover:bg-[#3486cf]/5">
           Edit
         </button>
       </div>
@@ -2023,12 +2054,12 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
         <div>
           <h2 style={{ fontSize: 20, fontWeight: 700, lineHeight: 1.2 }}>Product Catalog</h2>
           <p className="page-subtitle" style={{ marginTop: 2 }}>Customize the packages, services, add-ons, and retainers that appear on your booking page</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {current.length > 0 && (
             selectMode ? (
               <button onClick={exitSelectMode}
@@ -2077,19 +2108,20 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
         </div>
       </div>
 
-      {/* Type tabs — segmented control; active color matches each type's editor accent */}
-      <div className="inline-flex gap-1 mb-5 overflow-x-auto whitespace-nowrap p-1 rounded-xl bg-gray-100/70 max-w-full">
+      {/* Type tabs — segmented control; full-width grid on mobile (no horizontal overflow),
+          inline segmented pill on desktop. Active color matches each type's editor accent. */}
+      <div className="grid grid-cols-4 sm:inline-flex gap-1 mb-5 p-1 rounded-xl bg-gray-100/70 max-w-full">
         {Object.entries(TYPE_META).map(([type, meta]) => {
           const on = activeType === type;
           const accent = EDITOR_ACCENTS[type] || "var(--color-primary)";
           return (
             <button key={type} onClick={() => { setActiveType(type); setSearch(""); }}
-              className="flex-shrink-0 px-4 py-2 text-[13px] font-semibold rounded-lg transition-colors"
+              className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-0 min-h-[44px] px-1.5 sm:px-4 py-1.5 sm:py-2 text-[12px] sm:text-[13px] font-semibold rounded-lg transition-colors text-center leading-tight"
               style={on
                 ? { background: "#fff", color: accent, boxShadow: "0 1px 2px rgb(15 23 42 / 0.08)" }
                 : { color: "#64748b" }}>
               {meta.label}
-              <span className="ml-1.5 text-xs" style={{ opacity: 0.55 }}>{items[type].length}</span>
+              <span className="sm:ml-1.5 text-[11px] sm:text-xs" style={{ opacity: 0.55 }}>{items[type].length}</span>
             </button>
           );
         })}
@@ -2106,7 +2138,7 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
           placeholder={`Search ${TYPE_META[activeType].label.toLowerCase()}…`}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="input-field pl-9 text-sm"
+          className="input-field pl-9 text-sm w-full"
         />
       </div>
 
@@ -2211,8 +2243,8 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
 
       {/* Product list */}
       <div className="card-section overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center gap-4 px-4 py-2 text-xs text-gray-400 uppercase tracking-[0.06em] font-medium"
+        {/* Header (desktop columns only — mobile records carry their own inline meta) */}
+        <div className="hidden sm:flex items-center gap-4 px-4 py-2 text-xs text-gray-400 uppercase tracking-[0.06em] font-medium"
           style={{ background: "var(--bg-subtle)", borderBottom: "1px solid var(--border-subtle)" }}>
           <div className="w-12 flex-shrink-0" />
           <div className="flex-1">Product</div>

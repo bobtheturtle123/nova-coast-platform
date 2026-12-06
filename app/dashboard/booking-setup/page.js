@@ -47,7 +47,7 @@ function BookingSetupInner() {
   }
 
   return (
-    <div style={{ padding: "28px 24px", maxWidth: 1440, margin: "0 auto" }}>
+    <div style={{ padding: "24px clamp(16px, 4vw, 24px)", maxWidth: 1440, margin: "0 auto" }}>
       {/* Page heading */}
       <div style={{ marginBottom: 20 }}>
         <h1 style={{ fontSize: 29, fontWeight: 800, lineHeight: 1.15, letterSpacing: "-0.01em", margin: 0 }}>

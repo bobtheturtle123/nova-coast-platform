@@ -858,8 +858,76 @@ const DEFAULT_TIERS = [
   { name: "Small",  label: "Under 2,500 sqft",   max: 2500 },
   { name: "Medium", label: "2,501 – 4,000 sqft", max: 4000 },
   { name: "Large",  label: "4,001 – 6,000 sqft", max: 6000 },
-  { name: "XL",     label: "6,000+ sqft",         max: 999999 },
+  { name: "XL",     label: "6,001+ sqft",         max: 999999 },
 ];
+
+/**
+ * Client-portal "Book New Shoot" form selector.
+ *
+ * This is the SINGLE home for this preference — it lives here in
+ * Settings → Client Portal & Delivery and is intentionally NOT duplicated in
+ * Booking Setup → Booking Forms. Self-contained: fetches the tenant's active
+ * forms and PATCHes tenant.portalBookingFormSlug, so it doesn't entangle the
+ * main Settings form state.
+ */
+function ClientPortalBookingFormSelector({ initialSlug, showMsg }) {
+  const [forms, setForms]   = useState([]);
+  const [slug, setSlug]     = useState(initialSlug || "");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => { setSlug(initialSlug || ""); }, [initialSlug]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        if (isDemo()) return;
+        const token = await auth.currentUser?.getIdToken();
+        if (!token) return;
+        const res = await fetch("/api/dashboard/forms", { headers: { Authorization: `Bearer ${token}` } });
+        if (!res.ok) return;
+        const d = await res.json();
+        if (!cancelled) setForms(Array.isArray(d.forms) ? d.forms.filter((f) => f.active) : []);
+      } catch { /* non-critical */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  async function save(nextSlug) {
+    setSlug(nextSlug);
+    setSaving(true);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const res = await fetch("/api/dashboard/tenant", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ portalBookingFormSlug: nextSlug || "" }),
+      });
+      if (res.ok) showMsg?.(nextSlug ? "Client-portal form updated" : "Client portal set to default catalog");
+      else showMsg?.("Could not update client-portal form");
+    } catch { showMsg?.("Could not update client-portal form"); }
+    setSaving(false);
+  }
+
+  return (
+    <div className="bg-gray-50 rounded-xl border border-gray-200 p-4 mb-4">
+      <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Client portal “Book New Shoot” form</p>
+      <p className="text-xs text-gray-400 mb-3">
+        Choose which booking form agents/clients get when they tap <strong>Book New Shoot</strong> inside their portal. Pick your niche’s form (e.g. Real Estate) so the right fields — like square footage — are collected. Edit the forms themselves in <strong>Booking Setup → Booking Forms</strong>.
+      </p>
+      <select
+        value={slug}
+        disabled={saving}
+        onChange={(e) => save(e.target.value)}
+        className="input-field w-full sm:max-w-xs disabled:opacity-60">
+        <option value="">Default catalog (/book)</option>
+        {forms.map((f) => (
+          <option key={f.id} value={f.slug}>{f.name}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
 
 export default function SettingsPage() {
   const toast = useToast();
@@ -1653,7 +1721,7 @@ export default function SettingsPage() {
         if (!isDefaultRangeLabel(t.label)) return t; // leave custom labels alone
         const isUnlimited = !(Number(t.max) > 0) || Number(t.max) >= 999999;
         let label;
-        if (isUnlimited) label = `${Number(converted[i - 1]?.max || 0).toLocaleString()}+ ${w}`;
+        if (isUnlimited) label = `${(Number(converted[i - 1]?.max || 0) + 1).toLocaleString()}+ ${w}`;
         else if (i === 0) label = `Under ${Number(t.max).toLocaleString()} ${w}`;
         else label = `${(Number(converted[i - 1].max) + 1).toLocaleString()} – ${Number(t.max).toLocaleString()} ${w}`;
         return { ...t, label };
@@ -2175,6 +2243,11 @@ export default function SettingsPage() {
             className="text-xs text-[#3486cf] border border-[#3486cf]/20 px-2 py-1 rounded hover:bg-[#3486cf]/5">Open</a>
         </div>
       </div>
+      )}
+
+      {show("clientportal") && (
+      /* Client-portal booking form selector — the single home for this preference */
+      <ClientPortalBookingFormSelector initialSlug={tenant?.portalBookingFormSlug || ""} showMsg={showMsg} />
       )}
 
       {show("booking") && (
