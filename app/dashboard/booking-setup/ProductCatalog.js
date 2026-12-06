@@ -5,7 +5,7 @@ import { auth } from "@/lib/firebase";
 import { useToast } from "@/components/Toast";
 import { isDemo, getDemoProducts } from "@/lib/demoData";
 import AryeoImport from "@/components/dashboard/AryeoImport";
-import { getActiveTiers } from "@/lib/catalogUtils";
+import { getActiveTiers, depositLabel, getMeasurementUnitLabel } from "@/lib/catalogUtils";
 import { stripMarkdown } from "@/components/RichText";
 import RichTextEditor from "@/components/RichTextEditor";
 
@@ -50,7 +50,7 @@ function intervalLabel(v) {
 }
 
 // ─── Product edit form ────────────────────────────────────────────────────────
-function ProductForm({ item, type: initialType, allServices, allPackages, allAddons, teamMembers, pricingConfig, categories = [], onSave, onDelete, onClose }) {
+function ProductForm({ item, type: initialType, allServices, allPackages, allAddons, teamMembers, pricingConfig, tenant, categories = [], onSave, onDelete, onClose }) {
   const [type, setType] = useState(initialType);
   const [form, setForm] = useState(() => ({
     name:         item?.name         || "",
@@ -267,530 +267,27 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
         </div>
 
         <div className="px-8 py-7 space-y-7">
-          {/* Type selector — only when creating new */}
-          {!item && (
-            <div>
-              <label className="label-field">Item Type</label>
-              <div className="flex gap-2">
-                {Object.entries(TYPE_META).map(([t, meta]) => (
-                  <button key={t} type="button" onClick={() => setType(t)}
-                    className={`flex-1 py-2 rounded-lg border text-sm font-medium transition-colors ${
-                      type === t
-                        ? "border-[#3486cf] bg-[#3486cf] text-white shadow-sm"
-                        : "border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100"
-                    }`}>
-                    {meta.singular}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Preview */}
-          <div className="flex gap-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
-            <div className="w-20 h-20 rounded-lg bg-gray-200 overflow-hidden flex-shrink-0">
-              {form.mediaUrls[0]
-                ? <img src={form.mediaUrls[0]} alt="" className="w-full h-full object-cover" />
-                : <div className="w-full h-full flex items-center justify-center text-2xl opacity-30">🏠</div>
-              }
-            </div>
-            <div className="min-w-0">
-              <p className="font-semibold text-[#0F172A] truncate">{form.name || "Product Name"}</p>
-              {form.tagline && <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{form.tagline}</p>}
-              {!form.tagline && form.description && (
-                <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{form.description}</p>
-              )}
-              <p className="text-sm font-semibold text-[#0F172A] mt-1">
-                {type === "retainers"
-                  ? `${fmtMoney(Number(form.price))} / ${{ month: "month", quarter: "quarter", year: "year" }[form.billingInterval] || "month"}`
-                  : form.quantityMode
-                    ? (() => { const pv = form.quantityOptions.map((o) => Number(o.price)).filter((v) => v > 0); return pv.length > 0 ? `From ${fmtMoney(Math.min(...pv))}` : "Set option prices below"; })()
-                    : form.tiered
-                      ? (() => { const tv = Object.values(form.priceTiers).filter(v => v > 0); return tv.length > 0 ? `From ${fmtMoney(Math.min(...tv))}` : "Set tier prices below"; })()
-                      : fmtMoney(Number(form.price))}
-              </p>
-            </div>
-          </div>
-
-          {/* Core fields */}
-          <div>
-            <label className="label-field">Title</label>
-            <input type="text" value={form.name} onChange={field("name")} className="input-field w-full" placeholder="Product name" />
-          </div>
-
-          <div>
-            <label className="label-field">Description</label>
-            <RichTextEditor
-              value={form.description}
-              onChange={(md) => setForm((f) => ({ ...f, description: md }))}
-              placeholder="Describe what this includes…"
-            />
-            <p className="text-xs text-gray-400 mt-1">Formatting here is exactly how clients will see it. Ctrl+Z undoes changes.</p>
-          </div>
-
-          {/* Booking-form categories */}
-          {categories.length > 0 && (
-            <div>
-              <label className="label-field">Form Categories</label>
-              <p className="text-xs text-gray-400 mb-2">Tag this product so category-filtered booking forms can include it. Untagged products appear in every form.</p>
-              <div className="flex flex-wrap gap-2">
-                {categories.map((c) => {
-                  const on = form.categories.includes(c.key);
-                  return (
-                    <button key={c.key} type="button" onClick={() => toggleCategory(c.key)}
-                      className={`h-8 px-3 rounded-full border text-[12.5px] font-semibold transition-colors ${
-                        on ? "border-[#3486cf] bg-[#3486cf] text-white" : "border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50"
-                      }`}>
-                      {c.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Retainer: billing interval */}
-          {type === "retainers" && (
-            <div>
-              <label className="label-field">Billing Interval</label>
-              <div className="flex gap-2">
-                {BILLING_INTERVALS.map((b) => (
-                  <button key={b.value} type="button" onClick={() => setForm((f) => ({ ...f, billingInterval: b.value }))}
-                    className={`flex-1 py-2 rounded-lg border text-sm font-medium transition-colors ${
-                      form.billingInterval === b.value
-                        ? "border-[#3486cf] bg-[#3486cf] text-white"
-                        : "border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50"
-                    }`}>
-                    {b.label}
-                  </button>
-                ))}
-              </div>
-              <p className="text-xs text-gray-400 mt-1.5">Clients will be charged on this schedule. A Stripe Price is created automatically.</p>
-            </div>
-          )}
-
-          {/* Media upload */}
-          <details className="border border-gray-200 rounded-lg" open={form.mediaUrls.length > 0}>
-            <summary className="flex items-center justify-between px-4 py-3 cursor-pointer select-none hover:bg-gray-50 rounded-lg">
-              <span className="text-sm font-medium text-[#0F172A]">
-                Photos / Videos
-                {form.mediaUrls.length > 0 && <span className="ml-2 text-xs text-gray-400">{form.mediaUrls.length} added</span>}
-              </span>
-              <span className="text-xs text-gray-400">optional</span>
-            </summary>
-            <div className="px-4 pb-4 pt-2 border-t border-gray-100">
-            <input ref={fileInputRef} type="file" multiple
-              accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm"
-              className="hidden" onChange={handleMediaUpload} />
-            {form.mediaUrls.length > 0 && (
-              <div className="flex gap-2 flex-wrap mb-3">
-                {form.mediaUrls.map((url, idx) => (
-                  <div key={url + idx} className="relative w-20 h-20 rounded-lg overflow-hidden border-2 group"
-                    style={{ borderColor: idx === 0 ? "#3486cf" : "#e5e7eb" }}>
-                    {url.match(/\.(mp4|mov|webm)$/i)
-                      ? <video src={url} className="w-full h-full object-cover" />
-                      : <img src={url} alt="" className="w-full h-full object-cover" />
-                    }
-                    {idx === 0 && (
-                      <div className="absolute bottom-0 left-0 right-0 bg-[#3486cf]/70 text-white text-[9px] text-center py-0.5 font-semibold tracking-wide">
-                        COVER
-                      </div>
-                    )}
-                    {/* Controls overlay */}
-                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1">
-                      {/* Reorder arrows */}
-                      <div className="flex gap-1">
-                        <button type="button" onClick={() => moveMedia(idx, idx - 1)} disabled={idx === 0}
-                          className="w-5 h-5 bg-white/20 hover:bg-white/40 text-white rounded text-xs disabled:opacity-30 flex items-center justify-center">
-                          ←
-                        </button>
-                        <button type="button" onClick={() => moveMedia(idx, idx + 1)} disabled={idx === form.mediaUrls.length - 1}
-                          className="w-5 h-5 bg-white/20 hover:bg-white/40 text-white rounded text-xs disabled:opacity-30 flex items-center justify-center">
-                          →
-                        </button>
-                      </div>
-                      {idx !== 0 && (
-                        <button type="button" onClick={() => setCover(idx)}
-                          className="text-[9px] text-white/90 bg-[#3486cf]/60 hover:bg-[#3486cf] px-1.5 py-0.5 rounded font-semibold tracking-wide">
-                          Set Cover
-                        </button>
-                      )}
-                      <button type="button" onClick={() => removeMedia(idx)}
-                        className="text-[9px] text-white/80 hover:text-red-300">
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading}
-              className="btn-outline text-sm px-4 py-2 flex items-center gap-2">
-              {uploading
-                ? <><div className="w-3 h-3 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" /> Uploading…</>
-                : <><svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg> Upload Photos or Video</>
-              }
-            </button>
-            <p className="text-xs text-gray-400 mt-1">First image is the cover. Images and videos only.</p>
-            {uploadError && <p className="text-xs text-red-500 mt-1">{uploadError}</p>}
-            </div>
-          </details>
-
-          {/* Package-specific: included services (collapsed) + featured */}
-          {type === "packages" && (
-            <>
-              <details className="border border-gray-200 rounded-lg">
-                <summary className="flex items-center justify-between px-4 py-3 cursor-pointer select-none hover:bg-gray-50 rounded-lg">
-                  <span className="text-sm font-medium text-[#0F172A]">
-                    Included services
-                    {form.includes.length > 0 && (
-                      <span className="ml-2 text-xs text-gray-400">{form.includes.length} selected</span>
-                    )}
-                  </span>
-                  <svg className="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
-                </summary>
-                <div className="px-4 pb-4 pt-1">
-                  <p className="text-xs text-gray-500 mb-2">
-                    Optional. Tick the individual services this package bundles together (e.g. Photography + Drone + Twilight).
-                    This is just for your reference and to show clients what&apos;s included — it doesn&apos;t change the package price.
-                  </p>
-                  <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden">
-                    {allServices.length > 0 && (
-                      <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide px-4 pt-2.5 pb-1 bg-gray-50">Services</p>
-                    )}
-                    {allServices.map((svc) => (
-                      <label key={svc.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 cursor-pointer">
-                        <input type="checkbox" checked={form.includes.includes(svc.id)}
-                          onChange={() => toggleService(svc.id)} className="rounded" />
-                        <span className="text-sm text-[#0F172A]">{svc.name}</span>
-                      </label>
-                    ))}
-                    {allAddons?.length > 0 && (
-                      <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide px-4 pt-2.5 pb-1 bg-gray-50">Add-ons</p>
-                    )}
-                    {(allAddons || []).map((ad) => (
-                      <label key={ad.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 cursor-pointer">
-                        <input type="checkbox" checked={form.includes.includes(ad.id)}
-                          onChange={() => toggleService(ad.id)} className="rounded" />
-                        <span className="text-sm text-[#0F172A]">{ad.name}</span>
-                      </label>
-                    ))}
-                    {allServices.length === 0 && (allAddons?.length || 0) === 0 && (
-                      <p className="text-xs text-gray-400 px-4 py-3">No services or add-ons yet — add them first to include them.</p>
-                    )}
-                  </div>
-                </div>
-              </details>
-              <div className="flex items-center gap-3">
-                <input type="checkbox" id="featured" checked={form.featured} onChange={field("featured")} className="rounded" />
-                <label htmlFor="featured" className="text-sm font-medium text-[#0F172A] cursor-pointer">
-                  Mark as featured / Most Popular
-                </label>
-              </div>
-            </>
-          )}
-
-          {/* Addon dependencies — shown only for add-ons type */}
-          {type === "addons" && (allServices.length > 0 || allPackages?.length > 0) && (
-            <div>
-              <label className="label-field">Show only when these are selected</label>
-              <p className="text-xs text-gray-400 mb-2">Leave blank to always show this add-on.</p>
-              <div className="border border-gray-200 rounded-xl divide-y divide-gray-100">
-                {allPackages?.length > 0 && (
-                  <div className="px-4 py-2 bg-gray-50">
-                    <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5">Packages</p>
-                    <div className="space-y-1">
-                      {allPackages.map((pkg) => (
-                        <label key={pkg.id} className="flex items-center gap-2.5 cursor-pointer py-0.5">
-                          <input type="checkbox" checked={form.showWith.includes(pkg.id)}
-                            onChange={() => toggleShowWith(pkg.id)} className="rounded" />
-                          <span className="text-sm text-[#0F172A]">{pkg.name}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {allServices.length > 0 && (
-                  <div className="px-4 py-2">
-                    <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5">Services</p>
-                    <div className="space-y-1">
-                      {allServices.map((svc) => (
-                        <label key={svc.id} className="flex items-center gap-2.5 cursor-pointer py-0.5">
-                          <input type="checkbox" checked={form.showWith.includes(svc.id)}
-                            onChange={() => toggleShowWith(svc.id)} className="rounded" />
-                          <span className="text-sm text-[#0F172A]">{svc.name}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Pricing */}
-          <details className="border border-gray-200 rounded-lg" open>
-            <summary className="flex items-center justify-between px-4 py-3 cursor-pointer select-none hover:bg-gray-50 rounded-lg">
-              <span className="text-sm font-medium text-[#0F172A]">
-                Pricing{type === "retainers" ? ` — billed ${intervalLabel(form.billingInterval).toLowerCase()}` : ""}
-              </span>
-            </summary>
-            <div className="px-4 pb-5 pt-4 border-t border-gray-100 space-y-4">
-              {/* Pricing mode — retainers are always flat (billed per interval). */}
-              {type !== "retainers" && (() => {
-                const mode = form.quantityMode ? "quantity" : form.tiered ? "tiers" : "flat";
-                const opts = [
-                  ["flat",     "Flat price",  "One set price"],
-                  ["tiers",    "By size",     "Price per sq ft tier"],
-                  ["quantity", "By quantity", "Fixed-price options"],
-                ];
-                return (
-                  <div className="grid grid-cols-3 gap-2">
-                    {opts.map(([m, label, sub]) => (
-                      <button key={m} type="button" onClick={() => setPriceMode(m)}
-                        className={`px-3 py-2.5 rounded-lg border text-left transition-colors ${
-                          mode === m ? "border-[#3486cf] bg-[#3486cf]/5 ring-1 ring-[#3486cf]/20" : "border-gray-200 hover:border-gray-300"
-                        }`}>
-                        <span className={`block text-sm font-semibold ${mode === m ? "text-[#3486cf]" : "text-[#0F172A]"}`}>{label}</span>
-                        <span className="block text-[11px] text-gray-400 mt-0.5 leading-tight">{sub}</span>
-                      </button>
-                    ))}
-                  </div>
-                );
-              })()}
-
-              {/* FLAT (also all retainers) */}
-              {(type === "retainers" || (!form.tiered && !form.quantityMode)) && (
-                <div className="flex items-center gap-2 pt-1">
-                  <span className="text-gray-400">$</span>
-                  <input type="number" value={form.price} onChange={field("price")} min="0" step="0.01"
-                    className="input-field w-40" />
-                  {type === "retainers" && <span className="text-xs text-gray-400">per {intervalLabel(form.billingInterval).toLowerCase().replace("ly", "")}</span>}
-                </div>
-              )}
-
-              {/* BY SIZE — per-tier prices */}
-              {type !== "retainers" && form.tiered && (() => {
-                const tiers = getActiveTiers(pricingConfig);
-                if (tiers.length === 0) {
-                  return <p className="text-xs text-amber-600">Configure pricing tiers in Settings → Pricing Tiers first.</p>;
-                }
-                return (
-                  <div>
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Price per tier</p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                      {tiers.map((tier) => (
-                        <div key={tier.name}>
-                          <label className="block text-xs text-gray-500 mb-1">
-                            {tier.label || tier.name}
-                            <span className="text-gray-400 ml-1">
-                              ({(!tier.max || tier.max >= 999999) ? "unlimited" : `to ${Number(tier.max).toLocaleString()}`})
-                            </span>
-                          </label>
-                          <div className="flex items-center gap-1">
-                            <span className="text-gray-400 text-sm">$</span>
-                            <input type="number" value={form.priceTiers[tier.name] || ""}
-                              onChange={(e) => setForm((f) => ({ ...f, priceTiers: { ...f.priceTiers, [tier.name]: Number(e.target.value) || 0 } }))}
-                              min="0" step="0.01" className="input-field py-1.5 text-sm w-full" placeholder="0" />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* BY QUANTITY — discrete fixed-price options */}
-              {type !== "retainers" && form.quantityMode && (
-                <div className="space-y-3">
-                  <p className="text-xs text-gray-500 leading-relaxed">
-                    Offer set quantity choices, each with its own total price. Customers pick one on the booking page
-                    (e.g. <span className="font-medium text-gray-600">1 Photo — $40</span>, <span className="font-medium text-gray-600">3 Photos — $100</span>).
-                  </p>
-                  <div className="space-y-2">
-                    {form.quantityOptions.map((opt, i) => (
-                      <div key={i} className="flex items-center gap-2">
-                        <input type="text" value={opt.label} onChange={setOption(i, "label")}
-                          placeholder="Option label — e.g. 3 Photos"
-                          className="input-field flex-1 text-sm" />
-                        <div className="flex items-center gap-1">
-                          <span className="text-gray-400 text-sm">$</span>
-                          <input type="number" value={opt.price} onChange={setOption(i, "price")} min="0" step="0.01"
-                            placeholder="0" className="input-field py-1.5 text-sm w-24" />
-                        </div>
-                        <button type="button" onClick={() => removeOption(i)} disabled={form.quantityOptions.length <= 1}
-                          title="Remove option"
-                          className="text-gray-300 hover:text-red-500 disabled:opacity-30 w-7 h-7 flex items-center justify-center rounded-lg hover:bg-gray-50 text-lg leading-none">
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                  <button type="button" onClick={addOption}
-                    className="text-sm font-medium text-[#3486cf] hover:text-[#2a6ba8] flex items-center gap-1">
-                    <span className="text-base leading-none">+</span> Add option
-                  </button>
-                  <p className="text-[11px] text-gray-400">The lowest-priced option shows as the “From” price on your list and booking cards.</p>
-                </div>
-              )}
-            </div>
-          </details>
-
-          {/* Photographer pay rate — collapsed by default — not applicable to retainers */}
-          {type !== "retainers" && <details className="border border-gray-200 rounded-lg">
-            <summary className="flex items-center justify-between px-4 py-3 cursor-pointer select-none hover:bg-gray-50 rounded-lg">
-              <span className="text-sm font-medium text-[#0F172A]">Photographer Pay Rate</span>
-              <span className="text-xs text-gray-400">optional</span>
-            </summary>
-            <div className="px-4 pb-4 pt-2 border-t border-gray-100 space-y-3">
-              <p className="text-xs text-gray-500">
-                Flat pay per booking for this {TYPE_META[type].singular.toLowerCase()}. Leave blank to use the global hourly rate.
-              </p>
-              {!form.tiered ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-gray-400">$</span>
-                  <input type="number" value={form.payRate} min="0" step="0.01" placeholder="e.g. 80"
-                    onChange={(e) => setForm((f) => ({ ...f, payRate: e.target.value }))}
-                    className="input-field w-40" />
-                  <span className="text-xs text-gray-400">per booking</span>
-                </div>
-              ) : (
-                (() => {
-                  const tiers = getActiveTiers(pricingConfig);
-                  if (tiers.length === 0) return null;
-                  return (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                      {tiers.map((tier) => (
-                        <div key={tier.name}>
-                          <label className="block text-xs text-gray-500 mb-1">{tier.label || tier.name}</label>
-                          <div className="flex items-center gap-1">
-                            <span className="text-gray-400 text-sm">$</span>
-                            <input type="number" value={form.payRateTiers[tier.name] || ""}
-                              onChange={(e) => setForm((f) => ({ ...f, payRateTiers: { ...f.payRateTiers, [tier.name]: Number(e.target.value) || 0 } }))}
-                              min="0" step="0.01" className="input-field py-1.5 text-sm w-full" placeholder="0" />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })()
-              )}
-            </div>
-          </details>}
-
-          {/* Photographer assignment */}
-          {type !== "retainers" && teamMembers?.length > 0 && (
-            <details className="border border-gray-200 rounded-lg">
-              <summary className="flex items-center justify-between px-4 py-3 cursor-pointer select-none hover:bg-gray-50 rounded-lg">
-                <span className="text-sm font-medium text-[#0F172A]">
-                  Assigned Photographers
-                  {form.assignedPhotographers.length > 0 && <span className="ml-2 text-xs text-gray-400">{form.assignedPhotographers.length} selected</span>}
-                </span>
-                <span className="text-xs text-gray-400">optional</span>
-              </summary>
-              <div className="px-4 pb-4 pt-2 border-t border-gray-100">
-              <p className="text-xs text-gray-400 mb-2">Only these photographers will be assigned to this service. Leave blank for all.</p>
-              <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden">
-                {teamMembers.map((m) => (
-                  <label key={m.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.assignedPhotographers.includes(m.id)}
-                      onChange={() => togglePhotographer(m.id)}
-                      className="rounded border-gray-300 text-[#3486cf]"
-                    />
-                    <div className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0"
-                      style={{ background: m.color || "#6B7280" }}>
-                      {m.name?.[0]?.toUpperCase()}
-                    </div>
-                    <span className="text-sm text-[#0F172A]">{m.name}</span>
-                  </label>
-                ))}
-              </div>
-              </div>
-            </details>
-          )}
-
-          {/* Duration — wrapped in accordion for services and packages */}
-          {(type === "services" || type === "packages") && (
-            <details className="border border-gray-200 rounded-lg">
-              <summary className="flex items-center justify-between px-4 py-3 cursor-pointer select-none hover:bg-gray-50 rounded-lg">
-                <div>
-                  <span className="text-sm font-medium text-[#0F172A]">Appointment Duration</span>
-                  {!form.tiered && form.duration ? (
-                    <span className="ml-2 text-xs text-gray-400">
-                      {Math.floor(Number(form.duration) / 60) > 0 ? `${Math.floor(Number(form.duration) / 60)}h ` : ""}{Number(form.duration) % 60 > 0 ? `${Number(form.duration) % 60}m` : ""}
-                    </span>
-                  ) : null}
-                </div>
-                <span className="text-xs text-gray-400">optional</span>
-              </summary>
-              <div className="px-4 pb-4 pt-2 border-t border-gray-100">
-                <p className="text-xs text-gray-500 mb-3">
-                  How long this {TYPE_META[type].singular.toLowerCase()} takes. Used to calculate appointment end times and suggest duration when booking.
-                  {form.tiered ? " Set per property size since pricing is tiered." : ""}
-                </p>
-                {!form.tiered ? (
-                  <div className="flex items-center gap-2">
-                    <input type="number" value={form.duration} min="0" max="480" step="15"
-                      onChange={field("duration")}
-                      className="input-field w-28" placeholder="e.g. 90" />
-                    <span className="text-xs text-gray-400">min</span>
-                    {form.duration && (
-                      <span className="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded">
-                        ≈ {Math.floor(Number(form.duration) / 60) > 0 ? `${Math.floor(Number(form.duration) / 60)}h ` : ""}{Number(form.duration) % 60 > 0 ? `${Number(form.duration) % 60}m` : ""}
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  (() => {
-                    const tiers = getActiveTiers(pricingConfig);
-                    if (tiers.length === 0) return <p className="text-xs text-gray-400">No tiers configured — set up tiers in Settings first.</p>;
-                    return (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                        {tiers.map((tier) => (
-                          <div key={tier.name}>
-                            <label className="block text-xs text-gray-500 mb-1">
-                              {tier.label || tier.name}
-                              <span className="text-gray-400 ml-1">
-                                ({tier.max === 999999 ? "unlimited+" : `to ${(tier.max || 0).toLocaleString()}`})
-                              </span>
-                            </label>
-                            <div className="flex items-center gap-1">
-                              <input type="number" value={form.durationTiers[tier.name] || ""}
-                                onChange={(e) => setForm((f) => ({ ...f, durationTiers: { ...f.durationTiers, [tier.name]: Number(e.target.value) || 0 } }))}
-                                min="0" max="480" step="15" className="input-field py-1.5 text-sm w-full" placeholder="min" />
-                              <span className="text-xs text-gray-400 flex-shrink-0">min</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })()
-                )}
-              </div>
-            </details>
-          )}
-
-          {/* Twilight flag — for services/packages */}
-          {(type === "services" || type === "packages") && (
-            <div className="flex items-center gap-3 pt-1">
-              <input type="checkbox" id="isTwilight" checked={form.isTwilight || false}
-                onChange={(e) => setForm((f) => ({ ...f, isTwilight: e.target.checked }))}
-                className="rounded" />
-              <label htmlFor="isTwilight" className="text-sm text-[#0F172A] cursor-pointer">
-                Twilight service — triggers sunset-timed second appointment on booking
-              </label>
-            </div>
-          )}
-
-          {/* Active toggle */}
-          <div className="flex items-center gap-3 pt-1">
-            <input type="checkbox" id="active" checked={form.active} onChange={field("active")} className="rounded" />
-            <label htmlFor="active" className="text-sm text-[#0F172A] cursor-pointer">
-              Active — show on booking page
-            </label>
-          </div>
+          {(() => {
+            // All form state + handlers stay here in ProductForm (one save path);
+            // each purpose-built editor just arranges the shared pieces for its type.
+            const ctx = {
+              item, type, form, setForm, field, pricingConfig, tenant, categories,
+              allServices, allPackages, allAddons, teamMembers,
+              fileInputRef, uploading, uploadError, handleMediaUpload, removeMedia, moveMedia, setCover,
+              setPriceMode, setOption, addOption, removeOption,
+              toggleCategory, toggleService, toggleShowWith, togglePhotographer,
+            };
+            return (
+              <>
+                {!item && <TypePicker type={type} setType={setType} />}
+                <ProductPreview form={form} type={type} />
+                {type === "packages"  && <PackageEditor  ctx={ctx} />}
+                {type === "services"  && <ServiceEditor  ctx={ctx} />}
+                {type === "addons"    && <AddonEditor    ctx={ctx} />}
+                {type === "retainers" && <RetainerEditor ctx={ctx} />}
+              </>
+            );
+          })()}
         </div>
 
         <div className="px-6 py-4 border-t border-gray-200 flex items-center justify-between sticky bottom-0 bg-white">
@@ -820,6 +317,700 @@ function fmtMoney(v) {
     minimumFractionDigits: n % 1 !== 0 ? 2 : 0,
     maximumFractionDigits: 2,
   }).format(n);
+}
+
+// ─── Shared editor building blocks ──────────────────────────────────────────
+// Every product editor (Package / Service / Add-on / Retainer) is composed from
+// these pieces + a type-specific selection below, instead of one do-everything
+// modal. Each takes the shared `ctx` (form state + handlers) from ProductForm so
+// save/validation logic stays in one place and behavior is identical per type.
+
+/**
+ * A read-only view of a setting this product INHERITS from the studio's Settings,
+ * with a contextual shortcut to edit it at its source. Never duplicates a writer
+ * and never hardcodes the value — it shows the actual effective config.
+ */
+function InheritedSetting({ label, value, section, linkText = "Edit in Settings", note }) {
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5">
+      <svg className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+      </svg>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">{label}</span>
+          <a href={`/dashboard/settings?section=${section}`}
+            className="text-xs font-semibold text-[#3486cf] hover:underline whitespace-nowrap">{linkText} →</a>
+        </div>
+        <p className="text-sm text-[#0F172A] mt-0.5">{value}</p>
+        {note && <p className="text-[11px] text-gray-400 mt-0.5 leading-snug">{note}</p>}
+      </div>
+    </div>
+  );
+}
+
+function TypePicker({ type, setType }) {
+  return (
+    <div>
+      <label className="label-field">Item Type</label>
+      <div className="flex gap-2">
+        {Object.entries(TYPE_META).map(([t, meta]) => (
+          <button key={t} type="button" onClick={() => setType(t)}
+            className={`flex-1 py-2 rounded-lg border text-sm font-medium transition-colors ${
+              type === t
+                ? "border-[#3486cf] bg-[#3486cf] text-white shadow-sm"
+                : "border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100"
+            }`}>
+            {meta.singular}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ProductPreview({ form, type }) {
+  return (
+    <div className="flex gap-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
+      <div className="w-20 h-20 rounded-lg bg-gray-200 overflow-hidden flex-shrink-0">
+        {form.mediaUrls[0]
+          ? <img src={form.mediaUrls[0]} alt="" className="w-full h-full object-cover" />
+          : <div className="w-full h-full flex items-center justify-center text-2xl opacity-30">🏠</div>
+        }
+      </div>
+      <div className="min-w-0">
+        <p className="font-semibold text-[#0F172A] truncate">{form.name || "Product Name"}</p>
+        {form.tagline && <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{form.tagline}</p>}
+        {!form.tagline && form.description && (
+          <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{form.description}</p>
+        )}
+        <p className="text-sm font-semibold text-[#0F172A] mt-1">
+          {type === "retainers"
+            ? `${fmtMoney(Number(form.price))} / ${{ month: "month", quarter: "quarter", year: "year" }[form.billingInterval] || "month"}`
+            : form.quantityMode
+              ? (() => { const pv = form.quantityOptions.map((o) => Number(o.price)).filter((v) => v > 0); return pv.length > 0 ? `From ${fmtMoney(Math.min(...pv))}` : "Set option prices below"; })()
+              : form.tiered
+                ? (() => { const tv = Object.values(form.priceTiers).filter(v => v > 0); return tv.length > 0 ? `From ${fmtMoney(Math.min(...tv))}` : "Set tier prices below"; })()
+                : fmtMoney(Number(form.price))}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function CoreFields({ ctx }) {
+  const { form, field, setForm } = ctx;
+  return (
+    <>
+      <div>
+        <label className="label-field">Title</label>
+        <input type="text" value={form.name} onChange={field("name")} className="input-field w-full" placeholder="Product name" />
+      </div>
+      <div>
+        <label className="label-field">Description</label>
+        <RichTextEditor
+          value={form.description}
+          onChange={(md) => setForm((f) => ({ ...f, description: md }))}
+          placeholder="Describe what this includes…"
+        />
+        <p className="text-xs text-gray-400 mt-1">Formatting here is exactly how clients will see it. Ctrl+Z undoes changes.</p>
+      </div>
+    </>
+  );
+}
+
+function CategoriesField({ ctx }) {
+  const { categories, form, toggleCategory } = ctx;
+  if (!categories.length) return null;
+  return (
+    <div>
+      <label className="label-field">Form Categories</label>
+      <p className="text-xs text-gray-400 mb-2">Tag this product so category-filtered booking forms can include it. Untagged products appear in every form.</p>
+      <div className="flex flex-wrap gap-2">
+        {categories.map((c) => {
+          const on = form.categories.includes(c.key);
+          return (
+            <button key={c.key} type="button" onClick={() => toggleCategory(c.key)}
+              className={`h-8 px-3 rounded-full border text-[12.5px] font-semibold transition-colors ${
+                on ? "border-[#3486cf] bg-[#3486cf] text-white" : "border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50"
+              }`}>
+              {c.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function RetainerBilling({ ctx }) {
+  const { form, setForm } = ctx;
+  return (
+    <div>
+      <label className="label-field">Billing Interval</label>
+      <div className="flex gap-2">
+        {BILLING_INTERVALS.map((b) => (
+          <button key={b.value} type="button" onClick={() => setForm((f) => ({ ...f, billingInterval: b.value }))}
+            className={`flex-1 py-2 rounded-lg border text-sm font-medium transition-colors ${
+              form.billingInterval === b.value
+                ? "border-[#3486cf] bg-[#3486cf] text-white"
+                : "border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50"
+            }`}>
+            {b.label}
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-gray-400 mt-1.5">Clients will be charged on this schedule. A Stripe Price is created automatically. Editing this plan later never changes clients already subscribed — it only updates the price new subscribers pay.</p>
+    </div>
+  );
+}
+
+function MediaField({ ctx }) {
+  const { form, fileInputRef, uploading, uploadError, handleMediaUpload, removeMedia, moveMedia, setCover } = ctx;
+  return (
+    <details className="border border-gray-200 rounded-lg" open={form.mediaUrls.length > 0}>
+      <summary className="flex items-center justify-between px-4 py-3 cursor-pointer select-none hover:bg-gray-50 rounded-lg">
+        <span className="text-sm font-medium text-[#0F172A]">
+          Photos / Videos
+          {form.mediaUrls.length > 0 && <span className="ml-2 text-xs text-gray-400">{form.mediaUrls.length} added</span>}
+        </span>
+        <span className="text-xs text-gray-400">optional</span>
+      </summary>
+      <div className="px-4 pb-4 pt-2 border-t border-gray-100">
+      <input ref={fileInputRef} type="file" multiple
+        accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm"
+        className="hidden" onChange={handleMediaUpload} />
+      {form.mediaUrls.length > 0 && (
+        <div className="flex gap-2 flex-wrap mb-3">
+          {form.mediaUrls.map((url, idx) => (
+            <div key={url + idx} className="relative w-20 h-20 rounded-lg overflow-hidden border-2 group"
+              style={{ borderColor: idx === 0 ? "#3486cf" : "#e5e7eb" }}>
+              {url.match(/\.(mp4|mov|webm)$/i)
+                ? <video src={url} className="w-full h-full object-cover" />
+                : <img src={url} alt="" className="w-full h-full object-cover" />
+              }
+              {idx === 0 && (
+                <div className="absolute bottom-0 left-0 right-0 bg-[#3486cf]/70 text-white text-[9px] text-center py-0.5 font-semibold tracking-wide">
+                  COVER
+                </div>
+              )}
+              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1">
+                <div className="flex gap-1">
+                  <button type="button" onClick={() => moveMedia(idx, idx - 1)} disabled={idx === 0}
+                    className="w-5 h-5 bg-white/20 hover:bg-white/40 text-white rounded text-xs disabled:opacity-30 flex items-center justify-center">
+                    ←
+                  </button>
+                  <button type="button" onClick={() => moveMedia(idx, idx + 1)} disabled={idx === form.mediaUrls.length - 1}
+                    className="w-5 h-5 bg-white/20 hover:bg-white/40 text-white rounded text-xs disabled:opacity-30 flex items-center justify-center">
+                    →
+                  </button>
+                </div>
+                {idx !== 0 && (
+                  <button type="button" onClick={() => setCover(idx)}
+                    className="text-[9px] text-white/90 bg-[#3486cf]/60 hover:bg-[#3486cf] px-1.5 py-0.5 rounded font-semibold tracking-wide">
+                    Set Cover
+                  </button>
+                )}
+                <button type="button" onClick={() => removeMedia(idx)}
+                  className="text-[9px] text-white/80 hover:text-red-300">
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading}
+        className="btn-outline text-sm px-4 py-2 flex items-center gap-2">
+        {uploading
+          ? <><div className="w-3 h-3 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" /> Uploading…</>
+          : <><svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg> Upload Photos or Video</>
+        }
+      </button>
+      <p className="text-xs text-gray-400 mt-1">First image is the cover. Images and videos only.</p>
+      {uploadError && <p className="text-xs text-red-500 mt-1">{uploadError}</p>}
+      </div>
+    </details>
+  );
+}
+
+function IncludedServicesSection({ ctx }) {
+  const { form, field, allServices, allAddons, toggleService } = ctx;
+  return (
+    <>
+      <details className="border border-gray-200 rounded-lg">
+        <summary className="flex items-center justify-between px-4 py-3 cursor-pointer select-none hover:bg-gray-50 rounded-lg">
+          <span className="text-sm font-medium text-[#0F172A]">
+            Included services
+            {form.includes.length > 0 && (
+              <span className="ml-2 text-xs text-gray-400">{form.includes.length} selected</span>
+            )}
+          </span>
+          <svg className="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </summary>
+        <div className="px-4 pb-4 pt-1">
+          <p className="text-xs text-gray-500 mb-2">
+            Optional. Tick the individual services this package bundles together (e.g. Photography + Drone + Twilight).
+            This is just for your reference and to show clients what&apos;s included — it doesn&apos;t change the package price.
+          </p>
+          <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden">
+            {allServices.length > 0 && (
+              <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide px-4 pt-2.5 pb-1 bg-gray-50">Services</p>
+            )}
+            {allServices.map((svc) => (
+              <label key={svc.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 cursor-pointer">
+                <input type="checkbox" checked={form.includes.includes(svc.id)}
+                  onChange={() => toggleService(svc.id)} className="rounded" />
+                <span className="text-sm text-[#0F172A]">{svc.name}</span>
+              </label>
+            ))}
+            {allAddons?.length > 0 && (
+              <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide px-4 pt-2.5 pb-1 bg-gray-50">Add-ons</p>
+            )}
+            {(allAddons || []).map((ad) => (
+              <label key={ad.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 cursor-pointer">
+                <input type="checkbox" checked={form.includes.includes(ad.id)}
+                  onChange={() => toggleService(ad.id)} className="rounded" />
+                <span className="text-sm text-[#0F172A]">{ad.name}</span>
+              </label>
+            ))}
+            {allServices.length === 0 && (allAddons?.length || 0) === 0 && (
+              <p className="text-xs text-gray-400 px-4 py-3">No services or add-ons yet — add them first to include them.</p>
+            )}
+          </div>
+        </div>
+      </details>
+      <div className="flex items-center gap-3">
+        <input type="checkbox" id="featured" checked={form.featured} onChange={field("featured")} className="rounded" />
+        <label htmlFor="featured" className="text-sm font-medium text-[#0F172A] cursor-pointer">
+          Mark as featured / Most Popular
+        </label>
+      </div>
+    </>
+  );
+}
+
+function ShowWithSection({ ctx }) {
+  const { form, allServices, allPackages, toggleShowWith } = ctx;
+  if (!(allServices.length > 0 || allPackages?.length > 0)) return null;
+  return (
+    <div>
+      <label className="label-field">Show only when these are selected</label>
+      <p className="text-xs text-gray-400 mb-2">Leave blank to always show this add-on.</p>
+      <div className="border border-gray-200 rounded-xl divide-y divide-gray-100">
+        {allPackages?.length > 0 && (
+          <div className="px-4 py-2 bg-gray-50">
+            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5">Packages</p>
+            <div className="space-y-1">
+              {allPackages.map((pkg) => (
+                <label key={pkg.id} className="flex items-center gap-2.5 cursor-pointer py-0.5">
+                  <input type="checkbox" checked={form.showWith.includes(pkg.id)}
+                    onChange={() => toggleShowWith(pkg.id)} className="rounded" />
+                  <span className="text-sm text-[#0F172A]">{pkg.name}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+        {allServices.length > 0 && (
+          <div className="px-4 py-2">
+            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5">Services</p>
+            <div className="space-y-1">
+              {allServices.map((svc) => (
+                <label key={svc.id} className="flex items-center gap-2.5 cursor-pointer py-0.5">
+                  <input type="checkbox" checked={form.showWith.includes(svc.id)}
+                    onChange={() => toggleShowWith(svc.id)} className="rounded" />
+                  <span className="text-sm text-[#0F172A]">{svc.name}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Pricing editor. `modes` controls which pricing models this product type offers:
+ *   - retainers → flat only, billed per interval (retainer=true)
+ *   - add-ons   → ["flat","quantity"] (compact; no size table for a fixed-price add-on)
+ *   - services/packages → ["flat","tiers","quantity"]
+ * Only renders a size/tier table when the "By size" mode is actually selected,
+ * using the studio's real configured tiers (names/ranges). `showDeposit` surfaces
+ * the inherited deposit rule read-only with a shortcut to Settings → Booking.
+ */
+function PricingSection({ ctx, modes, retainer = false, showDeposit = false }) {
+  const { type, form, field, setForm, pricingConfig, tenant, setPriceMode, setOption, addOption, removeOption } = ctx;
+  const mode = form.quantityMode ? "quantity" : form.tiered ? "tiers" : "flat";
+  const MODE_META = {
+    flat:     ["Flat price",  "One set price"],
+    tiers:    ["By size",     "Price per sq ft tier"],
+    quantity: ["By quantity", "Fixed-price options"],
+  };
+  const unitLabel = getMeasurementUnitLabel(pricingConfig);
+  const activeTierCount = getActiveTiers(pricingConfig).length;
+
+  return (
+    <details className="border border-gray-200 rounded-lg" open>
+      <summary className="flex items-center justify-between px-4 py-3 cursor-pointer select-none hover:bg-gray-50 rounded-lg">
+        <span className="text-sm font-medium text-[#0F172A]">
+          Pricing{retainer ? ` — billed ${intervalLabel(form.billingInterval).toLowerCase()}` : ""}
+        </span>
+      </summary>
+      <div className="px-4 pb-5 pt-4 border-t border-gray-100 space-y-4">
+        {/* Mode picker — only when more than one mode is offered */}
+        {!retainer && modes.length > 1 && (
+          <div className={`grid gap-2`} style={{ gridTemplateColumns: `repeat(${modes.length}, minmax(0, 1fr))` }}>
+            {modes.map((m) => (
+              <button key={m} type="button" onClick={() => setPriceMode(m)}
+                className={`px-3 py-2.5 rounded-lg border text-left transition-colors ${
+                  mode === m ? "border-[#3486cf] bg-[#3486cf]/5 ring-1 ring-[#3486cf]/20" : "border-gray-200 hover:border-gray-300"
+                }`}>
+                <span className={`block text-sm font-semibold ${mode === m ? "text-[#3486cf]" : "text-[#0F172A]"}`}>{MODE_META[m][0]}</span>
+                <span className="block text-[11px] text-gray-400 mt-0.5 leading-tight">{MODE_META[m][1]}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* FLAT (also all retainers) */}
+        {(retainer || (!form.tiered && !form.quantityMode)) && (
+          <div className="flex items-center gap-2 pt-1">
+            <span className="text-gray-400">$</span>
+            <input type="number" value={form.price} onChange={field("price")} min="0" step="0.01"
+              className="input-field w-40" />
+            {retainer && <span className="text-xs text-gray-400">per {intervalLabel(form.billingInterval).toLowerCase().replace("ly", "")}</span>}
+          </div>
+        )}
+
+        {/* BY SIZE — per-tier prices (only when the mode is both offered and selected) */}
+        {!retainer && modes.includes("tiers") && form.tiered && (() => {
+          const tiers = getActiveTiers(pricingConfig);
+          if (tiers.length === 0) {
+            return <p className="text-xs text-amber-600">Configure pricing tiers in Settings → Pricing first.</p>;
+          }
+          return (
+            <div className="space-y-3">
+              <InheritedSetting
+                label="Size tiers"
+                section="pricing"
+                value={`${tiers.length} ${unitLabel} tier${tiers.length === 1 ? "" : "s"} — prices below are per tier`}
+                note="Tier names and size ranges come from your studio Pricing settings."
+              />
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Price per tier</p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {tiers.map((tier) => (
+                  <div key={tier.name}>
+                    <label className="block text-xs text-gray-500 mb-1">
+                      {tier.label || tier.name}
+                      <span className="text-gray-400 ml-1">
+                        ({(!tier.max || tier.max >= 999999) ? "unlimited" : `to ${Number(tier.max).toLocaleString()}`})
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <span className="text-gray-400 text-sm">$</span>
+                      <input type="number" value={form.priceTiers[tier.name] || ""}
+                        onChange={(e) => setForm((f) => ({ ...f, priceTiers: { ...f.priceTiers, [tier.name]: Number(e.target.value) || 0 } }))}
+                        min="0" step="0.01" className="input-field py-1.5 text-sm w-full" placeholder="0" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* BY QUANTITY — discrete fixed-price options */}
+        {!retainer && modes.includes("quantity") && form.quantityMode && (
+          <div className="space-y-3">
+            <p className="text-xs text-gray-500 leading-relaxed">
+              Offer set quantity choices, each with its own total price. Customers pick one on the booking page
+              (e.g. <span className="font-medium text-gray-600">1 Photo — $40</span>, <span className="font-medium text-gray-600">3 Photos — $100</span>).
+            </p>
+            <div className="space-y-2">
+              {form.quantityOptions.map((opt, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <input type="text" value={opt.label} onChange={setOption(i, "label")}
+                    placeholder="Option label — e.g. 3 Photos"
+                    className="input-field flex-1 text-sm" />
+                  <div className="flex items-center gap-1">
+                    <span className="text-gray-400 text-sm">$</span>
+                    <input type="number" value={opt.price} onChange={setOption(i, "price")} min="0" step="0.01"
+                      placeholder="0" className="input-field py-1.5 text-sm w-24" />
+                  </div>
+                  <button type="button" onClick={() => removeOption(i)} disabled={form.quantityOptions.length <= 1}
+                    title="Remove option"
+                    className="text-gray-300 hover:text-red-500 disabled:opacity-30 w-7 h-7 flex items-center justify-center rounded-lg hover:bg-gray-50 text-lg leading-none">
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button type="button" onClick={addOption}
+              className="text-sm font-medium text-[#3486cf] hover:text-[#2a6ba8] flex items-center gap-1">
+              <span className="text-base leading-none">+</span> Add option
+            </button>
+            <p className="text-[11px] text-gray-400">The lowest-priced option shows as the “From” price on your list and booking cards.</p>
+          </div>
+        )}
+
+        {/* Inherited deposit rule (read-only) — one-time bookings only */}
+        {showDeposit && (
+          <InheritedSetting
+            label="Deposit at checkout"
+            section="booking"
+            value={depositLabel(tenant?.bookingConfig?.deposit)}
+            note="Applied to this product when a customer books. Booking forms can override this per form."
+          />
+        )}
+      </div>
+    </details>
+  );
+}
+
+function PayRateSection({ ctx }) {
+  const { type, form, setForm, pricingConfig } = ctx;
+  return (
+    <details className="border border-gray-200 rounded-lg">
+      <summary className="flex items-center justify-between px-4 py-3 cursor-pointer select-none hover:bg-gray-50 rounded-lg">
+        <span className="text-sm font-medium text-[#0F172A]">Photographer Pay Rate</span>
+        <span className="text-xs text-gray-400">optional</span>
+      </summary>
+      <div className="px-4 pb-4 pt-2 border-t border-gray-100 space-y-3">
+        <p className="text-xs text-gray-500">
+          Flat pay per booking for this {TYPE_META[type].singular.toLowerCase()}. Leave blank to use your team-rate defaults.
+        </p>
+        {!form.tiered ? (
+          <div className="flex items-center gap-2">
+            <span className="text-gray-400">$</span>
+            <input type="number" value={form.payRate} min="0" step="0.01" placeholder="e.g. 80"
+              onChange={(e) => setForm((f) => ({ ...f, payRate: e.target.value }))}
+              className="input-field w-40" />
+            <span className="text-xs text-gray-400">per booking</span>
+          </div>
+        ) : (
+          (() => {
+            const tiers = getActiveTiers(pricingConfig);
+            if (tiers.length === 0) return null;
+            return (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {tiers.map((tier) => (
+                  <div key={tier.name}>
+                    <label className="block text-xs text-gray-500 mb-1">{tier.label || tier.name}</label>
+                    <div className="flex items-center gap-1">
+                      <span className="text-gray-400 text-sm">$</span>
+                      <input type="number" value={form.payRateTiers[tier.name] || ""}
+                        onChange={(e) => setForm((f) => ({ ...f, payRateTiers: { ...f.payRateTiers, [tier.name]: Number(e.target.value) || 0 } }))}
+                        min="0" step="0.01" className="input-field py-1.5 text-sm w-full" placeholder="0" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()
+        )}
+        <InheritedSetting
+          label="Default team rates"
+          section="teamrates"
+          value="Set per photographer when no per-product rate is entered"
+          note="Leave the field above blank to fall back to each photographer's configured rate."
+        />
+      </div>
+    </details>
+  );
+}
+
+function PhotographerSection({ ctx }) {
+  const { form, teamMembers, togglePhotographer } = ctx;
+  if (!(teamMembers?.length > 0)) return null;
+  return (
+    <details className="border border-gray-200 rounded-lg">
+      <summary className="flex items-center justify-between px-4 py-3 cursor-pointer select-none hover:bg-gray-50 rounded-lg">
+        <span className="text-sm font-medium text-[#0F172A]">
+          Assigned Photographers
+          {form.assignedPhotographers.length > 0 && <span className="ml-2 text-xs text-gray-400">{form.assignedPhotographers.length} selected</span>}
+        </span>
+        <span className="text-xs text-gray-400">optional</span>
+      </summary>
+      <div className="px-4 pb-4 pt-2 border-t border-gray-100">
+      <p className="text-xs text-gray-400 mb-2">Only these photographers will be assigned to this service. Leave blank for all.</p>
+      <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden">
+        {teamMembers.map((m) => (
+          <label key={m.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.assignedPhotographers.includes(m.id)}
+              onChange={() => togglePhotographer(m.id)}
+              className="rounded border-gray-300 text-[#3486cf]"
+            />
+            <div className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0"
+              style={{ background: m.color || "#6B7280" }}>
+              {m.name?.[0]?.toUpperCase()}
+            </div>
+            <span className="text-sm text-[#0F172A]">{m.name}</span>
+          </label>
+        ))}
+      </div>
+      </div>
+    </details>
+  );
+}
+
+function DurationSection({ ctx }) {
+  const { type, form, field, setForm, pricingConfig } = ctx;
+  return (
+    <details className="border border-gray-200 rounded-lg">
+      <summary className="flex items-center justify-between px-4 py-3 cursor-pointer select-none hover:bg-gray-50 rounded-lg">
+        <div>
+          <span className="text-sm font-medium text-[#0F172A]">Appointment Duration</span>
+          {!form.tiered && form.duration ? (
+            <span className="ml-2 text-xs text-gray-400">
+              {Math.floor(Number(form.duration) / 60) > 0 ? `${Math.floor(Number(form.duration) / 60)}h ` : ""}{Number(form.duration) % 60 > 0 ? `${Number(form.duration) % 60}m` : ""}
+            </span>
+          ) : null}
+        </div>
+        <span className="text-xs text-gray-400">optional</span>
+      </summary>
+      <div className="px-4 pb-4 pt-2 border-t border-gray-100">
+        <p className="text-xs text-gray-500 mb-3">
+          How long this {TYPE_META[type].singular.toLowerCase()} takes. Used to calculate appointment end times and suggest duration when booking.
+          {form.tiered ? " Set per property size since pricing is tiered." : ""}
+        </p>
+        {!form.tiered ? (
+          <div className="flex items-center gap-2">
+            <input type="number" value={form.duration} min="0" max="480" step="15"
+              onChange={field("duration")}
+              className="input-field w-28" placeholder="e.g. 90" />
+            <span className="text-xs text-gray-400">min</span>
+            {form.duration && (
+              <span className="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded">
+                ≈ {Math.floor(Number(form.duration) / 60) > 0 ? `${Math.floor(Number(form.duration) / 60)}h ` : ""}{Number(form.duration) % 60 > 0 ? `${Number(form.duration) % 60}m` : ""}
+              </span>
+            )}
+          </div>
+        ) : (
+          (() => {
+            const tiers = getActiveTiers(pricingConfig);
+            if (tiers.length === 0) return <p className="text-xs text-gray-400">No tiers configured — set up tiers in Settings first.</p>;
+            return (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {tiers.map((tier) => (
+                  <div key={tier.name}>
+                    <label className="block text-xs text-gray-500 mb-1">
+                      {tier.label || tier.name}
+                      <span className="text-gray-400 ml-1">
+                        ({tier.max === 999999 ? "unlimited+" : `to ${(tier.max || 0).toLocaleString()}`})
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <input type="number" value={form.durationTiers[tier.name] || ""}
+                        onChange={(e) => setForm((f) => ({ ...f, durationTiers: { ...f.durationTiers, [tier.name]: Number(e.target.value) || 0 } }))}
+                        min="0" max="480" step="15" className="input-field py-1.5 text-sm w-full" placeholder="min" />
+                      <span className="text-xs text-gray-400 flex-shrink-0">min</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()
+        )}
+      </div>
+    </details>
+  );
+}
+
+function TwilightToggle({ ctx }) {
+  const { form, setForm } = ctx;
+  return (
+    <div className="flex items-center gap-3 pt-1">
+      <input type="checkbox" id="isTwilight" checked={form.isTwilight || false}
+        onChange={(e) => setForm((f) => ({ ...f, isTwilight: e.target.checked }))}
+        className="rounded" />
+      <label htmlFor="isTwilight" className="text-sm text-[#0F172A] cursor-pointer">
+        Twilight service — triggers sunset-timed second appointment on booking
+      </label>
+    </div>
+  );
+}
+
+function ActiveToggle({ ctx }) {
+  const { form, field } = ctx;
+  return (
+    <div className="flex items-center gap-3 pt-1">
+      <input type="checkbox" id="active" checked={form.active} onChange={field("active")} className="rounded" />
+      <label htmlFor="active" className="text-sm text-[#0F172A] cursor-pointer">
+        Active — show on booking page
+      </label>
+    </div>
+  );
+}
+
+// ─── Purpose-built editors (one per product type) ───────────────────────────
+function PackageEditor({ ctx }) {
+  return (
+    <>
+      <CoreFields ctx={ctx} />
+      <CategoriesField ctx={ctx} />
+      <IncludedServicesSection ctx={ctx} />
+      <MediaField ctx={ctx} />
+      <PricingSection ctx={ctx} modes={["flat", "tiers", "quantity"]} showDeposit />
+      <DurationSection ctx={ctx} />
+      <TwilightToggle ctx={ctx} />
+      <PayRateSection ctx={ctx} />
+      <PhotographerSection ctx={ctx} />
+      <ActiveToggle ctx={ctx} />
+    </>
+  );
+}
+
+function ServiceEditor({ ctx }) {
+  return (
+    <>
+      <CoreFields ctx={ctx} />
+      <CategoriesField ctx={ctx} />
+      <MediaField ctx={ctx} />
+      <PricingSection ctx={ctx} modes={["flat", "tiers", "quantity"]} showDeposit />
+      <DurationSection ctx={ctx} />
+      <TwilightToggle ctx={ctx} />
+      <PayRateSection ctx={ctx} />
+      <PhotographerSection ctx={ctx} />
+      <ActiveToggle ctx={ctx} />
+    </>
+  );
+}
+
+function AddonEditor({ ctx }) {
+  // Add-ons are compact: flat or by-quantity only. A fixed-price add-on never
+  // shows a size/tier table. "By size" is offered only to keep editing a legacy
+  // add-on that already had size tiers — otherwise it's hidden entirely.
+  const legacyTiered = !!ctx.item?.priceTiers;
+  const modes = legacyTiered ? ["flat", "tiers", "quantity"] : ["flat", "quantity"];
+  return (
+    <>
+      <CoreFields ctx={ctx} />
+      <CategoriesField ctx={ctx} />
+      <ShowWithSection ctx={ctx} />
+      <MediaField ctx={ctx} />
+      <PricingSection ctx={ctx} modes={modes} showDeposit />
+      <PayRateSection ctx={ctx} />
+      <PhotographerSection ctx={ctx} />
+      <ActiveToggle ctx={ctx} />
+    </>
+  );
+}
+
+function RetainerEditor({ ctx }) {
+  return (
+    <>
+      <CoreFields ctx={ctx} />
+      <CategoriesField ctx={ctx} />
+      <RetainerBilling ctx={ctx} />
+      <MediaField ctx={ctx} />
+      <PricingSection ctx={ctx} modes={["flat"]} retainer />
+      <ActiveToggle ctx={ctx} />
+    </>
+  );
 }
 
 // Export every product (all types) with its full info to a CSV the studio can
@@ -1981,6 +2172,7 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
           allAddons={items.addons}
           teamMembers={assignablePhotographers}
           pricingConfig={pricingConfig}
+          tenant={tenant}
           categories={Array.isArray(tenant?.productCategories) ? tenant.productCategories : []}
           onSave={saveItem}
           onDelete={deleteItem}
