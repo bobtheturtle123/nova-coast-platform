@@ -1396,8 +1396,9 @@ export default function ServiceAreasPage() {
         </div>
       )}
 
-      {/* Mobile tab switch (below lg) */}
-      <div className="lg:hidden" style={{ display: mapFull ? "none" : "flex", gap: 4, padding: 4, background: "#F1F5F9", borderRadius: 12, marginBottom: 14 }}>
+      {/* Mobile-only tab switch — desktop shows the map and rail side by side, so no tabs there. */}
+      {isMobile && !mapFull && (
+      <div style={{ display: "flex", gap: 4, padding: 4, background: "#F1F5F9", borderRadius: 12, marginBottom: 14 }}>
         <button className={`sa-tab${activeTab === "map" ? " on" : ""}`} onClick={() => setActiveTab("map")}>
           <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
             <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
@@ -1411,6 +1412,7 @@ export default function ServiceAreasPage() {
           Zones{zones.length > 0 ? ` (${zones.length})` : ""}
         </button>
       </div>
+      )}
 
       {/* Body: map + rail. Two columns at lg+, tabbed single column below. */}
       <div className="lg:grid lg:gap-5" style={{ gridTemplateColumns: "minmax(0,1fr) 320px", alignItems: "start" }}>
