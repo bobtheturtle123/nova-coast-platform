@@ -21,6 +21,7 @@ const STATUS_LABELS = {
 
 const EMPTY_FORM = {
   clientName: "", clientEmail: "", clientPhone: "",
+  additionalClients: [],
   address: "", unit: "", city: "", state: "CA", zip: "", sqft: "", apn: "",
   preferredDate: "", preferredTime: "",
   photographerEmail: "", photographerName: "",
@@ -612,6 +613,9 @@ export default function BookingsPage() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           ...form,
+          additionalClients: (form.additionalClients || [])
+            .map((a) => ({ name: (a?.name || "").trim(), email: (a?.email || "").trim(), phone: (a?.phone || "").trim() }))
+            .filter((a) => a.email),
           totalPrice:      total,
           packageId:       form.selectedPackage || null,
           serviceIds:      form.selectedServices,
@@ -1012,6 +1016,36 @@ export default function BookingsPage() {
                           placeholder="Phone (optional)"
                           className="input-field w-full"
                         />
+                      </div>
+
+                      {/* Additional agents on this booking */}
+                      <div className="pt-1">
+                        {(form.additionalClients || []).map((a, i) => (
+                          <div key={i} className="bg-gray-50 border border-gray-150 rounded-lg p-3 mb-2 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Additional agent {i + 1}</p>
+                              <button type="button"
+                                onClick={() => setForm((p) => ({ ...p, additionalClients: p.additionalClients.filter((_, j) => j !== i) }))}
+                                className="text-[11px] text-red-500 hover:text-red-600 font-medium">Remove</button>
+                            </div>
+                            <input type="text" value={a.name || ""}
+                              onChange={(e) => setForm((p) => ({ ...p, additionalClients: p.additionalClients.map((c, j) => j === i ? { ...c, name: e.target.value } : c) }))}
+                              placeholder="Full name *" className="input-field w-full text-sm" />
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <input type="email" value={a.email || ""}
+                                onChange={(e) => setForm((p) => ({ ...p, additionalClients: p.additionalClients.map((c, j) => j === i ? { ...c, email: e.target.value } : c) }))}
+                                placeholder="Email address *" className="input-field w-full text-sm" />
+                              <input type="tel" value={a.phone || ""}
+                                onChange={(e) => setForm((p) => ({ ...p, additionalClients: p.additionalClients.map((c, j) => j === i ? { ...c, phone: e.target.value } : c) }))}
+                                placeholder="Phone (optional)" className="input-field w-full text-sm" />
+                            </div>
+                          </div>
+                        ))}
+                        <button type="button"
+                          onClick={() => setForm((p) => ({ ...p, additionalClients: [...(p.additionalClients || []), { name: "", email: "", phone: "" }] }))}
+                          className="text-xs text-[#3486cf] font-medium hover:underline">
+                          + Add another agent
+                        </button>
                       </div>
                     </div>
                   </div>

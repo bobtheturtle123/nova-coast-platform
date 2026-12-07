@@ -4,6 +4,7 @@ import { stripe } from "@/lib/stripe";
 import { getAppUrl } from "@/lib/appUrl";
 import { safeDate } from "@/lib/dateUtils";
 import { sendDepositRequestEmail } from "@/lib/email";
+import { sanitizeAdditionalClients } from "@/lib/bookingContacts";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -34,6 +35,32 @@ export async function POST(req, { params }) {
   if (booking.depositPaid) {
     return Response.json({ error: "Deposit already collected" }, { status: 400 });
   }
+
+  // Who gets the deposit request. By default: EVERY agent on the booking (the
+  // primary client + any additional agents). The caller may pass `agentEmail`
+  // to send to one specific agent instead. The link/Stripe session is the same
+  // single session for everyone — whoever pays first settles it.
+  let body = {};
+  try { body = (await req.json()) || {}; } catch { /* no body = send to all */ }
+  const requestedEmail = String(body.agentEmail || "").toLowerCase().trim() || null;
+
+  const allAgents = [
+    { name: booking.clientName || "", email: String(booking.clientEmail || "").toLowerCase().trim() },
+    ...sanitizeAdditionalClients(booking.additionalClients),
+  ].filter((a) => a.email);
+  const seenAgent = new Set();
+  const dedupedAgents = allAgents.filter((a) => (seenAgent.has(a.email) ? false : seenAgent.add(a.email)));
+  const recipients = requestedEmail
+    ? dedupedAgents.filter((a) => a.email === requestedEmail)
+    : dedupedAgents;
+
+  if (requestedEmail && recipients.length === 0) {
+    return Response.json({ error: "That agent isn't on this booking." }, { status: 400 });
+  }
+  if (recipients.length === 0) {
+    return Response.json({ error: "This booking has no agent email to send the deposit request to." }, { status: 400 });
+  }
+  const recipientEmails = recipients.map((r) => r.email);
 
   const tenant = await getTenantById(ctx.tenantId);
   if (!tenant) return Response.json({ error: "Tenant not found" }, { status: 404 });
@@ -66,25 +93,23 @@ export async function POST(req, { params }) {
 
   if (canReuseSession) {
     const cachedClientUrl = buildClientUrl(booking.depositCheckoutUrl);
-    let cachedEmailSent = false;
-    if (booking.clientEmail) {
-      try {
-        await sendDepositRequestEmail({ booking, depositUrl: cachedClientUrl, tenant });
-        cachedEmailSent = true;
-      } catch (e) {
-        console.error("[send-deposit] email failed (non-fatal, cached session):", e?.message);
-      }
+    let cachedSentCount = 0;
+    try {
+      cachedSentCount = await sendDepositRequestEmail({ booking, depositUrl: cachedClientUrl, tenant, recipients });
+    } catch (e) {
+      console.error("[send-deposit] email failed (non-fatal, cached session):", e?.message);
     }
+    const cachedEmailSent = cachedSentCount > 0;
     const { logBookingActivity } = await import("@/lib/activityLog");
     await logBookingActivity(ctx.tenantId, params.id, {
       type:      "deposit_link",
-      title:     cachedEmailSent ? "Deposit request emailed" : "Deposit link generated",
+      title:     cachedEmailSent ? `Deposit request emailed (${cachedSentCount})` : "Deposit link generated",
       channel:   cachedEmailSent ? "email" : null,
-      recipient: cachedEmailSent ? (booking.clientEmail || null) : null,
+      recipient: cachedEmailSent ? recipientEmails.join(", ") : null,
       link:      cachedClientUrl,
-      message:   `Deposit request for ${booking.fullAddress || booking.address || "property"}.\nPay deposit: ${cachedClientUrl}`,
+      message:   `Deposit request for ${booking.fullAddress || booking.address || "property"}.\nSent to: ${recipientEmails.join(", ")}\nPay deposit: ${cachedClientUrl}`,
     }).catch(() => {});
-    return Response.json({ url: cachedClientUrl, cached: true, emailSent: cachedEmailSent });
+    return Response.json({ url: cachedClientUrl, cached: true, emailSent: cachedEmailSent, sentCount: cachedSentCount, recipients: recipientEmails });
   }
 
   // Use the booking's stored deposit amount. A stored 0 means "no deposit" — do
@@ -184,26 +209,25 @@ export async function POST(req, { params }) {
   // required, otherwise the raw Stripe checkout.
   const clientUrl = buildClientUrl(session.url);
 
-  // Send deposit request email to client (non-fatal — URL is still returned even if email fails)
-  let emailSent = false;
-  if (booking.clientEmail) {
-    try {
-      await sendDepositRequestEmail({ booking, depositUrl: clientUrl, tenant });
-      emailSent = true;
-    } catch (e) {
-      console.error("[send-deposit] email failed (non-fatal):", e?.message);
-    }
+  // Send the deposit request to every recipient (non-fatal — URL is still
+  // returned even if email fails), each personalized to that agent.
+  let sentCount = 0;
+  try {
+    sentCount = await sendDepositRequestEmail({ booking, depositUrl: clientUrl, tenant, recipients });
+  } catch (e) {
+    console.error("[send-deposit] email failed (non-fatal):", e?.message);
   }
+  const emailSent = sentCount > 0;
 
   const { logBookingActivity } = await import("@/lib/activityLog");
   await logBookingActivity(ctx.tenantId, params.id, {
     type:      "deposit_link",
-    title:     emailSent ? "Deposit request emailed" : "Deposit link generated",
+    title:     emailSent ? `Deposit request emailed (${sentCount})` : "Deposit link generated",
     channel:   emailSent ? "email" : null,
-    recipient: emailSent ? (booking.clientEmail || null) : null,
+    recipient: emailSent ? recipientEmails.join(", ") : null,
     link:      clientUrl,
-    message:   `Deposit request for ${booking.fullAddress || booking.address || "property"}.\nPay deposit: ${clientUrl}`,
+    message:   `Deposit request for ${booking.fullAddress || booking.address || "property"}.\nSent to: ${recipientEmails.join(", ")}\nPay deposit: ${clientUrl}`,
   });
 
-  return Response.json({ url: clientUrl, sessionId: session.id, emailSent });
+  return Response.json({ url: clientUrl, sessionId: session.id, emailSent, sentCount, recipients: recipientEmails });
 }

@@ -518,6 +518,8 @@ const [listingUrl,       setListingUrl]        = useState("");
   const [sendingDeposit, setSendingDeposit] = useState(false);
   const [depositLinkMsg, setDepositLinkMsg] = useState("");
   const [depositUrl,     setDepositUrl]     = useState("");
+  // Deposit recipient: "all" (every agent on the booking) or a specific agent email.
+  const [depositRecipient, setDepositRecipient] = useState("all");
 
   // Manual payment recording
   const [manualMode,   setManualMode]   = useState(null); // "deposit" | "full" | null
@@ -2386,28 +2388,66 @@ if (loading) return (
                     {booking.source === "phone" && <span className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full" style={{ background: "#FEF3C7", color: "#92400E", border: "1px solid #FCD34D" }}>Manual / phone</span>}
                   </div>
                   <div className="px-[17px] py-4 space-y-2">
-                    {!booking.depositPaid && catalog?.bookingConfig?.deposit?.type !== "none" && (
-                      <button
-                        disabled={sendingDeposit || !booking.clientEmail}
-                        onClick={async () => {
-                          setSendingDeposit(true); setDepositLinkMsg(""); setDepositUrl("");
-                          try {
-                            const token = await auth.currentUser?.getIdToken(true);
-                            const res = await fetch(`/api/dashboard/bookings/${id}/send-deposit`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
-                            const d = await res.json();
-                            if (res.ok && d.url) { setDepositUrl(d.url); setDepositLinkMsg(d.emailSent ? `Deposit request sent to ${booking.clientEmail}` : "Link generated"); }
-                            else setDepositLinkMsg(d.error || "Failed.");
-                          } catch { setDepositLinkMsg("Failed."); } finally { setSendingDeposit(false); }
-                        }}
-                        className="w-full btn-primary text-sm py-2 disabled:opacity-50">
-                        {sendingDeposit ? "Sending…" : (() => {
-                          const pct = booking.totalPrice > 0 && booking.depositAmount > 0
-                            ? Math.round((booking.depositAmount / booking.totalPrice) * 100)
-                            : (catalog?.bookingConfig?.depositPercent ?? 50);
-                          return `Send ${pct}% deposit request${booking.depositAmount ? ` · ${formatCurrency(booking.depositAmount, currency, locale)}` : ""}`;
-                        })()}
-                      </button>
-                    )}
+                    {!booking.depositPaid && catalog?.bookingConfig?.deposit?.type !== "none" && (() => {
+                      // Everyone who can receive the deposit request: the primary
+                      // client plus any additional agents on the booking, deduped by email.
+                      const depAgents = [
+                        { name: booking.clientName || "", email: String(booking.clientEmail || "").toLowerCase().trim() },
+                        ...(booking.additionalClients || []).map((a) => ({ name: a?.name || "", email: String(a?.email || "").toLowerCase().trim() })),
+                      ].filter((a) => a.email);
+                      const seenDep = new Set();
+                      const uniqAgents = depAgents.filter((a) => (seenDep.has(a.email) ? false : seenDep.add(a.email)));
+                      return (
+                        <>
+                          {uniqAgents.length > 1 && (
+                            <select
+                              value={depositRecipient}
+                              onChange={(e) => setDepositRecipient(e.target.value)}
+                              disabled={sendingDeposit}
+                              className="w-full text-[12.5px] py-2 px-2.5 rounded-lg border border-gray-200 text-gray-700 bg-white disabled:opacity-50">
+                              <option value="all">All agents ({uniqAgents.length})</option>
+                              {uniqAgents.map((a) => (
+                                <option key={a.email} value={a.email}>{a.name ? `${a.name} — ${a.email}` : a.email}</option>
+                              ))}
+                            </select>
+                          )}
+                          <button
+                            disabled={sendingDeposit || uniqAgents.length === 0}
+                            onClick={async () => {
+                              setSendingDeposit(true); setDepositLinkMsg(""); setDepositUrl("");
+                              try {
+                                const token = await auth.currentUser?.getIdToken(true);
+                                const res = await fetch(`/api/dashboard/bookings/${id}/send-deposit`, {
+                                  method: "POST",
+                                  headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                                  body: JSON.stringify(depositRecipient === "all" ? {} : { agentEmail: depositRecipient }),
+                                });
+                                const d = await res.json();
+                                if (res.ok && d.url) {
+                                  setDepositUrl(d.url);
+                                  if (d.emailSent) {
+                                    const list = d.recipients || [];
+                                    setDepositLinkMsg(
+                                      list.length > 1
+                                        ? `Deposit request sent to ${d.sentCount} agents`
+                                        : `Deposit request sent to ${list[0] || booking.clientEmail}`
+                                    );
+                                  } else setDepositLinkMsg("Link generated");
+                                } else setDepositLinkMsg(d.error || "Failed.");
+                              } catch { setDepositLinkMsg("Failed."); } finally { setSendingDeposit(false); }
+                            }}
+                            className="w-full btn-primary text-sm py-2 disabled:opacity-50">
+                            {sendingDeposit ? "Sending…" : (() => {
+                              const pct = booking.totalPrice > 0 && booking.depositAmount > 0
+                                ? Math.round((booking.depositAmount / booking.totalPrice) * 100)
+                                : (catalog?.bookingConfig?.depositPercent ?? 50);
+                              const who = uniqAgents.length > 1 && depositRecipient === "all" ? " to all agents" : "";
+                              return `Send ${pct}% deposit request${who}${booking.depositAmount ? ` · ${formatCurrency(booking.depositAmount, currency, locale)}` : ""}`;
+                            })()}
+                          </button>
+                        </>
+                      );
+                    })()}
                     {balanceDue && (
                       <button
                         disabled={sendingInvoice || !booking.clientEmail}
