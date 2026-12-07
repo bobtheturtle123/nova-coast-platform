@@ -3370,29 +3370,6 @@ if (loading) return (
               </>)}
             </div>
 
-            {/* Agent Custom Domain (per-listing) */}
-            <div className="card">
-              <h3 className="font-display text-[#3486cf] text-base mb-1">Agent Custom Domain</h3>
-              <p className="text-xs text-gray-400 mb-4">
-                Let the agent use their own domain (e.g. <code className="bg-gray-100 px-1 rounded">123mainst.agentdomain.com</code>) for this property website.
-                They'll need to add a CNAME record pointing to <code className="bg-gray-100 px-1 rounded">cname.vercel-dns.com</code>.
-              </p>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={propSite.agentCustomDomain || ""}
-                  onChange={(e) => setPropField("agentCustomDomain", e.target.value.toLowerCase().trim())}
-                  className="input-field flex-1"
-                  placeholder="123mainst.agentdomain.com"
-                />
-                {propSite.agentCustomDomain && (
-                  <button type="button" onClick={() => setPropField("agentCustomDomain", "")}
-                    className="text-xs text-red-400 hover:text-red-600">Remove</button>
-                )}
-              </div>
-              <p className="text-xs text-gray-400 mt-2">Save the property website above to apply the domain change.</p>
-            </div>
-
             </div>{/* end 2-col grid */}
 
             {/* Buy a Custom Domain (self-serve, auto-connected) */}
