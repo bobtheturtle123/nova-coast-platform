@@ -333,10 +333,12 @@ export async function POST(req) {
           }
           try {
             const { buyDomain, addDomainToProject } = await import("@/lib/vercelDomains");
+            // expectedPrice must be the raw domain cost we pay Vercel — NOT the
+            // retail total the tenant was charged.
             await buyDomain({
               domain: order.domain,
               years: order.years || 1,
-              expectedPrice: order.priceUsd,
+              expectedPrice: order.domainCostUsd ?? order.priceUsd,
               contact: order.contact,
             });
             await addDomainToProject(order.domain);
@@ -344,19 +346,27 @@ export async function POST(req) {
             const now = new Date();
             const expires = new Date(now);
             expires.setFullYear(expires.getFullYear() + (order.years || 1));
+            const lid = order.listingId || listingId || null;
 
+            // Multi-domain: one doc per domain in a top-level collection, so a
+            // tenant can own many (one per listing) without clobbering.
+            await adminDb.collection("customDomains").doc(order.domain).set({
+              domain:          order.domain,
+              tenantId,
+              listingId:       lid,
+              defaultBookingId: lid,
+              verified:        false, // flips true automatically once Vercel serves it
+              source:          "vercel-registrar",
+              purchasedAt:     now.toISOString(),
+              expiresAt:       expires.toISOString(),
+              autoRenew:       false,
+              domainCostUsd:   order.domainCostUsd ?? order.priceUsd ?? null,
+              retailUsd:       order.retailUsd ?? null,
+              stripeSessionId: session.id,
+            });
+            // Lightweight flag for the Settings "integrations connected" count.
             await adminDb.collection("tenants").doc(tenantId).update({
-              customDomain: {
-                domain:          order.domain,
-                verified:        false, // flips true automatically once Vercel serves it
-                defaultBookingId: order.listingId || listingId || null,
-                listingId:       order.listingId || listingId || null,
-                source:          "vercel-registrar",
-                purchasedAt:     now.toISOString(),
-                expiresAt:       expires.toISOString(),
-                autoRenew:       false,
-                stripeSessionId: session.id,
-              },
+              hasCustomDomain: true,
             });
             await orderRef.update({ status: "completed", completedAt: now.toISOString() });
             console.log(`[stripe/webhook] domain registered + attached — ${order.domain} (tenant=${tenantId})`);

@@ -13,13 +13,34 @@ export default async function CustomDomainPage({ params }) {
 
   if (!customDomain) notFound();
 
-  // Look up tenant by custom domain
-  const tenantsSnap = await adminDb.collection("tenants")
-    .where("customDomain.domain", "==", customDomain.toLowerCase())
-    .limit(1)
-    .get();
+  const host = customDomain.toLowerCase();
 
-  if (tenantsSnap.empty) {
+  // Resolve the domain. Primary: the top-level `customDomains` collection
+  // (one doc per domain → a tenant can own many, one per listing). Fallback:
+  // the legacy single `tenant.customDomain` field (pre-multi-domain records).
+  let tenantId = null;
+  let mappedListingId = null;
+
+  let mapDoc = await adminDb.collection("customDomains").doc(host).get();
+  if (!mapDoc.exists && host.startsWith("www.")) {
+    mapDoc = await adminDb.collection("customDomains").doc(host.slice(4)).get();
+  }
+  if (mapDoc.exists) {
+    const m = mapDoc.data();
+    tenantId = m.tenantId || null;
+    mappedListingId = m.listingId || m.defaultBookingId || null;
+  } else {
+    const legacy = await adminDb.collection("tenants")
+      .where("customDomain.domain", "==", host)
+      .limit(1)
+      .get();
+    if (!legacy.empty) {
+      tenantId = legacy.docs[0].id;
+      mappedListingId = legacy.docs[0].data()?.customDomain?.defaultBookingId || null;
+    }
+  }
+
+  if (!tenantId) {
     return (
       <div className="min-h-screen bg-gray-950 flex items-center justify-center text-center px-6">
         <div>
@@ -32,13 +53,14 @@ export default async function CustomDomainPage({ params }) {
     );
   }
 
-  const tenantDoc = tenantsSnap.docs[0];
-  const tenant    = { id: tenantDoc.id, ...tenantDoc.data() };
+  const tenantDoc = await adminDb.collection("tenants").doc(tenantId).get();
+  if (!tenantDoc.exists) notFound();
+  const tenant = { id: tenantDoc.id, ...tenantDoc.data() };
 
-  // The path after the domain maps to optional /[bookingId]
-  // Default: redirect to the default listing if set, or show a landing
+  // The path after the domain maps to optional /[bookingId]; otherwise the
+  // listing this domain was bought for.
   const pathSegments = (params?.path || []).filter(Boolean);
-  const bookingId    = pathSegments[0] || tenant.customDomain?.defaultBookingId;
+  const bookingId    = pathSegments[0] || mappedListingId;
 
   if (!bookingId) {
     return (

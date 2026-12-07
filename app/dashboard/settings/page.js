@@ -1982,7 +1982,7 @@ export default function SettingsPage() {
   const totalCount  = Object.keys(sectionDone).length;
   const setupPct    = Math.round((doneCount / totalCount) * 100);
   const ringCirc    = 2 * Math.PI * 22; // r=22
-  const integConnected = [tenant?.stripeConnectOnboarded, tenant?.customDomain?.verified].filter(Boolean).length;
+  const integConnected = [tenant?.stripeConnectOnboarded, tenant?.hasCustomDomain || tenant?.customDomain?.verified].filter(Boolean).length;
 
   function StatusPill({ section }) {
     if (section === "integrations") {

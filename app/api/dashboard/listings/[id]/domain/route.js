@@ -7,7 +7,21 @@ import {
   buildContact,
   validateContact,
   isValidDomainName,
+  retailDomainPricing,
 } from "@/lib/vercelDomains";
+
+// Is this domain already connected to anyone? Checks the multi-domain
+// `customDomains` collection AND the legacy single `tenant.customDomain` field.
+async function domainOwner(domain) {
+  const map = await adminDb.collection("customDomains").doc(domain).get();
+  if (map.exists) return map.data().tenantId || "unknown";
+  const legacy = await adminDb
+    .collection("tenants")
+    .where("customDomain.domain", "==", domain)
+    .limit(1)
+    .get();
+  return legacy.empty ? null : legacy.docs[0].id;
+}
 
 // Tenant-side "buy a domain for this property website" (Aryeo model).
 //   GET  ?check=<domain>  → live availability + price (works without a token)
@@ -60,13 +74,9 @@ export async function GET(req, { params }) {
         { status: 400 }
       );
     }
-    // Global uniqueness: already connected to another tenant?
-    const existing = await adminDb
-      .collection("tenants")
-      .where("customDomain.domain", "==", domain)
-      .limit(1)
-      .get();
-    if (!existing.empty && existing.docs[0].id !== ctx.tenantId) {
+    // Global uniqueness: already connected to anyone?
+    const owner = await domainOwner(domain);
+    if (owner && owner !== ctx.tenantId) {
       return Response.json({
         domain,
         available: false,
@@ -76,10 +86,12 @@ export async function GET(req, { params }) {
     }
     try {
       const r = await searchDomain(domain);
+      const pricing = r?.available ? retailDomainPricing(r.price) : null;
       return Response.json({
         domain,
         available: !!r?.available,
-        price: r?.price ?? null,
+        price: pricing ? pricing.total : null, // what the tenant pays (incl. $10 margin + Stripe)
+        domainCost: r?.price ?? null, // raw Vercel cost (reference)
         renewalPrice: r?.renewalPrice ?? null,
         premium: !!r?.premium,
         years: r?.years ?? 1,
@@ -98,8 +110,21 @@ export async function GET(req, { params }) {
   // --- current status + prefill -------------------------------------------
   const tDoc = await adminDb.collection("tenants").doc(ctx.tenantId).get();
   const tenant = tDoc.data() || {};
-  const cd = tenant.customDomain || null;
-  const forThisListing = cd && cd.listingId === params.id ? cd : null;
+
+  // This listing's domain (multi-domain collection), with legacy fallback.
+  let forThisListing = null;
+  const mapSnap = await adminDb
+    .collection("customDomains")
+    .where("tenantId", "==", ctx.tenantId)
+    .where("listingId", "==", params.id)
+    .limit(1)
+    .get();
+  if (!mapSnap.empty) {
+    forThisListing = mapSnap.docs[0].data();
+  } else if (tenant.customDomain && tenant.customDomain.listingId === params.id) {
+    forThisListing = tenant.customDomain; // legacy
+  }
+  const cd = forThisListing;
 
   const ownerName = (tenant.ownerName || "").trim();
   const [firstName, ...rest] = ownerName.split(/\s+/);
@@ -163,12 +188,8 @@ export async function POST(req, { params }) {
   }
 
   // Global uniqueness guard.
-  const existing = await adminDb
-    .collection("tenants")
-    .where("customDomain.domain", "==", domain)
-    .limit(1)
-    .get();
-  if (!existing.empty && existing.docs[0].id !== ctx.tenantId) {
+  const owner = await domainOwner(domain);
+  if (owner && owner !== ctx.tenantId) {
     return Response.json(
       { error: "This domain is already in use." },
       { status: 409 }
@@ -206,8 +227,9 @@ export async function POST(req, { params }) {
       { status: 409 }
     );
   }
-  const price = Number(search.price);
-  if (!(price > 0)) {
+  const domainCost = Number(search.price);
+  const pricing = retailDomainPricing(domainCost);
+  if (!pricing) {
     return Response.json(
       { error: "Pricing for that domain is unavailable." },
       { status: 409 }
@@ -230,7 +252,7 @@ export async function POST(req, { params }) {
   }
 
   const appUrl = getAppUrl();
-  const unitAmount = Math.round(price * 100);
+  const unitAmount = Math.round(pricing.total * 100);
 
   let session;
   try {
@@ -244,8 +266,8 @@ export async function POST(req, { params }) {
             currency: "usd",
             unit_amount: unitAmount,
             product_data: {
-              name: `Domain registration — ${domain}`,
-              description: `${years}-year registration, auto-connected to your property website. Non-refundable. Renews by contacting your studio.`,
+              name: `Custom domain — ${domain}`,
+              description: `${years}-year registration + setup, auto-connected to your property website (no DNS setup). Non-refundable. Renews by contacting your studio.`,
             },
           },
         },
@@ -268,10 +290,14 @@ export async function POST(req, { params }) {
   }
 
   // Record a pending order the webhook will complete (keyed by session id).
+  // domainCostUsd = what we pay Vercel (used as the buy expectedPrice);
+  // retailUsd     = what the tenant was charged (domain + $10 margin + Stripe).
   await tenantRef.collection("domainOrders").doc(session.id).set({
     domain,
     years,
-    priceUsd: price,
+    domainCostUsd: pricing.domainCost,
+    retailUsd: pricing.total,
+    marginUsd: pricing.margin,
     listingId: params.id,
     contact,
     status: "pending_payment",

@@ -177,11 +177,9 @@ export default function ListingDomainPanel({ listingId, tenantSlug }) {
                     <div>
                       <p className="text-sm font-medium text-gray-800 font-mono">{result.domain}</p>
                       <p className="text-xs text-gray-500 mt-0.5">
-                        {fmt(result.price)} / year
+                        {fmt(result.price)} for 1 year
                         {result.premium ? " · premium" : ""}
-                        {typeof result.renewalPrice === "number" &&
-                          result.renewalPrice !== result.price &&
-                          ` · renews ${fmt(result.renewalPrice)}`}
+                        <span className="text-gray-400"> · includes registration, setup &amp; processing</span>
                       </p>
                     </div>
                     <span className="text-xs font-medium text-green-600">Available</span>
@@ -218,8 +216,9 @@ export default function ListingDomainPanel({ listingId, tenantSlug }) {
                         <input className="input-field" placeholder="Country (e.g. US)" value={contact.country} onChange={setC("country")} />
                       </div>
                       <p className="text-[11px] text-gray-400 mt-3">
-                        You'll pay {fmt(result.price)} (at cost, non-refundable). The domain is valid
-                        for 1 year and connects automatically — no DNS setup needed.
+                        You'll pay {fmt(result.price)} (non-refundable). The domain is valid for 1 year
+                        and connects to this property website automatically — no DNS setup needed. To
+                        renew after a year, contact your studio.
                       </p>
                       <div className="flex items-center gap-3 mt-3">
                         <button
