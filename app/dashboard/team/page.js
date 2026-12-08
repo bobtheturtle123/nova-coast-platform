@@ -8,6 +8,7 @@ import { useToast } from "@/components/Toast";
 import { getAppUrl } from "@/lib/appUrl";
 import WorkflowStatusBadge from "@/components/WorkflowStatusBadge";
 import { resolveWorkflowStatus } from "@/lib/workflowStatus";
+import { resolveBookingServiceNames } from "@/lib/bookingServices";
 import { avatarColor, initials } from "@/lib/avatar";
 import { ZONE_COLORS } from "@/lib/zoneColors";
 import { useDashboardPermissions } from "@/lib/dashboardPermissions";
@@ -222,6 +223,62 @@ function isSameDay(a, b) {
 function toDateKey(dateStr) {
   if (!dateStr) return null;
   return dateStr.includes("T") ? dateStr.split("T")[0] : dateStr;
+}
+
+// Add `min` minutes to an "HH:MM" start and return a 12-hour label (for the
+// appointment card's end time). Returns null if the start isn't plain HH:MM.
+function addMinutesToTimeLabel(timeStr, min) {
+  const mt = /^(\d{1,2}):(\d{2})/.exec(String(timeStr || "").trim());
+  if (!mt) return null;
+  let total = Number(mt[1]) * 60 + Number(mt[2]) + min;
+  total = ((total % 1440) + 1440) % 1440;
+  const h = Math.floor(total / 60), m = total % 60;
+  return fmt12(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
+}
+
+// Full-width mobile appointment card — shows only the fields that apply:
+// start+end time, address/booking name, client, assigned photographer, booked
+// services, and status. Preserves color coding and the click-to-detail action.
+function MobileApptCard({ ev, members, products, ownerLabel, onClick }) {
+  const member = members.find((m) => m.id === ev.photographerId);
+  const color = member?.color || "#0b2a55";
+  const title = ev.fullAddress || ev.address || ev.clientName || "Booking";
+  const rawTime = ev.shootTime || ev.preferredTime || "";
+  const isPlainHM = /^\d{1,2}:\d{2}/.test(String(rawTime).trim());
+  const hasTime = isPlainHM || (typeof rawTime === "string" && rawTime.includes("T"));
+  const startLabel = hasTime ? fmt12(rawTime) : "";
+  const dur = Number(ev.shootDuration) > 0 ? Number(ev.shootDuration) : 120;
+  const endLabel = isPlainHM ? addMinutesToTimeLabel(rawTime, dur) : null;
+  const timeText = startLabel ? (endLabel ? `${startLabel} – ${endLabel}` : startLabel) : "Time TBD";
+  const services = resolveBookingServiceNames(ev, products) || [];
+  const photographerName = member?.name || ev.photographerName || (ev.photographerId === "__owner__" ? ownerLabel : null);
+  const photographerColor = ev.photographerId === "__owner__" ? "#3486cf" : color;
+  const status = resolveWorkflowStatus(ev);
+  const clientName = ev.clientName && ev.clientName !== title ? ev.clientName : null;
+  return (
+    <button onClick={onClick}
+      className="w-full text-left rounded-2xl border border-gray-150 bg-white p-3.5 mb-2.5 active:bg-gray-50 transition-colors flex gap-3"
+      style={{ minHeight: 64 }}>
+      <span className="w-1 rounded-full flex-shrink-0 self-stretch" style={{ background: color }} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2 mb-0.5">
+          <span className="text-sm font-bold tabular-nums text-[#0F172A]">{timeText}</span>
+          <WorkflowStatusBadge status={status} />
+        </div>
+        <p className="text-sm font-semibold text-[#0F172A] truncate">{title}</p>
+        {clientName && <p className="text-xs text-gray-500 truncate mt-0.5">{clientName}</p>}
+        {photographerName && (
+          <p className="text-xs text-gray-500 flex items-center gap-1.5 mt-1">
+            <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: photographerColor }} />
+            {photographerName}
+          </p>
+        )}
+        {services.length > 0 && (
+          <p className="text-[11px] text-gray-400 truncate mt-1">{services.join(" · ")}</p>
+        )}
+      </div>
+    </button>
+  );
 }
 
 // ─── Booking Calendar tab (merged from /dashboard/calendar) ──────────────────
@@ -1909,6 +1966,14 @@ export default function TeamPage() {
   const [showOwnerCalModal, setShowOwnerCalModal] = useState(false);
   const [showTeamPanel,     setShowTeamPanel]     = useState(false); // expandable team panel
   const [showDatePicker,    setShowDatePicker]    = useState(false); // toolbar date-picker popover
+  const [isMobile,          setIsMobile]          = useState(false); // < 768px — dedicated mobile layout
+  const [mobView,           setMobView]           = useState(() => {
+    if (typeof window !== "undefined") return localStorage.getItem("kyoria_schedule_mobview") || "month";
+    return "month";
+  });  // mobile: "month" | "agenda" | "day" | "week" | "2wk"
+  const [mobileSelectedDate, setMobileSelectedDate] = useState(() => {
+    const t = new Date(); t.setHours(0, 0, 0, 0); return t;
+  }); // Apple-style month: currently selected day (defaults to today)
 
   const getToken = (forceRefresh = false) => auth.currentUser?.getIdToken(forceRefresh);
 
@@ -2088,27 +2153,36 @@ export default function TeamPage() {
     });
   }, [anchor]);
 
-  function prevPeriod() {
-    setAnchor((d) => {
-      const n = new Date(d);
-      if (calView === "month") n.setMonth(n.getMonth() - 1);
-      else if (calView === "day") n.setDate(n.getDate() - 1);
-      else if (calView === "2wk") n.setDate(n.getDate() - 14);
-      else n.setDate(n.getDate() - 7);
-      return n;
-    });
+  function periodStep(dir) {
+    const v = isMobile ? mobView : calView;
+    const n = new Date(anchor);
+    if (v === "month" || v === "agenda") n.setMonth(n.getMonth() + dir);
+    else if (v === "day") n.setDate(n.getDate() + dir);
+    else if (v === "2wk") n.setDate(n.getDate() + 14 * dir);
+    else n.setDate(n.getDate() + 7 * dir);
+    setAnchor(n);
+    // On the mobile Apple month, move the selected day into the month now in view
+    // so the day-card list below reflects what's on screen.
+    if (isMobile && v === "month") {
+      const now = new Date();
+      const sameMonth = n.getFullYear() === now.getFullYear() && n.getMonth() === now.getMonth();
+      const sel = sameMonth ? now : new Date(n.getFullYear(), n.getMonth(), 1);
+      sel.setHours(0, 0, 0, 0);
+      setMobileSelectedDate(sel);
+    }
+    // On the mobile day view, follow the day being navigated to.
+    if (isMobile && v === "day") {
+      const dsel = new Date(n); dsel.setHours(0, 0, 0, 0);
+      setMobileSelectedDate(dsel);
+    }
   }
-  function nextPeriod() {
-    setAnchor((d) => {
-      const n = new Date(d);
-      if (calView === "month") n.setMonth(n.getMonth() + 1);
-      else if (calView === "day") n.setDate(n.getDate() + 1);
-      else if (calView === "2wk") n.setDate(n.getDate() + 14);
-      else n.setDate(n.getDate() + 7);
-      return n;
-    });
+  function prevPeriod() { periodStep(-1); }
+  function nextPeriod() { periodStep(1); }
+  function goToday() {
+    setAnchor(new Date());
+    const t = new Date(); t.setHours(0, 0, 0, 0);
+    setMobileSelectedDate(t);
   }
-  function goToday() { setAnchor(new Date()); }
 
   function switchTab(id) {
     setActiveTab(id);
@@ -2211,6 +2285,22 @@ export default function TeamPage() {
     if (typeof window !== "undefined") localStorage.setItem("kyoria_schedule_view", calView);
   }, [calView]);
 
+  // Persist mobile view to localStorage
+  useEffect(() => {
+    if (typeof window !== "undefined") localStorage.setItem("kyoria_schedule_mobview", mobView);
+  }, [mobView]);
+
+  // Detect mobile (< 768px) so we can render a dedicated layout rather than a
+  // shrunken desktop calendar. Uses matchMedia + a change listener.
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(max-width: 767px)");
+    const update = () => setIsMobile(mq.matches);
+    update();
+    if (mq.addEventListener) { mq.addEventListener("change", update); return () => mq.removeEventListener("change", update); }
+    mq.addListener(update); return () => mq.removeListener(update);
+  }, []);
+
   // All non-cancelled bookings with a confirmed shootDate appear on the calendar.
   // Only shootDate (not preferredDate) counts — preferredDate is unconfirmed client preference.
   const calendarEvents = useMemo(() => {
@@ -2263,12 +2353,49 @@ export default function TeamPage() {
   // Whether the owner personally shoots / appears in scheduling (default: yes).
   const ownerShoots = tenant?.ownerShoots !== false;
 
+  // The view that actually drives navigation + which grid renders. On mobile we
+  // use a dedicated set of views (mobView); on desktop the existing calView.
+  const effectiveView = isMobile ? mobView : calView;
+
+  // ── Shared day-bucketing helpers (used by both desktop grids and the mobile
+  //    Apple-style month / agenda). Same scheduling engine, no separate logic. ──
+  const matchesEventFilter = (ev) =>
+    filterMember === "all"
+      ? true
+      : filterMember === "__owner__"
+        ? (!ev.photographerId || ev.photographerId === "__owner__")
+        : ev.photographerId === filterMember;
+  const eventsForDay = (d) =>
+    calendarEvents
+      .filter((e) => isSameDay(e.shootDateObj, d) && matchesEventFilter(e))
+      .sort((a, b) => String(a.shootTime || a.preferredTime || "").localeCompare(String(b.shootTime || b.preferredTime || "")));
+  const blocksForDay = (d) => {
+    const dayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return timeBlocks.filter((b) => {
+      const startStr = blockDateStr(b, "start");
+      const endStr = blockDateStr(b, "end");
+      const memberMatch = (filterMember === "all" || filterMember === "__owner__") ? true : (!b.memberId || b.memberId === filterMember);
+      return dayStr >= startStr && dayStr <= endStr && memberMatch;
+    });
+  };
+  const eventColor = (ev) => members.find((m) => m.id === ev.photographerId)?.color || "#0b2a55";
+  const blockMemberOf = (bl) =>
+    members.find((m) => m.id === bl.memberId)
+    || (bl.memberId === "__owner__" || !bl.memberId ? { id: "__owner__", name: ownerLabel, color: "#3486cf" } : { name: "", color: "#dc2626" });
+
+  // Accurate range label for the weekly shoot-count / revenue summary.
+  const weekRangeLabel = weekDates?.length === 7
+    ? (weekDates[0].getMonth() === weekDates[6].getMonth()
+        ? `${MONTHS[weekDates[0].getMonth()].slice(0, 3)} ${weekDates[0].getDate()}–${weekDates[6].getDate()}`
+        : `${MONTHS[weekDates[0].getMonth()].slice(0, 3)} ${weekDates[0].getDate()} – ${MONTHS[weekDates[6].getMonth()].slice(0, 3)} ${weekDates[6].getDate()}`)
+    : "";
+
   // In availability views hide inactive photographers; the member list still shows all
   const activeMembers = members.filter((m) => m.active !== false);
   const visibleMembers = filterMember === "__owner__"
     ? [soloOwnerMember]
     : filterMember === "all"
-      ? (calView === "2wk" || calView === "week" ? [soloOwnerMember, ...activeMembers] : [soloOwnerMember, ...members])
+      ? (effectiveView === "2wk" || effectiveView === "week" ? [soloOwnerMember, ...activeMembers] : [soloOwnerMember, ...members])
           // "Photographers only" hides non-shooting roles. The owner is hidden by
           // this filter too when they've turned off "I shoot".
           .filter((m) => m.id === "__owner__"
@@ -2289,14 +2416,14 @@ export default function TeamPage() {
   return (
     <div className="w-full">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 pt-5 sm:pt-6 pb-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 px-4 sm:px-6 pt-3 sm:pt-6 pb-0">
         <div className="min-w-0">
           <h1 className="page-title">Team Schedule</h1>
           {activeTab === "team" && (
             <p className="page-subtitle">
               {isSolo && members.length === 0
-                ? "Solo plan · just you"
-                : `${members.length} team member${members.length !== 1 ? "s" : ""}${seatLimit !== null ? ` · ${seatLimit} seat${seatLimit !== 1 ? "s" : ""} on your plan` : ""}`}
+                ? "Just you"
+                : `You + ${members.length} teammate${members.length !== 1 ? "s" : ""}${seatLimit !== null ? ` · ${members.length + 1}/${seatLimit} seat${seatLimit !== 1 ? "s" : ""}` : ""}`}
             </p>
           )}
         </div>
@@ -2320,13 +2447,15 @@ export default function TeamPage() {
             <button onClick={() => setShowBlockModal(true)} className="btn-outline text-sm px-4 py-2 flex items-center gap-2">
               🚫 Block Time
             </button>
+            {/* On mobile, Add Team Member / Upgrade lives inside the Team panel to
+                save header space; shown here only from sm up. */}
             {atSeatLimit ? (
               <a href="/dashboard/billing"
-                className="inline-flex items-center gap-2 text-sm font-semibold px-5 py-2 rounded-lg border border-[#3486cf]/30 text-[#3486cf] hover:bg-[#3486cf]/5 transition-colors">
+                className="hidden sm:inline-flex items-center gap-2 text-sm font-semibold px-5 py-2 rounded-lg border border-[#3486cf]/30 text-[#3486cf] hover:bg-[#3486cf]/5 transition-colors">
                 Upgrade to Add Members
               </a>
             ) : (
-              <button onClick={() => setAddMode("choice")} className="btn-primary text-sm px-5 py-2 flex items-center gap-2">
+              <button onClick={() => setAddMode("choice")} className="btn-primary hidden sm:flex text-sm px-5 py-2 items-center gap-2">
                 <span className="text-lg leading-none">+</span> Add Team Member
               </button>
             )}
@@ -2424,7 +2553,21 @@ export default function TeamPage() {
       <div className="card-section p-4 mb-6">
         <div className="flex items-center justify-between mb-3">
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Team &amp; Calendar Sync</p>
-          <button onClick={() => setShowTeamPanel(false)} className="text-xs text-gray-400 hover:text-gray-600 font-medium">Hide</button>
+          <div className="flex items-center gap-3">
+            {/* Mobile-only: Add Team Member / Upgrade (hidden from the header on small screens) */}
+            {atSeatLimit ? (
+              <a href="/dashboard/billing"
+                className="sm:hidden inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-[#3486cf]/30 text-[#3486cf]">
+                Upgrade
+              </a>
+            ) : (
+              <button onClick={() => setAddMode("choice")}
+                className="sm:hidden inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#3486cf] text-white">
+                <span className="text-sm leading-none">+</span> Add Member
+              </button>
+            )}
+            <button onClick={() => setShowTeamPanel(false)} className="text-xs text-gray-400 hover:text-gray-600 font-medium">Hide</button>
+          </div>
         </div>
       <div className="flex gap-3 flex-wrap">
         {/* Owner card */}
@@ -2571,7 +2714,93 @@ export default function TeamPage() {
       {/* Calendar — full width */}
       <div className="mb-6">
       <div className="card-section overflow-hidden">
-        {/* Calendar toolbar */}
+        {/* ── MOBILE TOOLBAR (dedicated, < 768px) ─────────────────────────── */}
+        {isMobile && (
+          <div style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+            {/* Row 1: prev · label · next */}
+            <div className="flex items-center gap-2 px-3 py-2.5">
+              <button onClick={prevPeriod} aria-label="Previous"
+                className="w-11 h-11 flex items-center justify-center rounded-xl border border-gray-200 text-gray-600 active:bg-gray-100 flex-shrink-0">
+                <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
+              </button>
+              <div className="flex-1 min-w-0 text-center">
+                <p className="text-[15px] font-bold text-[#0F172A] truncate leading-tight">
+                  {mobView === "month" || mobView === "agenda"
+                    ? `${MONTHS[anchor.getMonth()]} ${anchor.getFullYear()}`
+                    : mobView === "day"
+                    ? `${DAYS_SHORT[anchor.getDay()]}, ${MONTHS[anchor.getMonth()].slice(0, 3)} ${anchor.getDate()}`
+                    : mobView === "2wk"
+                    ? `${MONTHS[twoWeekDates[0].getMonth()].slice(0, 3)} ${twoWeekDates[0].getDate()} – ${MONTHS[twoWeekDates[13].getMonth()].slice(0, 3)} ${twoWeekDates[13].getDate()}`
+                    : `${MONTHS[weekDates[0].getMonth()].slice(0, 3)} ${weekDates[0].getDate()} – ${weekDates[6].getDate()}`}
+                </p>
+              </div>
+              <button onClick={nextPeriod} aria-label="Next"
+                className="w-11 h-11 flex items-center justify-center rounded-xl border border-gray-200 text-gray-600 active:bg-gray-100 flex-shrink-0">
+                <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg>
+              </button>
+            </div>
+            {/* Row 2: Today + view selector */}
+            <div className="flex items-center gap-2 px-3 pb-2.5">
+              <button onClick={goToday}
+                className="h-11 px-4 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 active:bg-gray-100 flex-shrink-0">
+                Today
+              </button>
+              <div className="relative flex-1">
+                <select
+                  value={mobView}
+                  onChange={(e) => setMobView(e.target.value)}
+                  aria-label="Calendar view"
+                  className="w-full h-11 pl-3 pr-9 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-[#0F172A] appearance-none">
+                  <option value="month">Month</option>
+                  <option value="agenda">Agenda</option>
+                  <option value="day">Day</option>
+                  <option value="week">Week</option>
+                  <option value="2wk">2 Weeks</option>
+                </select>
+                <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+            </div>
+            {/* Row 3: photographer filter chips (horizontally scrollable) */}
+            {(members.length > 0 || ownerShoots) && (
+              <div className="flex items-center gap-1.5 px-3 pb-2.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <button onClick={() => setFilterMember("all")}
+                  className={`fchip flex-shrink-0${filterMember === "all" ? " fchip-active" : ""}`}>All</button>
+                <button onClick={() => setFilterMember(filterMember === "__owner__" ? "all" : "__owner__")}
+                  className="fchip flex-shrink-0"
+                  style={filterMember === "__owner__" ? { background: "#3486cf18", borderColor: "#3486cf", color: "#3486cf", fontWeight: 600 } : {}}>
+                  <span className="w-4 h-4 rounded-full flex items-center justify-center text-white font-bold flex-shrink-0" style={{ fontSize: 8, background: "#3486cf" }}>{ownerLabel[0]?.toUpperCase() || "Y"}</span>
+                  {ownerLabel.split(" ")[0]}
+                </button>
+                {members.filter((m) => !availPhotographersOnly || shootsSchedule(m)).map((m) => {
+                  const isActive = filterMember === m.id;
+                  const color = m.color || "#0b2a55";
+                  return (
+                    <button key={m.id} onClick={() => setFilterMember(isActive ? "all" : m.id)}
+                      className="fchip flex-shrink-0"
+                      style={isActive ? { background: color + "18", borderColor: color, color, fontWeight: 600 } : {}}>
+                      <span className="w-4 h-4 rounded-full flex items-center justify-center text-white font-bold flex-shrink-0" style={{ fontSize: 8, background: color }}>{initials(m.name).slice(0, 2)}</span>
+                      {m.name.split(" ")[0]}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {/* Row 4: week summary */}
+            <div className="flex items-center gap-2 px-3 pb-2.5 text-xs text-gray-500">
+              <span className="font-medium text-gray-400">{weekRangeLabel}</span>
+              <span>· {weekShootCount} shoot{weekShootCount !== 1 ? "s" : ""}</span>
+              {canViewRevenue && weekRevenue > 0 && (
+                <span className="font-semibold" style={{ color: "#3486cf" }}>· ${weekRevenue.toLocaleString()}</span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Calendar toolbar (desktop) */}
+        {!isMobile && (
         <div style={{ borderBottom: "1px solid var(--border-subtle)" }}>
           {/* Row 1: nav + view toggle */}
           <div className="flex items-center justify-between px-4 py-3 flex-wrap gap-2">
@@ -2701,8 +2930,9 @@ export default function TeamPage() {
           </div>
           {/* Row 2: stats + photographer filter chips */}
           <div className="flex items-center justify-between px-4 pb-3 flex-wrap gap-2">
-            <div className="flex items-center gap-3 text-xs text-gray-500">
-              <span>{weekShootCount} shoot{weekShootCount !== 1 ? "s" : ""} this week</span>
+            <div className="flex items-center gap-2 text-xs text-gray-500">
+              <span className="font-medium text-gray-400">{weekRangeLabel}:</span>
+              <span>{weekShootCount} shoot{weekShootCount !== 1 ? "s" : ""}</span>
               {canViewRevenue && weekRevenue > 0 && (
                 <span className="font-semibold" style={{ color: "#3486cf" }}>· ${weekRevenue.toLocaleString()} booked</span>
               )}
@@ -2761,9 +2991,118 @@ export default function TeamPage() {
             </div>
           </div>
         </div>
+        )}
+
+        {/* ── MOBILE MONTH (Apple Calendar-style: compact grid + day cards) ── */}
+        {isMobile && mobView === "month" && (
+          <div className="px-2 pt-2 pb-28">
+            <div className="grid grid-cols-7 mb-1">
+              {DAYS_SHORT.map((d) => (
+                <div key={d} className="text-center text-[10px] font-semibold text-gray-300 uppercase py-1">{d[0]}</div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7">
+              {monthDates.map((d, i) => {
+                if (!d) return <div key={`e-${i}`} style={{ minHeight: 48 }} />;
+                const isT = isSameDay(d, today);
+                const isSel = isSameDay(d, mobileSelectedDate);
+                const dayEvents = eventsForDay(d);
+                const hasBlock = blocksForDay(d).some((b) => b.allDay !== false);
+                const dots = dayEvents.slice(0, 3);
+                return (
+                  <button key={d.toISOString()} onClick={() => setMobileSelectedDate(new Date(d))}
+                    className="flex flex-col items-center justify-start pt-1" style={{ minHeight: 48 }}>
+                    <span className={`w-8 h-8 flex items-center justify-center rounded-full text-sm font-semibold ${isSel ? "text-white" : isT ? "text-[#3486cf]" : "text-[#0F172A]"}`}
+                      style={isSel ? { background: "#3486cf" } : isT ? { boxShadow: "inset 0 0 0 1.5px #3486cf" } : undefined}>
+                      {d.getDate()}
+                    </span>
+                    <div className="flex gap-0.5 mt-1 h-1.5 items-center">
+                      {dots.map((ev, idx) => (
+                        <span key={idx} className="w-1.5 h-1.5 rounded-full" style={{ background: isSel ? "#fff" : eventColor(ev) }} />
+                      ))}
+                      {hasBlock && <span className="w-1.5 h-1.5 rounded-full" style={{ background: isSel ? "#fff" : "#f87171" }} />}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            {(() => {
+              const selEvents = eventsForDay(mobileSelectedDate);
+              const selBlocks = blocksForDay(mobileSelectedDate);
+              return (
+                <div className="mt-3 pt-3 px-1" style={{ borderTop: "1px solid var(--border-subtle)" }}>
+                  <p className="text-sm font-bold text-[#0F172A] mb-2.5">
+                    {mobileSelectedDate.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
+                  </p>
+                  {selBlocks.map((bl) => {
+                    const blkMember = blockMemberOf(bl);
+                    const mc = bl.source === "google" ? (blkMember.color || "#dc2626") : "#dc2626";
+                    const timeLabel = bl.allDay || (!bl.startTime && !bl.endTime) ? "All day" : `${fmt12(bl.startTime)}${bl.endTime ? ` – ${fmt12(bl.endTime)}` : ""}`;
+                    return (
+                      <button key={bl.id} onClick={() => setBlockDetail({ member: blkMember, blocks: [bl], date: mobileSelectedDate })}
+                        className="w-full text-left rounded-2xl border p-3.5 mb-2.5 flex gap-3 active:opacity-80"
+                        style={{ background: hexWithAlpha(mc, 0.08), borderColor: hexWithAlpha(mc, 0.3), minHeight: 56 }}>
+                        <span className="w-1 rounded-full flex-shrink-0 self-stretch" style={{ background: mc }} />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold tabular-nums" style={{ color: mc }}>{timeLabel}</p>
+                          <p className="text-sm font-semibold truncate" style={{ color: mc }}>{blockLabel(bl, blkMember)}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                  {selEvents.length === 0 && selBlocks.length === 0 ? (
+                    <p className="text-sm text-gray-400 text-center py-8">Nothing scheduled.</p>
+                  ) : (
+                    selEvents.map((ev) => (
+                      <MobileApptCard key={ev.id} ev={ev} members={members} products={products} ownerLabel={ownerLabel}
+                        onClick={() => setEventDetail({ ...ev, memberColor: eventColor(ev) })} />
+                    ))
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* ── MOBILE AGENDA (upcoming appointments, grouped by day) ────────── */}
+        {isMobile && mobView === "agenda" && (() => {
+          const horizon = new Date(today); horizon.setDate(horizon.getDate() + 60);
+          const upcoming = calendarEvents
+            .filter((e) => e.shootDateObj >= today && e.shootDateObj <= horizon && matchesEventFilter(e))
+            .sort((a, b) => (a.shootDateObj - b.shootDateObj) || String(a.shootTime || a.preferredTime || "").localeCompare(String(b.shootTime || b.preferredTime || "")));
+          const groups = [];
+          upcoming.forEach((ev) => {
+            const key = ev.shootDateObj.toDateString();
+            let g = groups.find((x) => x.key === key);
+            if (!g) { g = { key, date: ev.shootDateObj, events: [] }; groups.push(g); }
+            g.events.push(ev);
+          });
+          return (
+            <div className="px-3 pt-3 pb-28">
+              {groups.length === 0 ? (
+                <p className="text-sm text-gray-400 text-center py-12">No upcoming appointments in the next 60 days.</p>
+              ) : (
+                groups.map((g) => {
+                  const isT = isSameDay(g.date, today);
+                  return (
+                    <div key={g.key} className="mb-4">
+                      <p className="text-xs font-bold uppercase tracking-wide mb-2" style={{ color: isT ? "#3486cf" : "#94a3b8" }}>
+                        {isT ? "Today · " : ""}{g.date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                      </p>
+                      {g.events.map((ev) => (
+                        <MobileApptCard key={ev.id} ev={ev} members={members} products={products} ownerLabel={ownerLabel}
+                          onClick={() => setEventDetail({ ...ev, memberColor: eventColor(ev) })} />
+                      ))}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          );
+        })()}
 
         {/* ── 2-WEEK AVAILABILITY GRID ───────────────────────────────────── */}
-        {calView === "2wk" && (
+        {effectiveView === "2wk" && (
           <div className="overflow-x-auto">
             <table className="min-w-full border-collapse text-xs">
                 <thead>
@@ -2924,7 +3263,7 @@ export default function TeamPage() {
         )}
 
         {/* ── WEEK VIEW ──────────────────────────────────────────────────── */}
-        {calView === "week" && (<>
+        {effectiveView === "week" && (<>
           <div className="grid grid-cols-7 border-b border-gray-200">
             {weekDates.map((d) => {
               const isToday = isSameDay(d, today);
@@ -3168,7 +3507,7 @@ export default function TeamPage() {
         </>)}
 
         {/* ── MONTH VIEW ─────────────────────────────────────────────────── */}
-        {calView === "month" && (
+        {!isMobile && calView === "month" && (
           <div>
             <div className="grid grid-cols-7 border-b border-gray-200">
               {DAYS_SHORT.map((d) => (
@@ -3250,7 +3589,7 @@ export default function TeamPage() {
         )}
 
         {/* ── DAY VIEW ───────────────────────────────────────────────────── */}
-        {calView === "day" && (
+        {effectiveView === "day" && (
           <div className="p-4">
             {/* Show photographers only vs. everyone */}
             <label className="flex items-center gap-2 mb-4 cursor-pointer w-fit">
