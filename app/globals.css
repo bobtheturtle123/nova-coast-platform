@@ -252,13 +252,20 @@
   .seg button.seg-active { @apply bg-[#3486cf] text-white; }
 
   /* ── Shoot pill ──────────────────────────────────────────────────────── */
+  /* Rectangular event cards: ~5px radius, readable 12–13px text, left color rail. */
   .shoot-pill {
-    @apply block text-xs border-l-2 px-1.5 py-1 rounded-xl mb-1;
+    @apply block border-l-[3px] px-2 py-1 mb-1;
+    border-radius: 5px;
+    font-size: 12px;
+    line-height: 1.25;
     transition: transform 0.1s ease, box-shadow 0.1s ease;
+  }
+  @media (min-width: 1280px) {
+    .shoot-pill { font-size: 13px; }
   }
   .shoot-pill:hover {
     transform: translateY(-1px);
-    box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.12);
   }
 
   /* ── Sidebar ─────────────────────────────────────────────────────────── */

@@ -1907,6 +1907,8 @@ export default function TeamPage() {
   const [blockDetail,       setBlockDetail]       = useState(null); // { member, blocks, date }
   const [eventDetail,       setEventDetail]       = useState(null); // booking event for popover
   const [showOwnerCalModal, setShowOwnerCalModal] = useState(false);
+  const [showTeamPanel,     setShowTeamPanel]     = useState(false); // expandable team panel
+  const [showDatePicker,    setShowDatePicker]    = useState(false); // toolbar date-picker popover
 
   const getToken = (forceRefresh = false) => auth.currentUser?.getIdToken(forceRefresh);
 
@@ -2285,7 +2287,7 @@ export default function TeamPage() {
   ];
 
   return (
-    <div className="max-w-7xl">
+    <div className="w-full">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 pt-5 sm:pt-6 pb-0">
         <div className="min-w-0">
@@ -2300,6 +2302,21 @@ export default function TeamPage() {
         </div>
         {activeTab === "team" ? (
           <div className="flex items-center gap-2 flex-wrap">
+            <button onClick={() => setShowTeamPanel((v) => !v)}
+              className={`text-sm px-4 py-2 flex items-center gap-2 rounded-lg border font-semibold transition-colors ${
+                showTeamPanel ? "border-[#3486cf] bg-[#3486cf]/5 text-[#3486cf]" : "border-gray-200 text-gray-600 hover:bg-gray-50"
+              }`}>
+              <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-1.13a4 4 0 10-4-4 4 4 0 004 4zm6 0a3 3 0 10-2-5.24M5 7a3 3 0 002 5.24" />
+              </svg>
+              Team
+              <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full leading-none ${showTeamPanel ? "bg-[#3486cf] text-white" : "bg-gray-100 text-gray-500"}`}>
+                {members.length + 1}
+              </span>
+              <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24" className={`transition-transform ${showTeamPanel ? "rotate-180" : ""}`}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
             <button onClick={() => setShowBlockModal(true)} className="btn-outline text-sm px-4 py-2 flex items-center gap-2">
               🚫 Block Time
             </button>
@@ -2402,8 +2419,14 @@ export default function TeamPage() {
         </div>
       )}
 
-      {/* Team member cards — owner always shown first */}
-      <div className="flex gap-3 flex-wrap mb-6">
+      {/* Team panel — collapsible; consolidates member cards + "This Week" roster */}
+      {showTeamPanel && (
+      <div className="card-section p-4 mb-6">
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Team &amp; Calendar Sync</p>
+          <button onClick={() => setShowTeamPanel(false)} className="text-xs text-gray-400 hover:text-gray-600 font-medium">Hide</button>
+        </div>
+      <div className="flex gap-3 flex-wrap">
         {/* Owner card */}
         <div className="flex items-center gap-3 card px-4 py-3 card-hover">
           <div className="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0"
@@ -2509,10 +2532,45 @@ export default function TeamPage() {
           </div>
         ))}
       </div>
+      {/* This Week roster — shoot counts per member */}
+      {activeMembers.length > 0 && (() => {
+        const roster = activeMembers.map((m, i) => ({
+          ...m,
+          weekCount: calendarEvents.filter((e) =>
+            (e.photographerId === m.id || e.photographerEmail === m.email) &&
+            weekDates.some((d) => isSameDay(e.shootDateObj, d))
+          ).length,
+          zoneColor: ZONE_COLORS[i % ZONE_COLORS.length],
+        })).sort((a, b) => b.weekCount - a.weekCount);
+        const ownerWeek = calendarEvents.filter((e) =>
+          (!e.photographerId || e.photographerId === "__owner__") && weekDates.some((d) => isSameDay(e.shootDateObj, d))
+        ).length;
+        return (
+          <div className="mt-4 pt-4" style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2.5">This Week</p>
+            <div className="flex gap-2 flex-wrap">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-gray-150 bg-gray-50/60">
+                <span className="w-5 h-5 rounded-full flex items-center justify-center text-white font-bold" style={{ fontSize: 8, background: "#3486cf" }}>{ownerLabel[0]?.toUpperCase() || "Y"}</span>
+                <span className="text-xs font-medium text-[#0F172A]">{ownerLabel.split(" ")[0]}</span>
+                <span className="text-[11px] font-bold" style={{ color: ownerWeek ? "#3486cf" : "#cbd5e1" }}>{ownerWeek}</span>
+              </div>
+              {roster.map((m) => (
+                <div key={m.id} className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-gray-150 bg-gray-50/60" style={{ opacity: m.weekCount === 0 ? 0.6 : 1 }}>
+                  <span className="w-5 h-5 rounded-full flex items-center justify-center text-white font-bold" style={{ fontSize: 8, background: m.zoneColor }}>{initials(m.name).slice(0, 2)}</span>
+                  <span className="text-xs font-medium text-[#0F172A]">{m.name.split(" ")[0]}</span>
+                  <span className="text-[11px] font-bold" style={{ color: m.weekCount ? "#3486cf" : "#cbd5e1" }}>{m.weekCount}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+      </div>
+      )}
 
-      {/* Calendar section + right rail */}
-      <div className="flex flex-col xl:flex-row xl:items-start gap-4 mb-6">
-      <div className="card-section overflow-hidden flex-1 min-w-0">
+      {/* Calendar — full width */}
+      <div className="mb-6">
+      <div className="card-section overflow-hidden">
         {/* Calendar toolbar */}
         <div style={{ borderBottom: "1px solid var(--border-subtle)" }}>
           {/* Row 1: nav + view toggle */}
@@ -2541,6 +2599,94 @@ export default function TeamPage() {
                 </button>
               </div>
               <button onClick={goToday} className="text-xs border border-gray-200 px-2.5 py-1.5 rounded-lg hover:bg-gray-50 font-medium text-gray-600 transition-colors">Today</button>
+              {/* Date-picker popover (replaces the old permanent mini calendar) */}
+              <div className="relative">
+                <button
+                  onClick={() => setShowDatePicker((v) => !v)}
+                  className={`flex items-center gap-1 text-xs border px-2.5 py-1.5 rounded-lg font-medium transition-colors ${showDatePicker ? "border-[#3486cf] text-[#3486cf] bg-[#3486cf]/5" : "border-gray-200 text-gray-600 hover:bg-gray-50"}`}
+                  title="Jump to date">
+                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                  <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24" style={{ transform: showDatePicker ? "rotate(180deg)" : "none", transition: "transform .15s" }}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+                {showDatePicker && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setShowDatePicker(false)} />
+                    {(() => {
+                      const mm_y = anchor.getFullYear(), mm_m = anchor.getMonth();
+                      const mm_firstDay = new Date(mm_y, mm_m, 1).getDay();
+                      const mm_daysInMonth = new Date(mm_y, mm_m + 1, 0).getDate();
+                      const mm_cells = [];
+                      for (let i = 0; i < mm_firstDay; i++) mm_cells.push(null);
+                      for (let d = 1; d <= mm_daysInMonth; d++) mm_cells.push(new Date(mm_y, mm_m, d));
+                      while (mm_cells.length % 7 !== 0) mm_cells.push(null);
+                      const weeks = [];
+                      for (let i = 0; i < mm_cells.length; i += 7) weeks.push(mm_cells.slice(i, i + 7));
+                      const jump = (m) => { setAnchor(new Date(mm_y, mm_m + m, 1)); };
+                      return (
+                        <div className="absolute left-0 top-full mt-1.5 z-40 card-section overflow-hidden shadow-lg" style={{ width: 236 }}>
+                          <div className="flex items-center justify-between px-3 py-2" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                            <button onClick={() => jump(-1)} className="w-6 h-6 flex items-center justify-center text-gray-400 hover:text-[#3486cf] rounded transition-colors">
+                              <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
+                            </button>
+                            <span className="text-xs font-semibold text-[#0F172A]">{MONTHS[mm_m].slice(0, 3)} {mm_y}</span>
+                            <button onClick={() => jump(1)} className="w-6 h-6 flex items-center justify-center text-gray-400 hover:text-[#3486cf] rounded transition-colors">
+                              <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg>
+                            </button>
+                          </div>
+                          <div className="px-2 pt-2 pb-2">
+                            <div className="grid grid-cols-7 mb-1">
+                              {DAYS_SHORT.map((d) => (
+                                <div key={d} className="text-center text-[9px] font-semibold text-gray-300 uppercase">{d[0]}</div>
+                              ))}
+                            </div>
+                            {weeks.map((week, wi) => (
+                              <div key={wi} className="grid grid-cols-7">
+                                {week.map((d, di) => {
+                                  if (!d) return <div key={di} className="h-8" />;
+                                  const isT = isSameDay(d, today);
+                                  const isSel = isSameDay(d, anchor);
+                                  const cnt = calendarEvents.filter((e) => isSameDay(e.shootDateObj, d)).length;
+                                  const ds = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+                                  const blk = timeBlocks.some((b) => {
+                                    const s = blockDateStr(b, "start"), e = blockDateStr(b, "end");
+                                    return ds >= s && ds <= e;
+                                  });
+                                  return (
+                                    <button key={di} onClick={() => { setAnchor(new Date(d)); setShowDatePicker(false); }}
+                                      className="h-8 flex flex-col items-center justify-center cursor-pointer rounded-lg hover:bg-gray-50">
+                                      <span className={`text-[11px] font-semibold leading-none flex items-center justify-center ${isT ? "w-5 h-5 rounded-full bg-[#3486cf] text-white" : isSel ? "w-5 h-5 rounded-full border border-[#3486cf] text-[#3486cf]" : "text-[#0F172A]"}`}>
+                                        {d.getDate()}
+                                      </span>
+                                      <div className="flex gap-0.5 mt-0.5 h-1.5">
+                                        {cnt > 0 && Array.from({ length: Math.min(cnt, 3) }).map((_, i) => (
+                                          <span key={i} className="w-1 h-1 rounded-full inline-block" style={{ background: "#3486cf" }} />
+                                        ))}
+                                        {blk && <span className="w-1 h-1 rounded-full bg-red-400 inline-block" />}
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ))}
+                          </div>
+                          <div className="flex items-center gap-3 px-3 py-2" style={{ borderTop: "1px solid var(--border-subtle)" }}>
+                            <span className="flex items-center gap-1 text-[10px] text-gray-400">
+                              <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ background: "#3486cf" }} /> Shoot
+                            </span>
+                            <span className="flex items-center gap-1 text-[10px] text-gray-400">
+                              <span className="w-1.5 h-1.5 rounded-full bg-red-400 inline-block" /> Blocked
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </>
+                )}
+              </div>
             </div>
             <div className="seg">
               {[
@@ -2902,15 +3048,22 @@ export default function TeamPage() {
                             {dayEvents.map((ev) => {
                               const displayTime = fmt12(ev.shootTime || ev.preferredTime) || ev.shootTime || ev.preferredTime;
                               const validTime = displayTime && /^(\d{1,2}:\d{2}|morning|afternoon|evening|flexible|twilight)$/i.test(displayTime.trim());
-                              const line2 = [validTime ? displayTime : null, ev.address?.split(",")[0]].filter(Boolean).join(" · ");
+                              const propertyName = ev.address?.split(",")[0] || null;
+                              const bookingName = ev.clientName?.split(" ")[0] || null;
                               const color = member.color || "#0b2a55";
                               return (
                                 <button key={ev.id}
                                   onClick={() => setEventDetail({ ...ev, memberColor: color })}
                                   style={{ background: color + "22", borderLeftColor: color }}
                                   className="shoot-pill w-full text-left hover:opacity-80 transition-opacity">
-                                  <p className="font-semibold truncate" style={{ color }}>{ev.clientName?.split(" ")[0] || ev.address?.split(",")[0] || "Booking"}</p>
-                                  {line2 && <p className="truncate text-[10px] opacity-60" style={{ color }}>{line2}</p>}
+                                  <p className="font-semibold truncate" style={{ color }}>
+                                    {validTime && <span className="tabular-nums">{displayTime}</span>}
+                                    {validTime && (propertyName || bookingName) && <span className="opacity-50"> · </span>}
+                                    {propertyName || bookingName || "Booking"}
+                                  </p>
+                                  {propertyName && bookingName && (
+                                    <p className="truncate opacity-60" style={{ color, fontSize: "0.85em" }}>{bookingName}</p>
+                                  )}
                                 </button>
                               );
                             })}
@@ -3069,13 +3222,16 @@ export default function TeamPage() {
                       const color  = member?.color || "#0b2a55";
                       const t = ev.shootTime || ev.preferredTime;
                       const validTime = t && /^\d{1,2}:\d{2}/.test(t.trim());
-                      const label = [validTime ? fmt12(t) : null, ev.clientName?.split(" ")[0]].filter(Boolean).join(" ");
+                      const name = ev.address?.split(",")[0] || ev.clientName?.split(" ")[0] || "Booking";
                       return (
                         <button key={ev.id}
                           onClick={(e) => { e.stopPropagation(); setEventDetail({ ...ev, memberColor: color }); }}
                           style={{ background: color + "22", borderLeftColor: color }}
                           className="shoot-pill relative z-10 truncate w-full text-left hover:opacity-80 transition-opacity">
-                          <span style={{ color }} className="font-medium">{label || ev.address?.split(",")[0]}</span>
+                          <span style={{ color }} className="font-medium">
+                            {validTime && <span className="tabular-nums font-semibold">{fmt12(t)} </span>}
+                            {name}
+                          </span>
                         </button>
                       );
                     })}
@@ -3210,140 +3366,7 @@ export default function TeamPage() {
           </div>
         )}
       </div>
-
-      {/* ── RIGHT RAIL ──────────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-3 w-full xl:w-[260px] xl:flex-shrink-0">
-
-        {/* Mini-month */}
-        {(() => {
-          const mm_y = anchor.getFullYear(), mm_m = anchor.getMonth();
-          const mm_firstDay = new Date(mm_y, mm_m, 1).getDay();
-          const mm_daysInMonth = new Date(mm_y, mm_m + 1, 0).getDate();
-          const mm_cells = [];
-          for (let i = 0; i < mm_firstDay; i++) mm_cells.push(null);
-          for (let d = 1; d <= mm_daysInMonth; d++) mm_cells.push(new Date(mm_y, mm_m, d));
-          while (mm_cells.length % 7 !== 0) mm_cells.push(null);
-          const anchorWeekStart = new Date(anchor);
-          anchorWeekStart.setDate(anchor.getDate() - anchor.getDay());
-          anchorWeekStart.setHours(0, 0, 0, 0);
-          const anchorWeekEnd = new Date(anchorWeekStart);
-          anchorWeekEnd.setDate(anchorWeekStart.getDate() + 6);
-          anchorWeekEnd.setHours(23, 59, 59, 999);
-          const weeks = [];
-          for (let i = 0; i < mm_cells.length; i += 7) weeks.push(mm_cells.slice(i, i + 7));
-          return (
-            <div className="card-section overflow-hidden">
-              <div className="flex items-center justify-between px-3 py-2" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-                <button onClick={prevPeriod} className="w-6 h-6 flex items-center justify-center text-gray-400 hover:text-[#3486cf] rounded transition-colors">
-                  <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
-                </button>
-                <span className="text-xs font-semibold text-[#0F172A]">{MONTHS[mm_m].slice(0, 3)} {mm_y}</span>
-                <button onClick={nextPeriod} className="w-6 h-6 flex items-center justify-center text-gray-400 hover:text-[#3486cf] rounded transition-colors">
-                  <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg>
-                </button>
-              </div>
-              <div className="px-2 pt-2 pb-1">
-                <div className="grid grid-cols-7 mb-1">
-                  {DAYS_SHORT.map((d) => (
-                    <div key={d} className="text-center text-[9px] font-semibold text-gray-300 uppercase">{d[0]}</div>
-                  ))}
-                </div>
-                {weeks.map((week, wi) => {
-                  const weekHighlighted = week.some((d) => d && d >= anchorWeekStart && d <= anchorWeekEnd);
-                  return (
-                    <div key={wi} className={`grid grid-cols-7 rounded-lg ${weekHighlighted ? "bg-[#3486cf]/6" : ""}`}>
-                      {week.map((d, di) => {
-                        if (!d) return <div key={di} className="h-8" />;
-                        const isT = isSameDay(d, today);
-                        const cnt = calendarEvents.filter((e) => isSameDay(e.shootDateObj, d)).length;
-                        const ds = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-                        const blk = timeBlocks.some((b) => {
-                          const s = blockDateStr(b, "start"), e = blockDateStr(b, "end");
-                          return ds >= s && ds <= e;
-                        });
-                        return (
-                          <div key={di} onClick={() => setAnchor(new Date(d))}
-                            className="h-8 flex flex-col items-center justify-center cursor-pointer rounded-lg">
-                            <span className={`text-[11px] font-semibold leading-none ${isT ? "w-5 h-5 rounded-full bg-[#3486cf] text-white flex items-center justify-center" : "text-[#0F172A]"}`}>
-                              {d.getDate()}
-                            </span>
-                            <div className="flex gap-0.5 mt-0.5 h-1.5">
-                              {cnt > 0 && Array.from({ length: Math.min(cnt, 3) }).map((_, i) => (
-                                <span key={i} className="w-1 h-1 rounded-full inline-block" style={{ background: "#3486cf" }} />
-                              ))}
-                              {blk && <span className="w-1 h-1 rounded-full bg-red-400 inline-block" />}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="flex items-center gap-3 px-3 py-2" style={{ borderTop: "1px solid var(--border-subtle)" }}>
-                <span className="flex items-center gap-1 text-[10px] text-gray-400">
-                  <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ background: "#3486cf" }} /> Shoot
-                </span>
-                <span className="flex items-center gap-1 text-[10px] text-gray-400">
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-400 inline-block" /> Blocked
-                </span>
-              </div>
-            </div>
-          );
-        })()}
-
-        {/* Roster — sorted by this-week shoot count */}
-        {activeMembers.length > 0 && (() => {
-          const roster = activeMembers.map((m, i) => ({
-            ...m,
-            weekCount: calendarEvents.filter((e) =>
-              (e.photographerId === m.id || e.photographerEmail === m.email) &&
-              weekDates.some((d) => isSameDay(e.shootDateObj, d))
-            ).length,
-            zoneColor: ZONE_COLORS[i % ZONE_COLORS.length],
-          })).sort((a, b) => b.weekCount - a.weekCount);
-          return (
-            <div className="card-section overflow-hidden">
-              <div className="px-3 py-2.5" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-                <p className="text-xs font-semibold text-[#0F172A]">Team — This Week</p>
-              </div>
-              <div>
-                {roster.map((m) => (
-                  <div key={m.id} className="flex items-center gap-2.5 px-3 py-2"
-                    style={{ opacity: m.weekCount === 0 ? 0.55 : 1, borderBottom: "1px solid var(--border-subtle)" }}>
-                    <div className="w-6 h-6 rounded-full flex items-center justify-center text-white font-bold flex-shrink-0"
-                      style={{ fontSize: 8, background: m.zoneColor }}>
-                      {initials(m.name).slice(0, 2)}
-                    </div>
-                    <p className="text-xs font-medium text-[#0F172A] truncate flex-1">{m.name}</p>
-                    {m.weekCount > 0 && (
-                      <span className="text-[10px] font-semibold flex-shrink-0" style={{ color: "#3486cf" }}>{m.weekCount}</span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          );
-        })()}
-
-        {/* Unscheduled callout — hides when count = 0 */}
-        {unscheduled.length > 0 && (
-          <button onClick={() => switchTab("unscheduled")} className="w-full text-left overflow-hidden rounded-xl border"
-            style={{ background: "linear-gradient(135deg, rgba(245,158,11,0.10) 0%, rgba(217,119,6,0.06) 100%)", borderColor: "#FCD34D" }}>
-            <div className="px-4 py-3.5">
-              <div className="flex items-center justify-between mb-1">
-                <p className="text-xs font-semibold text-amber-800">Needs Scheduling</p>
-                <span className="text-[10px] font-bold text-white bg-amber-500 rounded-full px-1.5 py-0.5 leading-tight">{unscheduled.length}</span>
-              </div>
-              <p className="text-[11px] text-amber-700 leading-relaxed">
-                {unscheduled.length} booking{unscheduled.length !== 1 ? "s" : ""} waiting for a shoot date. Tap to review →
-              </p>
-            </div>
-          </button>
-        )}
-
-      </div>
-      </div>{/* end flex wrapper */}
+      </div>{/* end calendar section */}
 
       </div>}
 
