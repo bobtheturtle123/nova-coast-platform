@@ -471,6 +471,9 @@ export default function ListingDetailPage() {
   const [emailSubject, setEmailSubject] = useState("");
   const [emailNote,    setEmailNote]   = useState("");
   const [emailTo,      setEmailTo]     = useState(""); // delivery recipient(s), comma-separated
+  const [toSuggestOpen, setToSuggestOpen] = useState(false); // "To" autocomplete dropdown
+  const [toSuggestHl,   setToSuggestHl]   = useState(0);
+  const toBlurTimer = useRef(null);
   const [markFulfilled, setMarkFulfilled] = useState(true); // "mark order fulfilled" on delivery — default on
   const [markingFulfilled, setMarkingFulfilled] = useState(false);
   const [deliveryMode, setDeliveryMode] = useState("now"); // "now" | "later"
@@ -696,7 +699,16 @@ const [listingUrl,       setListingUrl]        = useState("");
       const { booking: b } = await bRes.json();
       setBooking(b);
       setEmailSubject(`Your listing media is ready | ${b.fullAddress || b.address || ""}`);
-      setEmailTo(b.clientEmail || "");
+      // Pre-fill "To" with EVERY agent on the listing (primary client + co-listing
+      // agents), deduped — not just the primary client email.
+      {
+        const seenE = new Set();
+        const agentEmails = [];
+        const pushE = (e) => { const v = String(e || "").toLowerCase().trim(); if (v && !seenE.has(v)) { seenE.add(v); agentEmails.push(v); } };
+        pushE(b.clientEmail);
+        for (const a of (b.additionalClients || [])) pushE(a?.email);
+        setEmailTo(agentEmails.join(", "));
+      }
       // Auto-fill the listing agent from the customer who booked (in real estate
       // media the client IS the listing agent). Only fills blanks so manual
       // edits are preserved.
@@ -3868,14 +3880,70 @@ if (loading) return (
               <button onClick={() => setShowDeliver(false)} className="text-gray-400 hover:text-gray-600 w-7 h-7 flex items-center justify-center rounded-lg hover:bg-gray-100 text-xl leading-none transition-colors">×</button>
             </div>
             <div className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">To</label>
-                <input type="text" value={emailTo}
-                  onChange={(e) => setEmailTo(e.target.value)}
-                  placeholder="client@email.com"
-                  className="input-field w-full" />
-                <p className="text-xs text-gray-400 mt-1">Separate multiple recipients with commas.</p>
-              </div>
+              {(() => {
+                // Every agent on the listing (primary client + co-listing agents),
+                // deduped — used to suggest recipients as the sender types.
+                const seen = new Set();
+                const agents = [];
+                const push = (name, email) => {
+                  const e = String(email || "").toLowerCase().trim();
+                  if (!e || seen.has(e)) return;
+                  seen.add(e); agents.push({ name: String(name || "").trim(), email: e });
+                };
+                push(booking.clientName, booking.clientEmail);
+                for (const a of (booking.additionalClients || [])) push(a?.name, a?.email);
+
+                // The recipient field is comma-separated; autocomplete the token
+                // currently being typed (the part after the last comma) and hide
+                // agents already present in the field.
+                const parts = emailTo.split(",");
+                const curToken = (parts[parts.length - 1] || "").trim().toLowerCase();
+                const already = new Set(parts.slice(0, -1).map((s) => s.trim().toLowerCase()).filter(Boolean));
+                const matches = agents
+                  .filter((a) => !already.has(a.email))
+                  .filter((a) => !curToken || a.email.includes(curToken) || a.name.toLowerCase().includes(curToken))
+                  .slice(0, 6);
+                const showMenu = toSuggestOpen && matches.length > 0;
+                const pick = (a) => {
+                  const p = emailTo.split(",");
+                  p[p.length - 1] = a.email;
+                  const next = p.map((s) => s.trim()).filter(Boolean);
+                  setEmailTo(next.join(", ") + ", ");
+                  setToSuggestOpen(false);
+                };
+                return (
+                  <div className="relative">
+                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">To</label>
+                    <input type="text" value={emailTo}
+                      onChange={(e) => { setEmailTo(e.target.value); setToSuggestOpen(true); setToSuggestHl(0); }}
+                      onFocus={() => setToSuggestOpen(true)}
+                      onKeyDown={(e) => {
+                        if (showMenu && e.key === "ArrowDown") { e.preventDefault(); setToSuggestHl((h) => (h + 1) % matches.length); return; }
+                        if (showMenu && e.key === "ArrowUp")   { e.preventDefault(); setToSuggestHl((h) => (h - 1 + matches.length) % matches.length); return; }
+                        if (showMenu && (e.key === "Enter" || e.key === "Tab") && matches[toSuggestHl]) { e.preventDefault(); pick(matches[toSuggestHl]); return; }
+                        if (e.key === "Escape") setToSuggestOpen(false);
+                      }}
+                      onBlur={() => { toBlurTimer.current = setTimeout(() => setToSuggestOpen(false), 150); }}
+                      placeholder="client@email.com"
+                      className="input-field w-full" />
+                    {showMenu && (
+                      <div className="absolute z-20 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden max-h-56 overflow-y-auto"
+                        onMouseDown={() => { if (toBlurTimer.current) clearTimeout(toBlurTimer.current); }}>
+                        {matches.map((a, i) => (
+                          <button key={a.email} type="button"
+                            onMouseEnter={() => setToSuggestHl(i)}
+                            onClick={() => pick(a)}
+                            className={`w-full text-left px-3 py-2 flex flex-col ${i === toSuggestHl ? "bg-[#3486cf]/10" : "hover:bg-gray-50"}`}>
+                            {a.name ? <span className="text-sm font-medium text-gray-800 leading-tight">{a.name}</span> : null}
+                            <span className={`text-xs ${a.name ? "text-gray-500" : "text-gray-800"}`}>{a.email}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <p className="text-xs text-gray-400 mt-1">Separate multiple recipients with commas.</p>
+                  </div>
+                );
+              })()}
               <div>
                 <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Subject</label>
                 <input type="text" value={emailSubject}
