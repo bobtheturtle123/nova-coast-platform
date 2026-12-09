@@ -177,16 +177,58 @@ function MediaThumb({ src, alt, isFirst, isDragging, category, categories,
   );
 }
 
+// Convert a plain-text email template (authored with real newlines) into the HTML
+// the rich-text note editor renders. Without this, newlines collapse to spaces and
+// the email runs together as one block. If the template already looks like HTML
+// (contains tags) we leave it as-is so richer templates aren't double-escaped.
+function toHtmlFromTemplate(text) {
+  const raw = String(text || "");
+  if (/<[a-z][\s\S]*>/i.test(raw)) return raw; // already HTML — trust it
+  const escaped = raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  // Normalize CRLF, then every newline becomes a <br> (blank lines → double break).
+  return escaped.replace(/\r\n/g, "\n").replace(/\n/g, "<br>");
+}
+
 // ─── Email tag input ──────────────────────────────────────────────────────────
-function EmailTagInput({ label, value, onChange, placeholder }) {
+// `suggestions` is an optional list of { name, email } (the agents on the listing).
+// As the sender types in To/CC, matching agents who aren't already added appear in
+// a dropdown; clicking one (or Enter/Tab on the highlighted row) adds its email.
+function EmailTagInput({ label, value, onChange, placeholder, suggestions = [] }) {
   const [input, setInput] = useState("");
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+  const blurTimer = useRef(null);
+
   function addEmail(raw) {
     const emails = raw.split(/[,;\s]+/).map((e) => e.trim()).filter((e) => e.includes("@"));
-    if (emails.length) onChange([...value, ...emails]);
+    if (emails.length) {
+      // De-dupe against what's already on the chip list (case-insensitive).
+      const existing = new Set(value.map((e) => e.toLowerCase()));
+      const next = [...value];
+      for (const e of emails) { if (!existing.has(e.toLowerCase())) { existing.add(e.toLowerCase()); next.push(e); } }
+      if (next.length !== value.length) onChange(next);
+    }
     setInput("");
+    setOpen(false);
   }
+
+  const chosen = new Set(value.map((e) => e.toLowerCase()));
+  const q = input.trim().toLowerCase();
+  const matches = suggestions
+    .filter((s) => s?.email && !chosen.has(s.email.toLowerCase()))
+    .filter((s) => !q || s.email.toLowerCase().includes(q) || (s.name || "").toLowerCase().includes(q))
+    .slice(0, 6);
+  const showMenu = open && matches.length > 0;
+
+  function pick(s) {
+    addEmail(s.email);
+  }
+
   return (
-    <div>
+    <div className="relative">
       <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">{label}</label>
       <div className="input-field min-h-10 flex flex-wrap gap-1.5 p-2 cursor-text"
         onClick={(e) => e.currentTarget.querySelector("input")?.focus()}>
@@ -197,16 +239,37 @@ function EmailTagInput({ label, value, onChange, placeholder }) {
           </span>
         ))}
         <input type="email" value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => { setInput(e.target.value); setOpen(true); setHighlight(0); }}
+          onFocus={() => setOpen(true)}
           onKeyDown={(e) => {
-            if (["Enter","Tab",",",";"].includes(e.key)) { e.preventDefault(); if (input.trim()) addEmail(input); }
+            if (showMenu && e.key === "ArrowDown") { e.preventDefault(); setHighlight((h) => (h + 1) % matches.length); return; }
+            if (showMenu && e.key === "ArrowUp")   { e.preventDefault(); setHighlight((h) => (h - 1 + matches.length) % matches.length); return; }
+            if (["Enter","Tab",",",";"].includes(e.key)) {
+              if (showMenu && matches[highlight] && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); pick(matches[highlight]); return; }
+              e.preventDefault(); if (input.trim()) addEmail(input);
+            }
+            if (e.key === "Escape") setOpen(false);
             if (e.key === "Backspace" && !input && value.length) onChange(value.slice(0,-1));
           }}
-          onBlur={() => { if (input.trim()) addEmail(input); }}
+          onBlur={() => { blurTimer.current = setTimeout(() => { setOpen(false); if (input.trim()) addEmail(input); }, 150); }}
           placeholder={value.length === 0 ? placeholder : ""}
           className="flex-1 min-w-[120px] bg-transparent outline-none text-sm"
         />
       </div>
+      {showMenu && (
+        <div className="absolute z-20 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden max-h-56 overflow-y-auto"
+          onMouseDown={() => { if (blurTimer.current) clearTimeout(blurTimer.current); }}>
+          {matches.map((s, i) => (
+            <button key={s.email} type="button"
+              onMouseEnter={() => setHighlight(i)}
+              onClick={() => pick(s)}
+              className={`w-full text-left px-3 py-2 flex flex-col ${i === highlight ? "bg-[#3486cf]/10" : "hover:bg-gray-50"}`}>
+              {s.name ? <span className="text-sm font-medium text-gray-800 leading-tight">{s.name}</span> : null}
+              <span className={`text-xs ${s.name ? "text-gray-500" : "text-gray-800"}`}>{s.email}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <p className="text-xs text-gray-400 mt-1">Press Enter or comma to add multiple</p>
     </div>
   );
@@ -344,6 +407,7 @@ export default function GalleryDetailPage() {
   const [emailNote,     setEmailNote]     = useState(""); // HTML string
   const [deliveryMode,  setDeliveryMode]  = useState("now"); // "now" | "later"
   const [scheduledAt,   setScheduledAt]   = useState(""); // datetime-local value
+  const [emailAgents,   setEmailAgents]   = useState([]); // [{name, email}] — agents on the listing, for To/CC autocomplete
 
   // Gallery access
   const [agentCanShare,          setAgentCanShare]          = useState(true);
@@ -435,7 +499,12 @@ export default function GalleryDetailPage() {
             defaultSubject = tpl.subject.replace("{{address}}", data.gallery.bookingAddress || "");
           }
           if (tpl?.body) {
-            defaultNote = tpl.body.replace("{{clientName}}", data.gallery.clientName || "");
+            // Template bodies are authored as plain text (line breaks = real
+            // newlines). The note editor renders HTML, where raw "\n" collapses to a
+            // single space — that's the "it doesn't new-line where it should" bug.
+            // Convert the template to HTML: escape any HTML-significant characters
+            // first (so the text renders literally), then turn newlines into <br>.
+            defaultNote = toHtmlFromTemplate(tpl.body.replace(/\{\{clientName\}\}/g, data.gallery.clientName || ""));
           }
           if (tData.tenant?.cubiCasaCredentials?.apiKey || tData.tenant?.cubiCasaToken?.accessToken) setCubiCasaConnected(true);
         }
@@ -450,7 +519,16 @@ export default function GalleryDetailPage() {
         ].join("");
         setEmailSubject(defaultSubject);
         setEmailNote(builtDefault);
-        if (data.gallery.clientEmail) setEmailTo([data.gallery.clientEmail]);
+
+        // Pre-fill "To" with every agent on the listing (primary client + co-listing
+        // agents), deduped — not just the single client email. Autocomplete both
+        // To and CC against the same list.
+        const agents = Array.isArray(data.agents) ? data.agents.filter((a) => a?.email) : [];
+        setEmailAgents(agents);
+        const toEmails = agents.length
+          ? [...new Set(agents.map((a) => a.email))]
+          : (data.gallery.clientEmail ? [data.gallery.clientEmail] : []);
+        if (toEmails.length) setEmailTo(toEmails);
 
         // Gallery access settings
         if (data.gallery.agentCanShare !== undefined) setAgentCanShare(data.gallery.agentCanShare);
@@ -2405,9 +2483,9 @@ export default function GalleryDetailPage() {
               <button onClick={() => setShowDeliver(false)} className="text-gray-400 hover:text-gray-600 w-7 h-7 flex items-center justify-center rounded-lg hover:bg-gray-100 text-xl leading-none transition-colors">×</button>
             </div>
             <div className="p-6 space-y-4">
-              <EmailTagInput label="To" value={emailTo} onChange={setEmailTo}
+              <EmailTagInput label="To" value={emailTo} onChange={setEmailTo} suggestions={emailAgents}
                 placeholder={gallery.clientEmail || "client@example.com"} />
-              <EmailTagInput label="CC (optional)" value={emailCc} onChange={setEmailCc} placeholder="Add CC recipients…" />
+              <EmailTagInput label="CC (optional)" value={emailCc} onChange={setEmailCc} suggestions={emailAgents} placeholder="Add CC recipients…" />
               <div>
                 <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Subject</label>
                 <input type="text" value={emailSubject} onChange={(e) => setEmailSubject(e.target.value)} className="input-field w-full" />

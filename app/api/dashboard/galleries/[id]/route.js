@@ -1,6 +1,7 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { galleryDeliveryStatus, prepareGalleryPackage, enqueueZipBuild } from "@/lib/zipJobs";
 import { maybeKickWebPhotoGeneration } from "@/lib/webPhotoKick";
+import { sanitizeAdditionalClients } from "@/lib/bookingContacts";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -25,9 +26,40 @@ export async function GET(req, { params }) {
   const gallery = doc.data();
   const autoRename = tenantDoc.data()?.gallerySettings?.autoRenameDownloads === true;
 
+  // Every agent on the listing (primary client + co-listing agents), so the
+  // delivery composer can pre-fill "To" with all of them and autocomplete the
+  // customer while typing. Agents live on the booking, not the gallery.
+  let agents = [];
+  if (gallery.bookingId) {
+    try {
+      const bookingDoc = await adminDb
+        .collection("tenants").doc(ctx.tenantId)
+        .collection("bookings").doc(gallery.bookingId)
+        .get();
+      if (bookingDoc.exists) {
+        const booking = bookingDoc.data();
+        const seen = new Set();
+        const rows = [
+          { name: String(booking.clientName || "").trim(), email: String(booking.clientEmail || "").toLowerCase().trim() },
+          ...sanitizeAdditionalClients(booking.additionalClients),
+        ];
+        for (const r of rows) {
+          if (!r.email || seen.has(r.email)) continue;
+          seen.add(r.email);
+          agents.push({ name: r.name || "", email: r.email });
+        }
+      }
+    } catch { /* non-fatal — composer still works with the gallery's own client email */ }
+  }
+  // Fallback for legacy galleries with no booking link: use the gallery's own client.
+  if (agents.length === 0 && gallery.clientEmail) {
+    agents.push({ name: String(gallery.clientName || "").trim(), email: String(gallery.clientEmail).toLowerCase().trim() });
+  }
+
   // Single "ready to deliver?" answer (Web Ready photos done + package ZIP built).
   return Response.json({
     gallery: { id: doc.id, ...gallery },
+    agents,
     deliveryStatus: galleryDeliveryStatus(gallery, autoRename),
   });
 }
