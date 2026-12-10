@@ -13,6 +13,7 @@ import { TenantSettingsContext } from "@/lib/TenantSettingsContext";
 import DemoProvider from "@/components/DemoProvider";
 import { isDemo, exitDemo, DEMO_TENANT } from "@/lib/demoData";
 import { isUnlimitedTenant, getEffectivePlan } from "@/lib/plans";
+import { syncServerSession, clearServerSession, tryResumeSession } from "@/lib/sessionClient";
 
 // permKey: required permission for non-owners. ownerOnly: only owner/admin sees it.
 const NAV = [
@@ -168,7 +169,8 @@ export default function DashboardLayout({ children }) {
   const [deactivated,        setDeactivated]        = useState(false);
   const [reactivating,       setReactivating]       = useState(false);
 
-  const hadRealUser = useRef(false);
+  const hadRealUser   = useRef(false);
+  const resumeTried   = useRef(false);
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
       // View-only demo wins for this tab — even over a signed-in session — so an
@@ -188,6 +190,14 @@ export default function DashboardLayout({ children }) {
         // If a REAL session just ended in this tab (sign-out / account deletion),
         // never fall into demo — clear the flag and go to login.
         if (hadRealUser.current) { exitDemo(); router.push("/auth/login"); return; }
+        // Cold load with no client session (e.g. Safari/iOS purged storage): try
+        // once to resume from the durable HttpOnly cookie before redirecting. On
+        // success this listener re-fires with the signed-in user. No-op/false when
+        // the resume flag is off or the cookie is gone — then fall through to login.
+        if (!resumeTried.current) {
+          resumeTried.current = true;
+          if (await tryResumeSession()) return;
+        }
         router.push("/auth/login"); return;
       }
       // A real user is signed in.
@@ -214,6 +224,10 @@ export default function DashboardLayout({ children }) {
       }
       const role = tokenResult.claims.role || "owner";
       const tok = await u.getIdToken();
+
+      // Issue / roll the durable HttpOnly session cookie so the 7-day inactivity
+      // window slides forward on every visit (no-op unless the resume flag is on).
+      syncServerSession(u);
 
       // Fetch tenant and enforce subscription gate before rendering any dashboard
       // page. SECURITY: this gate is FAIL-CLOSED — if we can't positively confirm
@@ -336,7 +350,7 @@ export default function DashboardLayout({ children }) {
             className="btn-primary w-full py-2.5 text-sm disabled:opacity-50">
             {reactivating ? "Reactivating…" : "Reactivate my profile"}
           </button>
-          <button onClick={async () => { const { signOut } = await import("firebase/auth"); await signOut(auth); router.push("/auth/login"); }}
+          <button onClick={async () => { await clearServerSession(); const { signOut } = await import("firebase/auth"); await signOut(auth); router.push("/auth/login"); }}
             className="w-full text-sm text-gray-400 hover:text-gray-600 mt-3">Sign out</button>
         </div>
       </div>
@@ -457,7 +471,7 @@ export default function DashboardLayout({ children }) {
           </div>
         </Link>
         <button
-          onClick={() => auth.signOut().then(() => router.push("/auth/login"))}
+          onClick={() => clearServerSession().finally(() => auth.signOut().then(() => router.push("/auth/login")))}
           className="flex-shrink-0 p-1 rounded text-gray-400 hover:text-gray-700 transition-colors"
           title="Sign out"
         >

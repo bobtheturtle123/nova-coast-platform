@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { auth } from "@/lib/firebase";
 import { signOut } from "firebase/auth";
+import { clearServerSession } from "@/lib/sessionClient";
 import Link from "next/link";
 
 export default function ProfilePage() {
@@ -70,7 +71,7 @@ export default function ProfilePage() {
     try {
       const token = await auth.currentUser?.getIdToken();
       const res = await fetch("/api/dashboard/team/me", { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
-      if (res.ok) { await signOut(auth); router.push("/auth/login"); }
+      if (res.ok) { await clearServerSession(); await signOut(auth); router.push("/auth/login"); }
       else { const d = await res.json().catch(() => ({})); setError(d.error || "Could not deactivate."); setDeactivating(false); }
     } catch { setError("Something went wrong."); setDeactivating(false); }
   }

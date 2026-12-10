@@ -6,6 +6,7 @@ import Link from "next/link";
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { exitDemo } from "@/lib/demoData";
+import { clearServerSession, syncServerSession } from "@/lib/sessionClient";
 import { isUnlimitedTenant } from "@/lib/plans";
 
 export default function LoginPage() {
@@ -24,6 +25,9 @@ export default function LoginPage() {
   // (e.g. after a failed sign-in attempt leaves the prior session intact).
   useEffect(() => {
     exitDemo();
+    // Landing on the login screen is a clean slate: drop the durable server
+    // cookie too, so the resume layer can't pull the previous account back in.
+    clearServerSession();
     signOut(auth).catch(() => {});
   }, []);
 
@@ -33,6 +37,9 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const cred  = await signInWithEmailAndPassword(auth, email, password);
+      // Establish the durable server cookie right away (no-op unless the resume
+      // flag is on) so persistence survives a later storage purge.
+      syncServerSession(cred.user);
       const token = await cred.user.getIdTokenResult();
       if (token.claims.role === "superadmin") {
         router.push("/superadmin");
