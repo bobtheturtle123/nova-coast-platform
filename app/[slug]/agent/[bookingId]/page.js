@@ -217,7 +217,7 @@ export default async function AgentBookingPage({ params, searchParams }) {
         showPropertyWebsiteLink: gd.showPropertyWebsiteLink !== false,
         imageCount:            images.length,
         videoCount:            videos.length,
-        coverUrl:              images[0]?.url            || null,
+        coverUrl:              ((gd.coverKey && images.find((m) => m.key === gd.coverKey)) || images[0])?.url || null,
         photoCategories,
         websiteHiddenCategories: Array.isArray(gd.websiteHiddenCategories) ? gd.websiteHiddenCategories : [],
         // Thumbnails so the agent can flag specific photos in a revision request.

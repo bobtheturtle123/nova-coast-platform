@@ -65,7 +65,7 @@ function FloorPlanThumb({ src, alt }) {
 }
 
 // ─── Image thumbnail with loading/error ───────────────────────────────────────
-function MediaThumb({ src, alt, isFirst, isDragging, category, categories,
+function MediaThumb({ src, alt, isCover, onSetCover, isDragging, category, categories,
   onDragStart, onDragOver, onDrop, onDragEnd, index, onAssignCategory,
   selected, onSelect, onDelete, selectMode, hidden, onToggleHide }) {
   const [loaded,  setLoaded]  = useState(false);
@@ -141,6 +141,17 @@ function MediaThumb({ src, alt, isFirst, isDragging, category, categories,
             </svg>
           )}
         </button>
+        {/* Set as cover — only offered for visible (non-hidden) photos that
+            aren't already the cover. A hidden photo can't be the public cover. */}
+        {onSetCover && !isCover && !hidden && !selectMode && (
+          <button
+            onClick={(e) => { e.stopPropagation(); onSetCover(); }}
+            className="text-xs font-medium bg-white/90 text-[#3486cf] hover:bg-white rounded px-2 py-0.5 shadow-sm"
+            title="Use this photo as the cover"
+          >
+            Set as cover
+          </button>
+        )}
         {/* Category picker */}
         {categories.length > 0 && (
           <select
@@ -155,7 +166,7 @@ function MediaThumb({ src, alt, isFirst, isDragging, category, categories,
         )}
       </div>
 
-      {isFirst && !selected && (
+      {isCover && !selected && (
         <div className="absolute top-1.5 left-7">
           <span className="text-xs font-semibold px-1.5 py-0.5 rounded-xl bg-[#3486cf] text-white">Cover</span>
         </div>
@@ -707,6 +718,23 @@ export default function GalleryDetailPage() {
     setDragKey(null);
   }, [dragKey, selectMode, selectedKeys, gallery]);
   const handleDragEnd = useCallback(() => setDragKey(null), []);
+
+  // Mark one photo as the explicit cover. Resolved live everywhere via
+  // gallery.coverKey, so this is the one authoritative "this is the cover"
+  // action (independent of photo order). Not a package field — no rebuild.
+  async function setCover(mediaKey) {
+    if (!mediaKey) return;
+    setGallery((g) => ({ ...g, coverKey: mediaKey }));
+    try {
+      const token = await auth.currentUser.getIdToken();
+      await fetch(`/api/dashboard/galleries/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ coverKey: mediaKey }),
+      });
+      toast("Cover photo updated.");
+    } catch { toast("Couldn't update the cover. Try again.", "error"); }
+  }
 
   // Persist a new media order right away (used by bulk reorder / move buttons).
   async function persistOrder(list) {
@@ -1327,7 +1355,11 @@ export default function GalleryDetailPage() {
   const allMedia   = gallery.media || [];
   const images     = allMedia.filter((m) => !m.fileType?.startsWith("video/"));
   const videos     = allMedia.filter((m) =>  m.fileType?.startsWith("video/"));
-  const coverImg   = images[0]?.url || null;
+  // Cover = the owner's explicit pick (coverKey) when it still points at a real
+  // photo, otherwise the first photo in saved order. Mirrors lib/galleryCover.js
+  // so the hero here matches the cover shown everywhere else.
+  const coverMedia = (gallery.coverKey && images.find((m) => m.key === gallery.coverKey)) || images[0] || null;
+  const coverImg   = coverMedia?.url || null;
   const catNames   = Object.keys(categories);
   const galleryUrl = gallery.accessToken
     ? `${APP_URL}/${gallery.tenantSlug || ""}/gallery/${gallery.accessToken}`
@@ -1783,7 +1815,7 @@ export default function GalleryDetailPage() {
                 ))}
               </div>
               <div className="flex items-center gap-2 flex-shrink-0 ml-3">
-                {!selectMode && <p className="text-xs text-gray-400 hidden md:block">Drag to reorder · first = cover</p>}
+                {!selectMode && <p className="text-xs text-gray-400 hidden md:block">Drag to reorder · hover a photo → <span className="text-[#3486cf] font-medium">Set as cover</span> (else first = cover)</p>}
                 {!selectMode && (
                   <button onClick={saveOrder} disabled={savingOrder} className="text-xs btn-outline px-3 py-1">
                     {savingOrder ? "Saving…" : "Save Order"}
@@ -1913,7 +1945,8 @@ export default function GalleryDetailPage() {
                                 <MediaThumb
                                   key={m.key || i}
                                   src={m.url} alt={m.fileName || `Photo ${i+1}`}
-                                  isFirst={globalIdx === 0}
+                                  isCover={!!coverMedia && m.key === coverMedia.key}
+                                  onSetCover={() => m.key && setCover(m.key)}
                                   index={globalIdx}
                                   isDragging={dragKey === m.key || (selectMode && !!dragKey && selectedKeys.has(dragKey) && selectedKeys.has(m.key))}
                                   category={getMediaCategory(m.key)}
@@ -1943,7 +1976,8 @@ export default function GalleryDetailPage() {
                       <MediaThumb
                         key={m.key || i}
                         src={m.url} alt={m.fileName || `Photo ${i+1}`}
-                        isFirst={i === 0 && activeTab === "all"}
+                        isCover={!!coverMedia && m.key === coverMedia.key}
+                        onSetCover={() => m.key && setCover(m.key)}
                         index={i}
                         isDragging={dragKey === m.key || (selectMode && !!dragKey && selectedKeys.has(dragKey) && selectedKeys.has(m.key))}
                         category={getMediaCategory(m.key)}

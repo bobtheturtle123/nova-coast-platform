@@ -62,7 +62,10 @@ export default async function AgentPortalPage({ params, searchParams }) {
         if (gDoc.exists) {
           const g = gDoc.data();
           const photos = (g.media || []).filter((m) => !m.fileType?.startsWith("video/"));
-          galleries[gid] = { delivered: g.delivered || false, coverUrl: g.coverUrl || photos[0]?.url || null };
+          // Explicit cover (coverKey) wins when it still points at a real photo;
+          // otherwise fall back to any stored coverUrl, then the first photo.
+          const coverFromKey = g.coverKey ? (g.media || []).find((m) => m.key === g.coverKey && m.url)?.url : null;
+          galleries[gid] = { delivered: g.delivered || false, coverUrl: coverFromKey || g.coverUrl || photos[0]?.url || null };
         }
       })
     );

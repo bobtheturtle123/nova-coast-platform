@@ -122,10 +122,10 @@ export default async function PropertyWebsitePage({ params, searchParams }) {
       // Send the FULL visible photo set — the client shows 12 first and reveals
       // the rest 12-at-a-time via "Load More" (no server-side preview cap here).
       galleryMedia = [...images, ...videos];
-      // The cover is whatever photo is first in the gallery editor's order
-      // (drag-to-reorder → first = cover). Pass it explicitly so the hero always
-      // tracks the live cover instead of any stale pw.heroImageUrl snapshot.
-      galleryCoverUrl = images[0]?.url || null;
+      // The cover is the studio's explicit pick (coverKey) when it's a visible
+      // photo, else the first photo in editor order. Pass it explicitly so the
+      // hero always tracks the live cover instead of any stale pw.heroImageUrl.
+      galleryCoverUrl = ((gallery.coverKey && images.find((m) => m.key === gallery.coverKey)) || images[0])?.url || null;
       if (gallery.matterportUrl && !gallery.matterportHidden) {
         galleryMatterportUrl = gallery.matterportUrl;
       }

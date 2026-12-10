@@ -365,7 +365,10 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
   const hasNamedCategories = photoGroups.some((g) => g.name);
   const balance   = booking?.remainingBalance ?? 0;
   const address   = booking?.fullAddress || booking?.address || "Property";
-  const coverImg  = images[0]?.url || null;
+  // Cover = the studio's explicit pick (coverKey) when it's a visible photo,
+  // else the first photo. `images` already excludes hidden + videos, so a hidden
+  // photo can never become the public cover.
+  const coverImg  = ((gallery.coverKey && images.find((m) => m.key === gallery.coverKey)) || images[0])?.url || null;
   const [downloadingAll, setDownloadingAll] = useState(false);
   const [dlStatus, setDlStatus] = useState(null); // null | "preparing" | "ready" | "failed"
   const [dlDetail, setDlDetail] = useState(""); // human-readable progress while preparing
