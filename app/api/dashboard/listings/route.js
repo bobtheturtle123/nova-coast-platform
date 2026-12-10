@@ -1,4 +1,5 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
+import { galleryCoverUrl } from "@/lib/galleryCover";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -80,7 +81,7 @@ export async function GET(req) {
     if (g.bookingId) {
       galleryMap[g.bookingId] = {
         id:          doc.id,
-        coverUrl:    g.media?.[0]?.url || null,
+        coverUrl:    galleryCoverUrl(g),
         mediaCount:  g.media?.length || 0,
         unlocked:    g.unlocked || false,
         delivered:   g.delivered || false,

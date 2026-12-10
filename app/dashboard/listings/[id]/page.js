@@ -14,6 +14,7 @@ import { useTenantSettings, formatCurrency } from "@/lib/TenantSettingsContext";
 import { useDashboardPermissions } from "@/lib/dashboardPermissions";
 import { isDemo, getDemoListingDetail, DEMO_VIEW_ONLY_MESSAGE } from "@/lib/demoData";
 import BrochureImagePicker from "@/components/brochure/BrochureImagePicker";
+import { galleryCoverUrl } from "@/lib/galleryCover";
 
 // ─── Agent Image Field (upload file OR paste URL) ────────────────────────────
 function AgentImageField({ label, value, onChange, folder, placeholder, hint, preview }) {
@@ -1220,7 +1221,7 @@ if (loading) return (
     </div>
   );
 
-  const coverUrl = gallery?.media?.find((m) => !m.fileType?.startsWith("video/"))?.url || null;
+  const coverUrl = galleryCoverUrl(gallery);
   const images   = (gallery?.media || []).filter((m) => !m.fileType?.startsWith("video/"));
   const videos   = (gallery?.media || []).filter((m) =>  m.fileType?.startsWith("video/"));
   const address  = booking.fullAddress || booking.address || "Property";
