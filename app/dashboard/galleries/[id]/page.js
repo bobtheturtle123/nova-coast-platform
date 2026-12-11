@@ -550,14 +550,23 @@ function RichTextEditor({ value, onChange, placeholder }) {
 // ─── Main gallery page ────────────────────────────────────────────────────────
 // V4 media workspace: the seven top-level areas. "all" shows every section
 // stacked; any other key shows only that section. Counts are derived live.
+// Each area carries a compact inline SVG icon (16px, stroke=currentColor) so the
+// media navigation reads as an icon+label+count bar on both desktop and mobile.
 const MEDIA_AREAS = [
-  { id: "all",      label: "All" },
-  { id: "photos",   label: "Photos",      count: (d) => d.images.length },
-  { id: "videos",   label: "Videos",      count: (d) => d.videos.length },
-  { id: "tours",    label: "3D Tours",    count: (d) => (d.matterportUrl ? 1 : 0) },
-  { id: "floor",    label: "Floor Plans", count: (d) => d.floorPlans.length },
-  { id: "docs",     label: "Documents",   count: (d) => d.attachedFiles.length },
-  { id: "activity", label: "Activity",    count: (d) => d.activity.length },
+  { id: "all",      label: "All",
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" /> },
+  { id: "photos",   label: "Photos",      count: (d) => d.images.length,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M4 6h16v12H4V6z" /> },
+  { id: "videos",   label: "Videos",      count: (d) => d.videos.length,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 6h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2z" /> },
+  { id: "tours",    label: "3D Tours",    count: (d) => (d.matterportUrl ? 1 : 0),
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M21 7.5l-9-5-9 5m18 0l-9 5m9-5v9l-9 5m0-9L3 7.5m9 5v9m-9-5v-9" /> },
+  { id: "floor",    label: "Floor Plans", count: (d) => d.floorPlans.length,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 4h16v16H4V4zm6 0v8m0 0H4m6 0h10M14 12v8" /> },
+  { id: "docs",     label: "Documents",   count: (d) => d.attachedFiles.length,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /> },
+  { id: "activity", label: "Activity",    count: (d) => d.activity.length,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /> },
 ];
 
 export default function GalleryDetailPage() {
@@ -1596,23 +1605,14 @@ export default function GalleryDetailPage() {
             </div>
           </div>
 
+          {/* Secondary controls — access & download lock (primary actions live
+              in the gallery management toolbar below the header) */}
           <div className="flex items-center gap-1.5 flex-wrap justify-end">
-            {/* Access — recipients & resharing live in the popover */}
             <button ref={accessBtnRef} onClick={() => setShowAccessPanel((v) => !v)}
               className={`btn-outline text-xs px-2.5 py-1.5 inline-flex items-center gap-1 ${showAccessPanel ? "ring-1 ring-[#3486cf]/40 text-[#3486cf]" : ""}`}
               title="Recipients & resharing" aria-haspopup="dialog" aria-expanded={showAccessPanel}>
               <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-1.13a4 4 0 10-4-4 4 4 0 004 4zm6 0a4 4 0 00-3-6.87"/></svg>
               Access{(gallery.authorizedEmails || []).length > 0 ? ` (${(gallery.authorizedEmails || []).length})` : ""}
-            </button>
-            <button onClick={async () => {
-              setShowCatPanel(true);
-              if (pastCatNames.length === 0) {
-                const token = await auth.currentUser?.getIdToken();
-                const res = await fetch("/api/dashboard/galleries/category-names", { headers: { Authorization: `Bearer ${token}` } });
-                if (res.ok) { const d = await res.json(); setPastCatNames(d.names || []); }
-              }
-            }} className="btn-outline text-xs px-2.5 py-1.5">
-              📁 Categories ({catNames.length})
             </button>
             <button onClick={toggleUnlock} className="btn-outline text-xs px-2.5 py-1.5"
               title={gallery.unlocked
@@ -1620,29 +1620,6 @@ export default function GalleryDetailPage() {
                 : "Locked: the client pays to unlock downloads. You don't need to unlock to send — delivery handles that automatically. Only unlock to grant free/offline-paid access."}>
               {gallery.unlocked ? "🔓 Unlocked" : "🔒 Locked"}
             </button>
-            {/* Deliver control — readiness status integrated inline */}
-            <div className="inline-flex items-center gap-1.5">
-              {deliveryStatus && (
-                <span
-                  title={deliveryStatus.ready
-                    ? "This delivery is fully prepared — the agent's download is ready to go."
-                    : "We're preparing this delivery. It'll be ready shortly — no action needed."}
-                  className={`inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full font-medium ${
-                    deliveryStatus.ready ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"
-                  }`}>
-                  {deliveryStatus.ready ? (
-                    <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="3" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
-                  ) : (
-                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                  )}
-                  {deliveryStatus.ready ? "Ready" : (deliveryStatus.label || "Preparing…")}
-                </span>
-              )}
-              <button onClick={() => { setDeliveryMode("now"); setScheduledAt(""); setShowDeliver(true); }}
-                className="btn-primary text-sm px-4 py-2 whitespace-nowrap">
-                {gallery.delivered ? "Re-Deliver to Client" : "Deliver to Client"}
-              </button>
-            </div>
           </div>
         </div>
       </div>
@@ -1813,25 +1790,62 @@ export default function GalleryDetailPage() {
           );
         })()}
 
-        {/* ── Media workspace tabs (seven areas) ─────────────────────────── */}
-        <div className="flex items-center gap-2 mb-3 mx-6 flex-wrap">
-          <div className="flex gap-1 overflow-x-auto flex-1 min-w-0 -mx-1 px-1 border-b border-gray-200">
+        {/* ── Gallery management toolbar — primary actions grouped together ── */}
+        <div className="flex items-center justify-end gap-2 mb-3 mx-6 flex-wrap">
+          {deliveryStatus && (
+            <span
+              title={deliveryStatus.ready
+                ? "This delivery is fully prepared — the agent's download is ready to go."
+                : "We're preparing this delivery. It'll be ready shortly — no action needed."}
+              className={`inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full font-medium mr-auto ${
+                deliveryStatus.ready ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"
+              }`}>
+              {deliveryStatus.ready ? (
+                <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="3" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
+              ) : (
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+              )}
+              {deliveryStatus.ready ? "Ready to deliver" : (deliveryStatus.label || "Preparing delivery…")}
+            </span>
+          )}
+          <button onClick={() => setShowUpload(true)}
+            className="btn-outline text-sm px-4 py-2 flex-shrink-0 whitespace-nowrap min-h-[44px] inline-flex items-center gap-1.5">
+            <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v12m0-12l-4 4m4-4l4 4M4 17v1a2 2 0 002 2h12a2 2 0 002-2v-1"/></svg>
+            Upload Media
+          </button>
+          <button onClick={() => { setDeliveryMode("now"); setScheduledAt(""); setShowDeliver(true); }}
+            className="btn-primary text-sm px-4 py-2 flex-shrink-0 whitespace-nowrap min-h-[44px]">
+            {gallery.delivered ? "Re-Deliver to Client" : "Deliver to Client"}
+          </button>
+        </div>
+
+        {/* ── Media navigation (seven areas) — single row on desktop, 2-row grid on mobile ── */}
+        <div className="mx-6 mb-3">
+          <div className="grid grid-cols-4 gap-1.5 md:flex md:flex-nowrap md:gap-1 md:p-1 md:bg-gray-50 md:rounded-xl md:border md:border-gray-100">
             {MEDIA_AREAS.map((a) => {
               const count = a.count ? a.count({ images, videos, floorPlans, attachedFiles, matterportUrl, videoUrl, activity }) : null;
+              const active = activeArea === a.id;
               return (
                 <button key={a.id} onClick={() => setActiveArea(a.id)}
-                  className={`px-3 py-2 text-sm font-medium border-b-2 whitespace-nowrap transition-colors min-h-[44px] ${
-                    activeArea === a.id ? "border-[#3486cf] text-[#3486cf]" : "border-transparent text-gray-500 hover:text-gray-700"
+                  aria-pressed={active}
+                  className={`min-h-[56px] md:min-h-0 flex flex-col md:flex-row items-center justify-center md:justify-center gap-0.5 md:gap-1.5 px-1.5 md:px-2.5 py-2 rounded-lg border md:border-0 transition-colors md:flex-1 min-w-0 ${
+                    active
+                      ? "bg-[#3486cf]/10 text-[#3486cf] border-[#3486cf]/30 md:bg-[#3486cf]/10"
+                      : "text-gray-500 border-transparent hover:text-gray-700 hover:bg-gray-50 md:hover:bg-white"
                   }`}>
-                  {a.label}{count != null && count > 0 ? ` (${count})` : ""}
+                  <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" className="flex-shrink-0 md:w-4 md:h-4">
+                    {a.icon}
+                  </svg>
+                  <span className="text-[11px] md:text-sm font-medium leading-tight text-center md:whitespace-nowrap md:truncate">{a.label}</span>
+                  {count != null && count > 0 && (
+                    <span className={`text-[10px] md:text-[11px] font-semibold leading-none px-1.5 py-0.5 rounded-full flex-shrink-0 ${
+                      active ? "bg-[#3486cf]/20 text-[#3486cf]" : "bg-gray-200 text-gray-500"
+                    }`}>{count}</span>
+                  )}
                 </button>
               );
             })}
           </div>
-          <button onClick={() => setShowUpload(true)}
-            className="btn-primary text-sm px-4 py-2 flex-shrink-0 whitespace-nowrap min-h-[44px]">
-            + Upload Media
-          </button>
         </div>
 
         {/* ── Photos ──────────────────────────────────────────────────────── */}
@@ -1845,17 +1859,17 @@ export default function GalleryDetailPage() {
             </div>
             <div>
               <p className="text-sm font-semibold text-[#0F172A]">Photos{images.length > 0 ? ` (${images.length})` : ""}</p>
-              <p className="text-xs text-gray-400">Reorder and categorize photos. Click a photo to preview.</p>
             </div>
           </div>
 
         {/* Tabs — photos only; videos have their own section below */}
         {images.length > 0 && (
           <>
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex gap-1 border-b border-gray-200 overflow-x-auto">
+            <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+              {/* Compact segmented control: All Photos + each custom category */}
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-gray-100 rounded-lg">
                 {[
-                  { id: "all",    label: `Photos (${images.length})` },
+                  { id: "all",    label: `All Photos (${images.length})` },
                   // Count only photos that STILL exist — a category array can hold
                   // keys for photos that were later deleted, which inflated the count.
                   ...catNames.map((c) => {
@@ -1864,15 +1878,28 @@ export default function GalleryDetailPage() {
                   }),
                 ].map((t) => (
                   <button key={t.id} onClick={() => setActiveTab(t.id)}
-                    className={`px-4 py-2 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${
-                      activeTab === t.id ? "border-[#3486cf] text-[#3486cf]" : "border-transparent text-gray-500 hover:text-gray-700"
+                    className={`px-3 py-1.5 text-sm font-medium rounded-md whitespace-nowrap transition-colors ${
+                      activeTab === t.id ? "bg-white text-[#3486cf] shadow-sm" : "text-gray-500 hover:text-gray-700"
                     }`}>
                     {t.label}
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-2 flex-shrink-0 ml-3">
-                {!selectMode && <p className="text-xs text-gray-400 hidden md:block">Drag to reorder · hover a photo → <span className="text-[#3486cf] font-medium">Set as cover</span> (else first = cover)</p>}
+              <div className="flex items-center gap-2 flex-shrink-0">
+                {/* Categories manager — governs photo categories only, so it lives in the Photos toolbar */}
+                {!selectMode && (
+                  <button onClick={async () => {
+                    setShowCatPanel(true);
+                    if (pastCatNames.length === 0) {
+                      const token = await auth.currentUser?.getIdToken();
+                      const res = await fetch("/api/dashboard/galleries/category-names", { headers: { Authorization: `Bearer ${token}` } });
+                      if (res.ok) { const d = await res.json(); setPastCatNames(d.names || []); }
+                    }
+                  }} className="text-xs btn-outline px-3 py-1 inline-flex items-center gap-1">
+                    <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+                    Categories{catNames.length > 0 ? ` (${catNames.length})` : ""}
+                  </button>
+                )}
                 {!selectMode && (
                   <button onClick={saveOrder} disabled={savingOrder} className="text-xs btn-outline px-3 py-1">
                     {savingOrder ? "Saving…" : "Save Order"}
