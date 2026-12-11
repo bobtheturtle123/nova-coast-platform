@@ -64,126 +64,225 @@ function FloorPlanThumb({ src, alt }) {
   );
 }
 
-// ─── Image thumbnail with loading/error ───────────────────────────────────────
+// ─── Photo tile (V4) ─────────────────────────────────────────────────────────
+// 4:3 landscape thumbnail. A single top-left stacked badge column (Cover /
+// Hidden) never overlaps the top-right selection check, and every secondary
+// action (Set as cover, Show/Hide, category, Delete) is consolidated into one
+// three-dot menu in the meta footer — fixing the old overlapping labels.
 function MediaThumb({ src, alt, isCover, onSetCover, isDragging, category, categories,
   onDragStart, onDragOver, onDrop, onDragEnd, index, onAssignCategory,
-  selected, onSelect, onDelete, selectMode, hidden, onToggleHide }) {
+  selected, onSelect, onDelete, selectMode, hidden, onToggleHide, onOpen }) {
   const [loaded,  setLoaded]  = useState(false);
   const [errored, setErrored] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDoc = (e) => { if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false); };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [menuOpen]);
 
   return (
-    <div
-      // In select mode, only SELECTED thumbs are drag sources (grabbing one drags
-      // the whole selected group). Every thumb stays a drop target in both modes.
-      draggable={!selectMode || selected}
-      onDragStart={(!selectMode || selected) ? onDragStart : undefined}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
-      onDragEnd={onDragEnd}
-      onClick={selectMode ? (e) => { e.stopPropagation(); onSelect?.(e); } : undefined}
-      className={`aspect-square rounded-xl overflow-hidden bg-gray-100 relative group
-        ${selectMode ? (selected ? "cursor-grab active:cursor-grabbing" : "cursor-pointer") : "cursor-grab active:cursor-grabbing"}
-        ${isDragging ? "opacity-40 scale-95" : ""}
-        ${selected ? "ring-2 ring-gold ring-offset-1" : ""}
-        transition-all duration-150`}
-    >
-      {!loaded && !errored && <div className="absolute inset-0 bg-gray-200 animate-pulse" />}
-      {errored && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-gray-100 text-gray-400">
-          <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-          </svg>
-          <span className="text-xs mt-1">No preview</span>
-        </div>
-      )}
-      <img src={src} alt={alt} onLoad={() => setLoaded(true)} onError={() => setErrored(true)}
-        className={`w-full h-full object-cover transition-opacity duration-200 ${loaded ? (hidden ? "opacity-30" : "opacity-100") : "opacity-0"}`} />
-
-      {/* Selection checkbox — always visible in select mode, hover-only otherwise */}
+    <div className={`rounded-lg overflow-hidden bg-white border transition-all duration-150 group
+      ${selected ? "border-[#3486cf] ring-2 ring-[#3486cf]/30" : "border-gray-200"}
+      ${isDragging ? "opacity-40 scale-95" : ""}`}>
+      {/* Image area */}
       <div
-        className={`absolute top-1.5 left-1.5 z-10 transition-opacity ${selected || selectMode ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
-        onClick={(e) => { e.stopPropagation(); onSelect?.(e); }}
+        draggable={!selectMode || selected}
+        onDragStart={(!selectMode || selected) ? onDragStart : undefined}
+        onDragOver={onDragOver}
+        onDrop={onDrop}
+        onDragEnd={onDragEnd}
+        onClick={(e) => {
+          if (selectMode) { e.stopPropagation(); onSelect?.(e); }
+          else onOpen?.();
+        }}
+        className={`aspect-[4/3] bg-gray-100 relative
+          ${selectMode ? (selected ? "cursor-grab active:cursor-grabbing" : "cursor-pointer") : "cursor-zoom-in"}`}
       >
-        <div className={`w-5 h-5 rounded border-2 flex items-center justify-center cursor-pointer
-          ${selected ? "bg-gold border-gold" : "bg-white/80 border-white/60 hover:border-gold"}`}>
-          {selected && <svg width="10" height="8" viewBox="0 0 10 8" fill="none"><path d="M1 4L3.5 6.5L9 1" stroke="#3486cf" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>}
-        </div>
-      </div>
+        {!loaded && !errored && <div className="absolute inset-0 bg-gray-200 animate-pulse" />}
+        {errored && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-gray-100 text-gray-400">
+            <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            <span className="text-xs mt-1">No preview</span>
+          </div>
+        )}
+        <img src={src} alt={alt} onLoad={() => setLoaded(true)} onError={() => setErrored(true)} draggable={false}
+          className={`w-full h-full object-cover transition-opacity duration-200 ${loaded ? (hidden ? "opacity-40" : "opacity-100") : "opacity-0"}`} />
 
-      {/* Hover controls — no image darkening at all. The container is click-through
-          (pointer-events-none) so it never blocks drag/select; the buttons inside
-          re-enable pointer events and carry their own backgrounds. */}
-      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-end justify-end gap-1 p-1.5 pointer-events-none [&>*]:pointer-events-auto">
-        {/* Delete button (top-right) */}
-        <button
-          onClick={(e) => { e.stopPropagation(); onDelete?.(); }}
-          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-500/90 hover:bg-red-600 flex items-center justify-center transition-colors"
-          title="Delete photo"
-        >
-          <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="white" strokeWidth="2.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-        {/* Hide / show button */}
-        <button
-          onClick={(e) => { e.stopPropagation(); onToggleHide?.(); }}
-          className="absolute top-1.5 right-8 w-6 h-6 rounded-full bg-black/60 hover:bg-black/80 flex items-center justify-center transition-colors"
-          title={hidden ? "Show in client gallery" : "Hide from client gallery"}
-        >
-          {hidden ? (
-            <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="white" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-            </svg>
-          ) : (
-            <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="white" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
-            </svg>
+        {/* Top-left badge column — Cover then Hidden, stacked so they never overlap */}
+        <div className="absolute top-1.5 left-1.5 flex flex-col gap-1 items-start pointer-events-none">
+          {isCover && (
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[#3486cf] text-white shadow-sm">Cover</span>
           )}
-        </button>
-        {/* Set as cover — only offered for visible (non-hidden) photos that
-            aren't already the cover. A hidden photo can't be the public cover. */}
-        {onSetCover && !isCover && !hidden && !selectMode && (
-          <button
-            onClick={(e) => { e.stopPropagation(); onSetCover(); }}
-            className="text-xs font-medium bg-white/90 text-[#3486cf] hover:bg-white rounded px-2 py-0.5 shadow-sm"
-            title="Use this photo as the cover"
-          >
-            Set as cover
-          </button>
-        )}
-        {/* Category picker */}
-        {categories.length > 0 && (
-          <select
-            value={category || ""}
-            onChange={(e) => onAssignCategory(e.target.value || null)}
-            onClick={(e) => e.stopPropagation()}
-            className="text-xs bg-white/90 text-[#0F172A] rounded px-1.5 py-0.5 w-full cursor-pointer"
-          >
-            <option value="">No category</option>
-            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        )}
+          {hidden && (
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-gray-800/85 text-white shadow-sm">Hidden</span>
+          )}
+        </div>
+
+        {/* Top-right selection checkbox */}
+        <div
+          className={`absolute top-1.5 right-1.5 z-10 transition-opacity ${selected || selectMode ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+          onClick={(e) => { e.stopPropagation(); onSelect?.(e); }}
+        >
+          <div className={`w-5 h-5 rounded-md border-2 flex items-center justify-center cursor-pointer
+            ${selected ? "bg-[#3486cf] border-[#3486cf]" : "bg-white/85 border-white/70 hover:border-[#3486cf]"}`}>
+            {selected && <svg width="10" height="8" viewBox="0 0 10 8" fill="none"><path d="M1 4L3.5 6.5L9 1" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+          </div>
+        </div>
       </div>
 
-      {isCover && !selected && (
-        <div className="absolute top-1.5 left-7">
-          <span className="text-xs font-semibold px-1.5 py-0.5 rounded-xl bg-[#3486cf] text-white">Cover</span>
+      {/* Meta footer — index, category chip, three-dot menu */}
+      <div className="flex items-center gap-1.5 px-2 py-1.5">
+        <span className="text-[11px] font-semibold text-gray-400 flex-shrink-0">{index + 1}</span>
+        {category && (
+          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#3486cf]/8 text-[#3486cf] truncate">{category}</span>
+        )}
+        <div ref={menuRef} className="relative ml-auto flex-shrink-0">
+          <button
+            onClick={(e) => { e.stopPropagation(); setMenuOpen((v) => !v); }}
+            className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:text-[#3486cf] hover:bg-gray-100 transition-colors"
+            title="More actions">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+          </button>
+          {menuOpen && (
+            <div className="absolute right-0 bottom-full mb-1 z-30 w-44 bg-white rounded-xl shadow-lg border border-gray-100 py-1 text-sm">
+              {onSetCover && !isCover && !hidden && (
+                <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onSetCover(); }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-gray-50 text-[#0F172A]">Set as cover</button>
+              )}
+              <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onToggleHide?.(); }}
+                className="w-full text-left px-3 py-1.5 hover:bg-gray-50 text-[#0F172A]">
+                {hidden ? "Show in gallery" : "Hide from gallery"}
+              </button>
+              {categories.length > 0 && (
+                <div className="px-3 py-1.5 border-t border-gray-100 mt-1">
+                  <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Category</p>
+                  <select
+                    value={category || ""}
+                    onChange={(e) => { onAssignCategory(e.target.value || null); setMenuOpen(false); }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="text-xs border border-gray-200 rounded-lg px-1.5 py-1 w-full cursor-pointer">
+                    <option value="">No category</option>
+                    {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+              )}
+              <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onDelete?.(); }}
+                className="w-full text-left px-3 py-1.5 hover:bg-red-50 text-red-600 border-t border-gray-100 mt-1">Delete</button>
+            </div>
+          )}
         </div>
-      )}
-      {hidden && (
-        <div className="absolute top-1.5 left-7">
-          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-xl bg-gray-700/80 text-white">Hidden</span>
-        </div>
-      )}
-      {category && (
-        <div className="absolute bottom-6 right-1.5">
-          <span className="text-xs font-medium px-1.5 py-0.5 rounded-xl bg-black/60 text-white truncate max-w-[80px]">{category}</span>
-        </div>
-      )}
-      <div className="absolute bottom-1.5 right-1.5 w-5 h-5 rounded-full bg-black/50 text-white text-xs flex items-center justify-center font-bold">
-        {index + 1}
       </div>
+    </div>
+  );
+}
+
+// ─── Video card (V4) ──────────────────────────────────────────────────────────
+// Reads native <video> metadata to show duration + orientation. Click the poster
+// to open the player; Show/Hide + Delete preserved. Underlying media record
+// is never modified by this component.
+function VideoCard({ media, hidden, onPlay, onToggleHide, onDelete, deleting }) {
+  const [meta, setMeta] = useState({ dur: null, w: 0, h: 0 });
+  const fmt = (s) => {
+    if (s == null || isNaN(s)) return null;
+    const m = Math.floor(s / 60), sec = Math.floor(s % 60);
+    return `${m}:${String(sec).padStart(2, "0")}`;
+  };
+  const orient = meta.w && meta.h ? (meta.w >= meta.h ? "Landscape" : "Portrait") : null;
+  return (
+    <div className={`rounded-xl overflow-hidden border bg-white transition-all ${hidden ? "opacity-50 border-gray-200" : "border-gray-200 hover:border-[#3486cf]/40"}`}>
+      <button type="button" onClick={onPlay} className="relative block w-full aspect-video bg-black group">
+        <video
+          src={media.url}
+          preload="metadata"
+          muted
+          playsInline
+          onLoadedMetadata={(e) => setMeta({ dur: e.currentTarget.duration, w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })}
+          className="w-full h-full object-contain pointer-events-none"
+        />
+        <span className="absolute inset-0 flex items-center justify-center">
+          <span className="w-12 h-12 rounded-full bg-white/90 group-hover:bg-white flex items-center justify-center shadow-lg transition-colors">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="#3486cf"><path d="M8 5v14l11-7z"/></svg>
+          </span>
+        </span>
+        {fmt(meta.dur) && (
+          <span className="absolute bottom-1.5 right-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-black/70 text-white">{fmt(meta.dur)}</span>
+        )}
+        {hidden && (
+          <span className="absolute top-1.5 left-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-gray-800/85 text-white">Hidden</span>
+        )}
+      </button>
+      <div className="flex items-center gap-2 px-2.5 py-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-medium text-[#0F172A] truncate">{media.fileName || "Video"}</p>
+          {orient && <p className="text-[10px] text-gray-400">{orient}</p>}
+        </div>
+        <button onClick={onToggleHide} className="text-xs text-gray-400 hover:text-[#3486cf] px-1.5 py-1 rounded hover:bg-gray-100 transition-colors flex-shrink-0">
+          {hidden ? "Show" : "Hide"}
+        </button>
+        <button onClick={onDelete} disabled={deleting} className="text-xs text-red-400 hover:text-red-600 px-1.5 py-1 rounded hover:bg-red-50 transition-colors disabled:opacity-50 flex-shrink-0">
+          Delete
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Full-screen photo lightbox ────────────────────────────────────────────────
+function PhotoLightbox({ items, index, onClose, onIndex }) {
+  const item = items[index];
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowRight") onIndex((index + 1) % items.length);
+      else if (e.key === "ArrowLeft")  onIndex((index - 1 + items.length) % items.length);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [index, items.length, onClose, onIndex]);
+  if (!item) return null;
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center" onClick={onClose}>
+      <button onClick={onClose} className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-2xl leading-none">×</button>
+      {items.length > 1 && (
+        <>
+          <button onClick={(e) => { e.stopPropagation(); onIndex((index - 1 + items.length) % items.length); }}
+            className="absolute left-3 md:left-6 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center">
+            <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          </button>
+          <button onClick={(e) => { e.stopPropagation(); onIndex((index + 1) % items.length); }}
+            className="absolute right-3 md:right-6 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center">
+            <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </>
+      )}
+      <img src={item.url} alt={item.fileName || ""} onClick={(e) => e.stopPropagation()}
+        className="max-w-[92vw] max-h-[88vh] object-contain" />
+      <div className="absolute bottom-4 left-0 right-0 text-center text-white/70 text-xs">
+        {index + 1} / {items.length}{item.fileName ? ` · ${item.fileName}` : ""}
+      </div>
+    </div>
+  );
+}
+
+// ─── Full-screen video player ──────────────────────────────────────────────────
+function VideoPlayerModal({ media, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  if (!media) return null;
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center p-4" onClick={onClose}>
+      <button onClick={onClose} className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-2xl leading-none">×</button>
+      <video src={media.url} controls autoPlay onClick={(e) => e.stopPropagation()}
+        className="max-w-[92vw] max-h-[86vh] bg-black rounded-lg" />
     </div>
   );
 }
@@ -392,6 +491,18 @@ function RichTextEditor({ value, onChange, placeholder }) {
 }
 
 // ─── Main gallery page ────────────────────────────────────────────────────────
+// V4 media workspace: the seven top-level areas. "all" shows every section
+// stacked; any other key shows only that section. Counts are derived live.
+const MEDIA_AREAS = [
+  { id: "all",      label: "All" },
+  { id: "photos",   label: "Photos",      count: (d) => d.images.length },
+  { id: "videos",   label: "Videos",      count: (d) => d.videos.length },
+  { id: "tours",    label: "3D Tours",    count: (d) => (d.matterportUrl ? 1 : 0) },
+  { id: "floor",    label: "Floor Plans", count: (d) => d.floorPlans.length },
+  { id: "docs",     label: "Documents",   count: (d) => d.attachedFiles.length },
+  { id: "activity", label: "Activity",    count: (d) => d.activity.length },
+];
+
 export default function GalleryDetailPage() {
   const { id }   = useParams();
   const toast    = useToast();
@@ -404,6 +515,13 @@ export default function GalleryDetailPage() {
   const [showDeliver,  setShowDeliver]  = useState(false);
   const [delivering,   setDelivering]   = useState(false);
   const [activeTab,    setActiveTab]    = useState("all");
+  // V4 workspace: which media "area" is on screen. "all" shows every section
+  // stacked vertically; any other key shows only that section. `activeTab` above
+  // stays the photo CATEGORY sub-filter — the two are independent.
+  const [activeArea,   setActiveArea]   = useState("all");
+  const [showUpload,   setShowUpload]   = useState(false);
+  const [photoLightbox, setPhotoLightbox] = useState(null); // { index } into displayImages
+  const [videoPlaying, setVideoPlaying] = useState(null);   // media object
   const [dragKey,      setDragKey]      = useState(null);
   const [savingOrder,  setSavingOrder]  = useState(false);
   const [showDropbox,  setShowDropbox]  = useState(false);
@@ -1253,17 +1371,20 @@ export default function GalleryDetailPage() {
     }
   }
 
-  async function saveVideo() {
+  async function saveVideo(overrideHidden) {
+    // Allow callers (e.g. the hide/show toggle) to pass the new hidden value
+    // explicitly, since setVideoUrlHidden() state hasn't flushed yet.
+    const hiddenToSave = typeof overrideHidden === "boolean" ? overrideHidden : videoUrlHidden;
     setSavingVideo(true);
     try {
       const token = await auth.currentUser.getIdToken();
       const res = await fetch(`/api/dashboard/galleries/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ videoUrl, videoUrlHidden }),
+        body: JSON.stringify({ videoUrl, videoUrlHidden: hiddenToSave }),
       });
       if (res.ok) {
-        setGallery((g) => ({ ...g, videoUrl, videoUrlHidden }));
+        setGallery((g) => ({ ...g, videoUrl, videoUrlHidden: hiddenToSave }));
         toast("Video tour link saved.");
       } else toast("Failed to save.", "error");
     } catch (err) {
@@ -1372,23 +1493,27 @@ export default function GalleryDetailPage() {
     displayImages = images.filter((m) => catKeys.includes(m.key));
   }
 
+  // Which media area is visible. "all" reveals every section at once.
+  const show = (a) => activeArea === "all" || activeArea === a;
+
   return (
     <div>
-      {/* Hero */}
-      <div className="relative h-44 bg-gray-900 overflow-hidden">
-        {coverImg && <img src={coverImg} alt="" className="absolute inset-0 w-full h-full object-cover opacity-60" />}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
-        <div className="absolute bottom-4 left-6 right-6 flex items-end justify-between">
-          <div>
-            <h1 className="font-display text-white text-xl">{gallery.bookingAddress || "Gallery"}</h1>
-            <p className="text-white/60 text-xs mt-0.5">
+      {/* Compact property header */}
+      <div className="px-6 pt-5">
+        <div className="flex items-center gap-3">
+          {coverImg && (
+            <img src={coverImg} alt="" className="w-16 h-12 rounded-lg object-cover flex-shrink-0 border border-gray-200" />
+          )}
+          <div className="min-w-0">
+            <h1 className="font-display text-[#0F172A] text-lg leading-tight truncate">{gallery.bookingAddress || "Gallery"}</h1>
+            <p className="text-gray-400 text-xs mt-0.5">
               {images.length} photo{images.length !== 1 ? "s" : ""}
               {videos.length > 0 && ` · ${videos.length} video${videos.length !== 1 ? "s" : ""}`}
             </p>
           </div>
-          <span className={`text-xs px-3 py-1 rounded-full font-medium ${
-            gallery.delivered ? "bg-green-500 text-white" :
-            gallery.unlocked  ? "bg-blue-500 text-white" : "bg-amber-400 text-white"
+          <span className={`ml-auto flex-shrink-0 text-xs px-3 py-1 rounded-full font-medium ${
+            gallery.delivered ? "bg-green-100 text-green-700" :
+            gallery.unlocked  ? "bg-blue-100 text-blue-700" : "bg-amber-100 text-amber-700"
           }`}>
             {gallery.delivered ? "Delivered" : gallery.unlocked ? "Unlocked" : "Draft"}
           </span>
@@ -1641,156 +1766,41 @@ export default function GalleryDetailPage() {
           );
         })()}
 
-        {/* ── Photos (collapsible, consistent with the sections below) ── */}
-        <details open className="group card shadow-card mb-4 mx-6">
-          <summary className="flex items-center justify-between cursor-pointer list-none mb-4">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-xl bg-[#3486cf]/8 flex items-center justify-center flex-shrink-0">
-                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" className="text-[#3486cf]">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M4 6h16v12H4V6z" />
-                </svg>
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-[#0F172A]">Photos &amp; Videos{images.length > 0 ? ` (${images.length})` : ""}</p>
-                <p className="text-xs text-gray-400">Upload from your computer or import from Dropbox, then organize.</p>
-              </div>
+        {/* ── Media workspace tabs (seven areas) ─────────────────────────── */}
+        <div className="flex items-center gap-2 mb-4 mx-6 flex-wrap">
+          <div className="flex gap-1 overflow-x-auto flex-1 min-w-0 -mx-1 px-1 border-b border-gray-200">
+            {MEDIA_AREAS.map((a) => {
+              const count = a.count ? a.count({ images, videos, floorPlans, attachedFiles, matterportUrl, videoUrl, activity }) : null;
+              return (
+                <button key={a.id} onClick={() => setActiveArea(a.id)}
+                  className={`px-3 py-2 text-sm font-medium border-b-2 whitespace-nowrap transition-colors min-h-[44px] ${
+                    activeArea === a.id ? "border-[#3486cf] text-[#3486cf]" : "border-transparent text-gray-500 hover:text-gray-700"
+                  }`}>
+                  {a.label}{count != null && count > 0 ? ` (${count})` : ""}
+                </button>
+              );
+            })}
+          </div>
+          <button onClick={() => setShowUpload(true)}
+            className="btn-primary text-sm px-4 py-2 flex-shrink-0 whitespace-nowrap min-h-[44px]">
+            + Upload Media
+          </button>
+        </div>
+
+        {/* ── Photos ──────────────────────────────────────────────────────── */}
+        {show("photos") && (
+        <div className="card shadow-card mb-4 mx-6">
+          <div className="flex items-center gap-2 mb-4">
+            <div className="w-7 h-7 rounded-xl bg-[#3486cf]/8 flex items-center justify-center flex-shrink-0">
+              <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" className="text-[#3486cf]">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M4 6h16v12H4V6z" />
+              </svg>
             </div>
-            <svg className="w-4 h-4 text-gray-400 transition-transform group-open:rotate-90 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
-          </summary>
-
-        {/* Upload zone */}
-        <div
-          className={`border-2 border-dashed rounded-xl p-8 mb-6 text-center cursor-pointer transition-colors ${
-            isDragOver
-              ? "border-[#3486cf] bg-[#3486cf]/5"
-              : "border-gray-200 hover:border-[#3486cf]/40 hover:bg-gray-50"
-          }`}
-          onClick={() => !uploading && fileRef.current?.click()}
-          onDragEnter={(e) => {
-            e.preventDefault();
-            dragCounter.current++;
-            setIsDragOver(true);
-          }}
-          onDragOver={(e) => e.preventDefault()}
-          onDragLeave={(e) => {
-            e.preventDefault();
-            dragCounter.current--;
-            if (dragCounter.current === 0) setIsDragOver(false);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            dragCounter.current = 0;
-            setIsDragOver(false);
-            const all = Array.from(e.dataTransfer.files);
-            const pdfs  = all.filter((f) => f.type === "application/pdf");
-            const media = all.filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/"));
-            if (pdfs.length)  uploadFloorPlans(pdfs);
-            if (media.length) uploadFiles(media);
-          }}>
-          <input ref={fileRef} type="file" multiple accept="image/*,video/*" className="hidden"
-            onChange={(e) => e.target.files?.length && uploadFiles(Array.from(e.target.files))} />
-        {/* Cloud import buttons — shown below drop zone, outside the drop target */}
-
-          {uploading ? (
             <div>
-              <div className="w-full bg-gray-200 rounded-full h-2 mb-2 max-w-xs mx-auto">
-                <div className="bg-[#3486cf] h-2 rounded-full transition-all" style={{ width: `${progress}%` }} />
-              </div>
-              <p className="text-sm text-gray-500">Uploading… {progress}%</p>
+              <p className="text-sm font-semibold text-[#0F172A]">Photos{images.length > 0 ? ` (${images.length})` : ""}</p>
+              <p className="text-xs text-gray-400">Reorder, categorize, and set the cover. Click a photo to preview.</p>
             </div>
-          ) : isDragOver ? (
-            <>
-              <p className="text-3xl mb-2">📂</p>
-              <p className="text-sm font-semibold text-[#3486cf]">Drop to upload</p>
-              <p className="text-xs text-[#3486cf]/70 mt-1">Photos &amp; videos · PDFs auto-go to Floor Plans</p>
-            </>
-          ) : (
-            <>
-              <p className="text-2xl mb-1">☁️</p>
-              <p className="text-sm text-gray-500">Drag &amp; drop files here, or <span className="text-[#3486cf] font-medium">click to browse</span></p>
-              <p className="text-xs text-gray-400 mt-1">Photos &amp; videos · PDFs auto-go to Floor Plans</p>
-            </>
-          )}
-        </div>
-
-        {/* Cloud import — OAuth-based Dropbox import (connect in Settings → Integrations) */}
-        <div className="flex items-center gap-2 mb-3">
-          <span className="text-xs text-gray-400">Import from:</span>
-          <button
-            onClick={() => setShowDropbox(true)}
-            disabled={uploading}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-medium text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="#0061FF"><path d="M12 14.56l-5.6-3.36L0 14.56 6.4 18l5.6-3.44zM6.4 2L0 5.44l6.4 3.36 5.6-3.36L6.4 2zm5.6 3.36L17.6 2 24 5.44l-5.6 3.36L12 5.36zm0 5.44l5.6 3.36L24 10.44 17.6 7.08 12 10.8zM12 15.2l-5.6 3.44L0 15.2l6.4 3.36L12 22l5.6-3.44L24 15.2l-6.4 3.44L12 15.2z"/></svg>
-            Import from Dropbox
-          </button>
-          <button
-            onClick={() => setShowCubicasa(true)}
-            disabled={uploading}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-medium text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
-            <img src="https://www.google.com/s2/favicons?domain=cubi.casa&sz=64" alt="" className="w-[14px] h-[14px] rounded-sm" />
-            Import from CubiCasa
-          </button>
-          {VIMEO_ENABLED && (
-            <button
-              onClick={() => setShowVimeo(true)}
-              disabled={uploading}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-medium text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="#1AB7EA"><path d="M23.977 6.416c-.105 2.338-1.739 5.543-4.894 9.609-3.268 4.247-6.026 6.37-8.29 6.37-1.409 0-2.578-1.294-3.553-3.881L5.322 11.4C4.603 8.816 3.834 7.522 3.01 7.522c-.179 0-.806.378-1.881 1.132L0 7.197c1.185-1.044 2.351-2.084 3.501-3.128C5.08 2.701 6.266 1.984 7.055 1.91c1.867-.18 3.016 1.1 3.447 3.838.465 2.953.789 4.789.971 5.507.539 2.45 1.131 3.674 1.776 3.674.502 0 1.256-.796 2.265-2.385 1.004-1.589 1.54-2.797 1.612-3.628.144-1.371-.395-2.061-1.614-2.061-.574 0-1.167.121-1.777.391 1.186-3.868 3.434-5.757 6.762-5.637 2.473.06 3.628 1.664 3.493 4.797l-.013.013z"/></svg>
-              Import from Vimeo
-            </button>
-          )}
-        </div>
-
-        {showDropbox && (
-          <DropboxImportModal
-            galleryId={id}
-            onClose={() => setShowDropbox(false)}
-            onImported={(items) => {
-              // Reflect imported files in the gallery immediately.
-              setGallery((g) => ({
-                ...g,
-                media: [
-                  ...(g.media || []),
-                  ...items.map((it) => ({ url: it.url, key: it.key, fileName: it.name, fileType: it.fileType, size: it.size })),
-                ],
-              }));
-              toast(`Imported ${items.length} file${items.length !== 1 ? "s" : ""} from Dropbox.`);
-            }}
-          />
-        )}
-
-        {showCubicasa && (
-          <CubiCasaImportModal
-            galleryId={id}
-            onClose={() => setShowCubicasa(false)}
-            onImported={(items) => {
-              setFloorPlans((prev) => [
-                ...prev,
-                ...items.map((it) => ({ url: it.url, key: it.key, fileName: it.fileName, fileType: it.fileType })),
-              ]);
-              toast(`Imported ${items.length} floor plan${items.length !== 1 ? "s" : ""} from CubiCasa.`);
-            }}
-          />
-        )}
-
-        {VIMEO_ENABLED && showVimeo && (
-          <VimeoImportModal
-            galleryId={id}
-            onClose={() => setShowVimeo(false)}
-            onImported={(items) => {
-              setGallery((g) => ({
-                ...g,
-                media: [
-                  ...(g.media || []),
-                  ...items.map((it) => ({ url: it.url, key: it.key, fileName: it.fileName, fileType: it.fileType, size: it.size })),
-                ],
-              }));
-              toast(`Imported ${items.length} video${items.length !== 1 ? "s" : ""} from Vimeo.`);
-            }}
-          />
-        )}
+          </div>
 
         {/* Tabs — photos only; videos have their own section below */}
         {images.length > 0 && (
@@ -1938,7 +1948,7 @@ export default function GalleryDetailPage() {
                           <span className="text-xs font-normal text-gray-400">({group.items.length})</span>
                         </button>
                         {!isCollapsed && (
-                          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
                             {group.items.map((m, i) => {
                               const globalIdx = displayImages.indexOf(m);
                               return (
@@ -1962,6 +1972,7 @@ export default function GalleryDetailPage() {
                                   selectMode={selectMode}
                                   hidden={!!m.hidden}
                                   onToggleHide={() => m.key && toggleHideMedia(m.key)}
+                                  onOpen={() => setPhotoLightbox({ index: globalIdx })}
                                 />
                               );
                             })}
@@ -1971,7 +1982,7 @@ export default function GalleryDetailPage() {
                     );
                   });
                 })() : (
-                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
                     {displayImages.map((m, i) => (
                       <MediaThumb
                         key={m.key || i}
@@ -1993,6 +2004,7 @@ export default function GalleryDetailPage() {
                         selectMode={selectMode}
                         hidden={!!m.hidden}
                         onToggleHide={() => m.key && toggleHideMedia(m.key)}
+                        onOpen={() => setPhotoLightbox({ index: i })}
                       />
                     ))}
                   </div>
@@ -2000,48 +2012,92 @@ export default function GalleryDetailPage() {
 
           </>
         )}
+          {images.length === 0 && (
+            <p className="text-sm text-gray-400 italic py-6 text-center">
+              No photos yet. Use <span className="text-[#3486cf] font-medium">Upload Media</span> to add some.
+            </p>
+          )}
+        </div>
+        )}
 
-        {/* ── Uploaded Videos ────────────────────────────────────────────── */}
-        {videos.length > 0 && (
-          <div className="mt-6 mb-2">
-            <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">
-              Uploaded Videos ({videos.length})
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        {/* ── Videos (consolidated: uploaded files + external tour link) ───── */}
+        {show("videos") && (
+        <div className="card shadow-card mb-4 mx-6">
+          <div className="flex items-center gap-2 mb-4">
+            <div className="w-7 h-7 rounded-xl bg-[#3486cf]/8 flex items-center justify-center flex-shrink-0">
+              <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" className="text-[#3486cf]">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M3 8a2 2 0 012-2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8z" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[#0F172A]">Videos{videos.length > 0 ? ` (${videos.length})` : ""}</p>
+              <p className="text-xs text-gray-400">Uploaded video files and an external tour link.</p>
+            </div>
+            <button onClick={() => videoUploadRef.current?.click()} disabled={uploading}
+              className="btn-outline text-xs px-3 py-1.5 ml-auto flex-shrink-0 min-h-[44px]">
+              {uploading ? "Uploading…" : "+ Upload Video"}
+            </button>
+          </div>
+          <input ref={videoUploadRef} type="file" accept="video/*,video/mp4,video/quicktime,video/webm" className="hidden"
+            onChange={(e) => { if (e.target.files?.[0]) uploadFiles(Array.from(e.target.files)); e.target.value = ""; }} />
+
+          {videos.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-5">
               {videos.map((m, i) => (
-                <div key={m.key || i} className={`rounded-xl overflow-hidden border border-gray-100 ${m.hidden ? "opacity-50" : ""}`}>
-                  <video src={m.url} controls className="w-full aspect-video bg-black" />
-                  <div className="flex items-center justify-between px-2 py-1.5 bg-gray-50">
-                    <p className="text-xs text-gray-500 truncate flex-1">{m.fileName || "video"}</p>
-                    <div className="flex gap-1 flex-shrink-0">
-                      <button
-                        onClick={() => m.key && toggleHideMedia(m.key)}
-                        className="text-xs text-gray-400 hover:text-[#3486cf] px-2 py-0.5 rounded hover:bg-gray-100 transition-colors">
-                        {m.hidden ? "Show" : "Hide"}
-                      </button>
-                      <button
-                        onClick={() => m.key && deleteMedia([m.key])}
-                        disabled={deleting}
-                        className="text-xs text-red-400 hover:text-red-600 px-2 py-0.5 rounded hover:bg-red-50 transition-colors disabled:opacity-50">
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                <VideoCard
+                  key={m.key || i}
+                  media={m}
+                  hidden={!!m.hidden}
+                  onPlay={() => setVideoPlaying(m)}
+                  onToggleHide={() => m.key && toggleHideMedia(m.key)}
+                  onDelete={() => m.key && deleteMedia([m.key])}
+                  deleting={deleting}
+                />
               ))}
             </div>
+          ) : (
+            <p className="text-xs text-gray-400 italic mb-5">No video files uploaded yet. MP4, MOV, or WebM · up to 5 GB.</p>
+          )}
+
+          {/* External video tour link (YouTube / Vimeo) */}
+          <div className="pt-4 border-t border-gray-100">
+            <p className="text-sm font-semibold text-[#0F172A] mb-1">Video Tour Link</p>
+            <p className="text-xs text-gray-400 mb-2">YouTube or Vimeo URL — embedded in the client gallery.</p>
+            <div className="flex gap-2">
+              <input type="url" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)}
+                placeholder="https://youtube.com/watch?v=... or https://vimeo.com/..."
+                className="input-field flex-1 text-sm" />
+              <button onClick={saveVideo} disabled={savingVideo} className="btn-primary px-4 py-2 text-xs whitespace-nowrap">
+                {savingVideo ? "Saving…" : "Save"}
+              </button>
+            </div>
+            {videoUrl && (
+              <div className="flex items-center justify-between mt-2 gap-2">
+                <p className="text-xs text-green-600 flex items-center gap-1 min-w-0">
+                  <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5" className="flex-shrink-0"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
+                  <span className="truncate">Video will appear in the client gallery.</span>
+                </p>
+                <button
+                  onClick={() => { const v = !videoUrlHidden; setVideoUrlHidden(v); saveVideo(v); }}
+                  className={`text-xs px-2.5 py-1 rounded border transition-colors flex-shrink-0 ${
+                    videoUrlHidden
+                      ? "border-gray-300 text-gray-500 bg-gray-50 hover:bg-white"
+                      : "border-gray-200 text-gray-400 hover:border-[#3486cf]/30 hover:text-[#3486cf]"
+                  }`}>
+                  {videoUrlHidden ? "Hidden from gallery" : "Hide from gallery"}
+                </button>
+              </div>
+            )}
           </div>
+        </div>
         )}
-        </details>
       </div>
 
-      {/* ── Extras: 3D / Floor Plans / Files ─────────────────────────────── */}
+      {/* ── Extras: 3D Tours / Floor Plans / Documents ───────────────────── */}
       <div className="px-6 pb-8 space-y-5 max-w-3xl">
-        <div className="border-t border-gray-100 pt-6">
-          <h2 className="font-display text-[#3486cf] text-base mb-1">Property Extras</h2>
-          <p className="text-xs text-gray-400 mb-5">Add 3D tours, floor plans, and documents — all delivered alongside photos in the client gallery.</p>
-
+        <div className="pt-2">
           {/* 3D / Matterport */}
+          {show("tours") && (
           <details open className="group card shadow-card mb-4">
             <summary className="flex items-center justify-between mb-3 cursor-pointer list-none">
               <div className="flex items-center gap-2">
@@ -2100,93 +2156,10 @@ export default function GalleryDetailPage() {
               </div>
             )}
           </details>
-
-
-          {/* Video Tour URL */}
-          <details open className="group card shadow-card mb-4">
-            <summary className="flex items-center justify-between mb-3 cursor-pointer list-none">
-              <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-xl bg-[#3486cf]/8 flex items-center justify-center flex-shrink-0">
-                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" className="text-[#3486cf]">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M3 8a2 2 0 012-2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8z" />
-                </svg>
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-[#0F172A]">Video Tour</p>
-                <p className="text-xs text-gray-400">YouTube or Vimeo URL — embedded in client gallery</p>
-              </div>
-              </div>
-                <svg className="w-4 h-4 text-gray-400 transition-transform group-open:rotate-90 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                </svg>
-            </summary>
-            <div className="flex gap-2">
-              <input
-                type="url"
-                value={videoUrl}
-                onChange={(e) => setVideoUrl(e.target.value)}
-                placeholder="https://youtube.com/watch?v=... or https://vimeo.com/..."
-                className="input-field flex-1 text-sm"
-              />
-              <button onClick={saveVideo} disabled={savingVideo} className="btn-primary px-4 py-2 text-xs whitespace-nowrap">
-                {savingVideo ? "Saving…" : "Save"}
-              </button>
-            </div>
-            {videoUrl && (
-              <div className="flex items-center justify-between mt-2">
-                <p className="text-xs text-green-600 flex items-center gap-1">
-                  <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
-                  Video will appear in the client gallery under Property Extras.
-                </p>
-                <button
-                  onClick={() => { const v = !videoUrlHidden; setVideoUrlHidden(v); saveVideo(); }}
-                  className={`text-xs px-2.5 py-1 rounded border transition-colors flex-shrink-0 ${
-                    videoUrlHidden
-                      ? "border-gray-300 text-gray-500 bg-gray-50 hover:bg-white"
-                      : "border-gray-200 text-gray-400 hover:border-[#3486cf]/30 hover:text-[#3486cf]"
-                  }`}>
-                  {videoUrlHidden ? "Hidden from gallery" : "Hide from gallery"}
-                </button>
-              </div>
-            )}
-            {/* Upload video file */}
-            <div className="flex items-center gap-3 mt-3 pt-3 border-t border-gray-100">
-              <button onClick={() => videoUploadRef.current?.click()} disabled={uploading}
-                className="btn-outline text-xs px-3 py-1.5 flex items-center gap-1.5">
-                <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                </svg>
-                {uploading ? "Uploading…" : "Upload Video File"}
-              </button>
-              <input ref={videoUploadRef} type="file" accept="video/*,video/mp4,video/quicktime,video/webm" className="hidden"
-                onChange={(e) => { if (e.target.files?.[0]) uploadFiles(Array.from(e.target.files)); e.target.value = ""; }} />
-              <span className="text-xs text-gray-400">MP4, MOV, or WebM · up to 5 GB</span>
-            </div>
-            {videos.length > 0 && (
-              <div className="mt-3 space-y-2">
-                {videos.map((v) => (
-                  <div key={v.key} className={`rounded-xl overflow-hidden border border-gray-100 ${v.hidden ? "opacity-50" : ""}`}>
-                    <video src={v.url} controls className="w-full max-h-48 object-contain bg-black" />
-                    <div className="flex items-center justify-between px-3 py-1.5 bg-gray-50">
-                      <p className="text-[11px] text-gray-500 truncate flex-1">{v.fileName}</p>
-                      <div className="flex gap-3">
-                        <button onClick={() => v.key && toggleHideMedia(v.key)}
-                          className="text-[11px] text-gray-400 hover:text-[#3486cf]">
-                          {v.hidden ? "Show" : "Hide"}
-                        </button>
-                        <button onClick={() => v.key && deleteMedia([v.key])} disabled={deleting}
-                          className="text-[11px] text-red-400 hover:text-red-600 disabled:opacity-50">
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </details>
+          )}
 
           {/* Floor Plans */}
+          {show("floor") && (
           <details open className="group card shadow-card mb-4">
             <summary className="flex items-center justify-between mb-3 cursor-pointer list-none">
               <div className="flex items-center gap-2">
@@ -2278,8 +2251,10 @@ export default function GalleryDetailPage() {
               </div>
             )}
           </details>
+          )}
 
           {/* Attached files / documents */}
+          {show("docs") && (
           <details open className="group card p-5">
             <summary className="flex items-center justify-between mb-3 cursor-pointer list-none">
               <div className="flex items-center gap-2">
@@ -2341,10 +2316,12 @@ export default function GalleryDetailPage() {
               </div>
             )}
           </details>
+          )}
         </div>
 
         {/* ── Activity Log (accordion, starts closed) ───────────────────── */}
-        <details className="border-t border-gray-100 pt-5 pb-8 max-w-3xl group">
+        {show("activity") && (
+        <details open className="border-t border-gray-100 pt-5 pb-8 max-w-3xl group">
           <summary className="flex items-center justify-between cursor-pointer list-none select-none mb-1">
             <div>
               <h2 className="font-display text-[#3486cf] text-base">Activity Log</h2>
@@ -2436,6 +2413,7 @@ export default function GalleryDetailPage() {
             )}
           </div>
         </details>
+        )}
       </div>
 
       {/* Category panel */}
@@ -2719,6 +2697,155 @@ export default function GalleryDetailPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ── Upload Media modal (Browse / drag-drop / Dropbox / CubiCasa) ──── */}
+      {showUpload && (
+        <div className="modal-backdrop">
+          <div className="absolute inset-0" onClick={() => setShowUpload(false)} />
+          <div className="modal-card relative w-full max-w-lg">
+            <div className="px-6 py-4 flex items-center justify-between" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+              <h2 className="font-semibold text-[#0F172A] text-base">Upload Media</h2>
+              <button onClick={() => setShowUpload(false)} className="text-gray-400 hover:text-gray-600 w-7 h-7 flex items-center justify-center rounded-lg hover:bg-gray-100 text-xl leading-none transition-colors">×</button>
+            </div>
+            <div className="p-6 space-y-4">
+              {/* Drag & drop + browse */}
+              <div
+                className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors ${
+                  isDragOver ? "border-[#3486cf] bg-[#3486cf]/5" : "border-gray-200 hover:border-[#3486cf]/40 hover:bg-gray-50"
+                }`}
+                onClick={() => !uploading && fileRef.current?.click()}
+                onDragEnter={(e) => { e.preventDefault(); dragCounter.current++; setIsDragOver(true); }}
+                onDragOver={(e) => e.preventDefault()}
+                onDragLeave={(e) => { e.preventDefault(); dragCounter.current--; if (dragCounter.current === 0) setIsDragOver(false); }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  dragCounter.current = 0;
+                  setIsDragOver(false);
+                  const all = Array.from(e.dataTransfer.files);
+                  const pdfs  = all.filter((f) => f.type === "application/pdf");
+                  const media = all.filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/"));
+                  if (pdfs.length)  uploadFloorPlans(pdfs);
+                  if (media.length) uploadFiles(media);
+                }}>
+                <input ref={fileRef} type="file" multiple accept="image/*,video/*" className="hidden"
+                  onChange={(e) => e.target.files?.length && uploadFiles(Array.from(e.target.files))} />
+                {uploading ? (
+                  <div>
+                    <div className="w-full bg-gray-200 rounded-full h-2 mb-2 max-w-xs mx-auto">
+                      <div className="bg-[#3486cf] h-2 rounded-full transition-all" style={{ width: `${progress}%` }} />
+                    </div>
+                    <p className="text-sm text-gray-500">Uploading… {progress}%</p>
+                  </div>
+                ) : isDragOver ? (
+                  <>
+                    <p className="text-3xl mb-2">📂</p>
+                    <p className="text-sm font-semibold text-[#3486cf]">Drop to upload</p>
+                    <p className="text-xs text-[#3486cf]/70 mt-1">Photos &amp; videos · PDFs auto-go to Floor Plans</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-2xl mb-1">☁️</p>
+                    <p className="text-sm text-gray-500"><span className="text-[#3486cf] font-medium">Browse files</span> or drag &amp; drop here</p>
+                    <p className="text-xs text-gray-400 mt-1">Photos &amp; videos · PDFs auto-go to Floor Plans</p>
+                  </>
+                )}
+              </div>
+
+              {/* Cloud sources */}
+              <div>
+                <p className="text-xs text-gray-400 mb-2">Or import from</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    onClick={() => { setShowUpload(false); setShowDropbox(true); }}
+                    disabled={uploading}
+                    className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50 min-h-[44px]">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="#0061FF"><path d="M12 14.56l-5.6-3.36L0 14.56 6.4 18l5.6-3.44zM6.4 2L0 5.44l6.4 3.36 5.6-3.36L6.4 2zm5.6 3.36L17.6 2 24 5.44l-5.6 3.36L12 5.36zm0 5.44l5.6 3.36L24 10.44 17.6 7.08 12 10.8zM12 15.2l-5.6 3.44L0 15.2l6.4 3.36L12 22l5.6-3.44L24 15.2l-6.4 3.44L12 15.2z"/></svg>
+                    Dropbox
+                  </button>
+                  <button
+                    onClick={() => { setShowUpload(false); setShowCubicasa(true); }}
+                    disabled={uploading}
+                    className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50 min-h-[44px]">
+                    <img src="https://www.google.com/s2/favicons?domain=cubi.casa&sz=64" alt="" className="w-[15px] h-[15px] rounded-sm" />
+                    CubiCasa
+                  </button>
+                  {VIMEO_ENABLED && (
+                    <button
+                      onClick={() => { setShowUpload(false); setShowVimeo(true); }}
+                      disabled={uploading}
+                      className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50 min-h-[44px]">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="#1AB7EA"><path d="M23.977 6.416c-.105 2.338-1.739 5.543-4.894 9.609-3.268 4.247-6.026 6.37-8.29 6.37-1.409 0-2.578-1.294-3.553-3.881L5.322 11.4C4.603 8.816 3.834 7.522 3.01 7.522c-.179 0-.806.378-1.881 1.132L0 7.197c1.185-1.044 2.351-2.084 3.501-3.128C5.08 2.701 6.266 1.984 7.055 1.91c1.867-.18 3.016 1.1 3.447 3.838.465 2.953.789 4.789.971 5.507.539 2.45 1.131 3.674 1.776 3.674.502 0 1.256-.796 2.265-2.385 1.004-1.589 1.54-2.797 1.612-3.628.144-1.371-.395-2.061-1.614-2.061-.574 0-1.167.121-1.777.391 1.186-3.868 3.434-5.757 6.762-5.637 2.473.06 3.628 1.664 3.493 4.797l-.013.013z"/></svg>
+                      Vimeo
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cloud import modals (triggered from Upload Media) */}
+      {showDropbox && (
+        <DropboxImportModal
+          galleryId={id}
+          onClose={() => setShowDropbox(false)}
+          onImported={(items) => {
+            setGallery((g) => ({
+              ...g,
+              media: [
+                ...(g.media || []),
+                ...items.map((it) => ({ url: it.url, key: it.key, fileName: it.name, fileType: it.fileType, size: it.size })),
+              ],
+            }));
+            toast(`Imported ${items.length} file${items.length !== 1 ? "s" : ""} from Dropbox.`);
+          }}
+        />
+      )}
+      {showCubicasa && (
+        <CubiCasaImportModal
+          galleryId={id}
+          onClose={() => setShowCubicasa(false)}
+          onImported={(items) => {
+            setFloorPlans((prev) => [
+              ...prev,
+              ...items.map((it) => ({ url: it.url, key: it.key, fileName: it.fileName, fileType: it.fileType })),
+            ]);
+            toast(`Imported ${items.length} floor plan${items.length !== 1 ? "s" : ""} from CubiCasa.`);
+          }}
+        />
+      )}
+      {VIMEO_ENABLED && showVimeo && (
+        <VimeoImportModal
+          galleryId={id}
+          onClose={() => setShowVimeo(false)}
+          onImported={(items) => {
+            setGallery((g) => ({
+              ...g,
+              media: [
+                ...(g.media || []),
+                ...items.map((it) => ({ url: it.url, key: it.key, fileName: it.fileName, fileType: it.fileType, size: it.size })),
+              ],
+            }));
+            toast(`Imported ${items.length} video${items.length !== 1 ? "s" : ""} from Vimeo.`);
+          }}
+        />
+      )}
+
+      {/* Full-screen photo lightbox */}
+      {photoLightbox && displayImages[photoLightbox.index] && (
+        <PhotoLightbox
+          items={displayImages}
+          index={photoLightbox.index}
+          onClose={() => setPhotoLightbox(null)}
+          onIndex={(i) => setPhotoLightbox({ index: i })}
+        />
+      )}
+
+      {/* Full-screen video player */}
+      {videoPlaying && (
+        <VideoPlayerModal media={videoPlaying} onClose={() => setVideoPlaying(null)} />
       )}
     </div>
   );
