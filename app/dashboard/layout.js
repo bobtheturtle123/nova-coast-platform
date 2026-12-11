@@ -514,14 +514,8 @@ export default function DashboardLayout({ children }) {
         )}
 
         <div className="flex flex-col min-h-screen md:ml-[240px]">
-          {/* Top bar (hamburger + logo on mobile; notifications bell on all sizes) */}
-          <div
-            className="flex items-center gap-3 px-4 py-3"
-            style={{
-              background: "#ffffff",
-              borderBottom: "1px solid #E9ECF0",
-            }}
-          >
+          {/* Top bar (hamburger + logo on mobile; notifications bell on all sizes) — transparent/borderless so it reads as part of the page, not a white strip */}
+          <div className="flex items-center gap-3 px-4 py-2 bg-transparent">
             <button onClick={() => setSidebarOpen(true)} className="md:hidden text-gray-500 hover:text-gray-800 transition-colors">
               <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />

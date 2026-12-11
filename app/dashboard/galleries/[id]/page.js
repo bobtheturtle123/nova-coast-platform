@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useParams } from "next/navigation";
 import { auth } from "@/lib/firebase";
 import Link from "next/link";
@@ -64,25 +65,69 @@ function FloorPlanThumb({ src, alt }) {
   );
 }
 
+// ─── Anchored popover (portal) ────────────────────────────────────────────────
+// Renders its children into document.body, positioned next to `anchorRef`, so a
+// dropdown/menu is NEVER clipped by a card's overflow:hidden or by neighboring
+// cards. Flips above when there's no room below, clamps within the viewport,
+// repositions on scroll/resize, and closes on outside-click or Escape. Works the
+// same on desktop and mobile (touch fires mousedown → outside-close too).
+function AnchoredPopover({ open, anchorRef, onClose, width = 200, align = "right", children }) {
+  const ref = useRef(null);
+  const [style, setStyle] = useState({ position: "fixed", visibility: "hidden", top: 0, left: 0 });
+
+  useEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const a = anchorRef?.current, m = ref.current;
+      if (!a) return;
+      const r  = a.getBoundingClientRect();
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const mw = Math.min(width, vw - 16);
+      const mh = m ? m.offsetHeight : 240;
+      let left = align === "right" ? r.right - mw : r.left;
+      left = Math.max(8, Math.min(left, vw - mw - 8));
+      let top = r.bottom + 6;
+      if (top + mh > vh - 8) {
+        const above = r.top - 6 - mh;
+        top = above >= 8 ? above : Math.max(8, vh - mh - 8);
+      }
+      setStyle({ position: "fixed", top, left, width: mw, maxHeight: Math.max(160, vh - top - 12), overflowY: "auto" });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  }, [open, anchorRef, width, align]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e) => {
+      if (ref.current?.contains(e.target)) return;
+      if (anchorRef?.current?.contains(e.target)) return;
+      onClose?.();
+    };
+    const onKey = (e) => { if (e.key === "Escape") onClose?.(); };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDoc); document.removeEventListener("keydown", onKey); };
+  }, [open, anchorRef, onClose]);
+
+  if (!open || typeof document === "undefined") return null;
+  return createPortal(<div ref={ref} style={style} className="z-[70]">{children}</div>, document.body);
+}
+
 // ─── Photo tile (V4) ─────────────────────────────────────────────────────────
 // 4:3 landscape thumbnail. A single top-left stacked badge column (Cover /
 // Hidden) never overlaps the top-right selection check, and every secondary
 // action (Set as cover, Show/Hide, category, Delete) is consolidated into one
-// three-dot menu in the meta footer — fixing the old overlapping labels.
+// three-dot menu rendered through a portal so it can't be clipped by the card.
 function MediaThumb({ src, alt, isCover, onSetCover, isDragging, category, categories,
   onDragStart, onDragOver, onDrop, onDragEnd, index, onAssignCategory,
   selected, onSelect, onDelete, selectMode, hidden, onToggleHide, onOpen }) {
   const [loaded,  setLoaded]  = useState(false);
   const [errored, setErrored] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDoc = (e) => { if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false); };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [menuOpen]);
+  const btnRef = useRef(null);
 
   return (
     <div className={`rounded-lg overflow-hidden bg-white border transition-all duration-150 group
@@ -142,40 +187,52 @@ function MediaThumb({ src, alt, isCover, onSetCover, isDragging, category, categ
         {category && (
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#3486cf]/8 text-[#3486cf] truncate">{category}</span>
         )}
-        <div ref={menuRef} className="relative ml-auto flex-shrink-0">
+        <div className="ml-auto flex-shrink-0">
           <button
+            ref={btnRef}
             onClick={(e) => { e.stopPropagation(); setMenuOpen((v) => !v); }}
-            className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:text-[#3486cf] hover:bg-gray-100 transition-colors"
-            title="More actions">
+            className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors ${menuOpen ? "text-[#3486cf] bg-gray-100" : "text-gray-400 hover:text-[#3486cf] hover:bg-gray-100"}`}
+            title="More actions" aria-haspopup="menu" aria-expanded={menuOpen}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
           </button>
-          {menuOpen && (
-            <div className="absolute right-0 bottom-full mb-1 z-30 w-44 bg-white rounded-xl shadow-lg border border-gray-100 py-1 text-sm">
+          <AnchoredPopover open={menuOpen} anchorRef={btnRef} onClose={() => setMenuOpen(false)} width={200} align="right">
+            <div className="bg-white rounded-xl shadow-lg border border-gray-100 py-1 text-sm" role="menu">
               {onSetCover && !isCover && !hidden && (
                 <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onSetCover(); }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-gray-50 text-[#0F172A]">Set as cover</button>
+                  className="w-full text-left px-3 py-2 hover:bg-gray-50 text-[#0F172A] flex items-center gap-2">
+                  <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M11.48 3.5l2.2 4.46 4.92.72-3.56 3.47.84 4.9L11.48 15l-4.4 2.31.84-4.9L4.36 8.68l4.92-.72 2.2-4.46z"/></svg>
+                  Set as cover
+                </button>
               )}
               <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onToggleHide?.(); }}
-                className="w-full text-left px-3 py-1.5 hover:bg-gray-50 text-[#0F172A]">
+                className="w-full text-left px-3 py-2 hover:bg-gray-50 text-[#0F172A] flex items-center gap-2">
+                {hidden ? (
+                  <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path strokeLinecap="round" strokeLinejoin="round" d="M2.46 12C3.73 7.94 7.52 5 12 5s8.27 2.94 9.54 7c-1.27 4.06-5.06 7-9.54 7s-8.27-2.94-9.54-7z"/></svg>
+                ) : (
+                  <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M3.98 8.22A10.48 10.48 0 002.46 12C3.73 16.06 7.52 19 12 19c.99 0 1.95-.14 2.86-.41M6.23 6.23A10.45 10.45 0 0112 5c4.48 0 8.27 2.94 9.54 7a10.52 10.52 0 01-4.29 5.29M6.23 6.23L3 3m3.23 3.23l11.54 11.54M17.25 17.25L21 21M9.88 9.88a3 3 0 104.24 4.24"/></svg>
+                )}
                 {hidden ? "Show in gallery" : "Hide from gallery"}
               </button>
               {categories.length > 0 && (
-                <div className="px-3 py-1.5 border-t border-gray-100 mt-1">
+                <div className="px-3 py-2 border-t border-gray-100 mt-1">
                   <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Category</p>
                   <select
                     value={category || ""}
                     onChange={(e) => { onAssignCategory(e.target.value || null); setMenuOpen(false); }}
                     onClick={(e) => e.stopPropagation()}
-                    className="text-xs border border-gray-200 rounded-lg px-1.5 py-1 w-full cursor-pointer">
+                    className="text-xs border border-gray-200 rounded-lg px-1.5 py-1.5 w-full cursor-pointer">
                     <option value="">No category</option>
                     {categories.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
               )}
               <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onDelete?.(); }}
-                className="w-full text-left px-3 py-1.5 hover:bg-red-50 text-red-600 border-t border-gray-100 mt-1">Delete</button>
+                className="w-full text-left px-3 py-2 hover:bg-red-50 text-red-600 border-t border-gray-100 mt-1 flex items-center gap-2">
+                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.87 12.14A2 2 0 0116.14 21H7.86a2 2 0 01-1.99-1.86L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3M4 7h16"/></svg>
+                Delete photo
+              </button>
             </div>
-          )}
+          </AnchoredPopover>
         </div>
       </div>
     </div>
@@ -528,6 +585,7 @@ export default function GalleryDetailPage() {
   const [showCubicasa, setShowCubicasa] = useState(false);
   const [showVimeo,    setShowVimeo]    = useState(false);
   const fileRef = useRef(null);
+  const accessBtnRef = useRef(null);
 
   // Email state
   const [emailSubject,  setEmailSubject]  = useState("");
@@ -1498,50 +1556,54 @@ export default function GalleryDetailPage() {
 
   return (
     <div>
-      {/* Compact property header */}
-      <div className="px-6 pt-5">
-        <div className="flex items-center gap-3">
-          {coverImg && (
-            <img src={coverImg} alt="" className="w-16 h-12 rounded-lg object-cover flex-shrink-0 border border-gray-200" />
+      {/* ── Compact gallery header ──────────────────────────────────────── */}
+      <div className="px-6 pt-4 pb-1">
+        {/* Row 1 — back link + live status */}
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          {gallery?.bookingId ? (
+            <Link href={`/dashboard/listings/${gallery.bookingId}`}
+              className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-[#3486cf] transition-colors font-medium">
+              <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"/></svg>
+              Back to listing
+            </Link>
+          ) : (
+            <Link href="/dashboard/galleries"
+              className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-[#3486cf] transition-colors font-medium">
+              <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"/></svg>
+              All galleries
+            </Link>
           )}
-          <div className="min-w-0">
-            <h1 className="font-display text-[#0F172A] text-lg leading-tight truncate">{gallery.bookingAddress || "Gallery"}</h1>
-            <p className="text-gray-400 text-xs mt-0.5">
-              {images.length} photo{images.length !== 1 ? "s" : ""}
-              {videos.length > 0 && ` · ${videos.length} video${videos.length !== 1 ? "s" : ""}`}
-            </p>
-          </div>
-          <span className={`ml-auto flex-shrink-0 text-xs px-3 py-1 rounded-full font-medium ${
+          <span className={`flex-shrink-0 text-[11px] px-2.5 py-0.5 rounded-full font-medium ${
             gallery.delivered ? "bg-green-100 text-green-700" :
             gallery.unlocked  ? "bg-blue-100 text-blue-700" : "bg-amber-100 text-amber-700"
           }`}>
             {gallery.delivered ? "Delivered" : gallery.unlocked ? "Unlocked" : "Draft"}
           </span>
         </div>
-      </div>
 
-      <div className="p-6">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            {gallery?.bookingId ? (
-              <Link href={`/dashboard/listings/${gallery.bookingId}`}
-                className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-[#3486cf] transition-colors font-medium">
-                <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"/>
-                </svg>
-                Back to listing
-              </Link>
-            ) : (
-              <Link href="/dashboard/galleries"
-                className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-[#3486cf] transition-colors font-medium">
-                <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"/>
-                </svg>
-                All galleries
-              </Link>
+        {/* Row 2 — property identity + grouped controls */}
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {coverImg && (
+              <img src={coverImg} alt="" className="w-12 h-9 rounded-md object-cover flex-shrink-0 border border-gray-200" />
             )}
+            <div className="min-w-0">
+              <h1 className="font-display text-[#0F172A] text-base leading-tight truncate">{gallery.bookingAddress || "Gallery"}</h1>
+              <p className="text-gray-400 text-[11px] mt-0.5">
+                {images.length} photo{images.length !== 1 ? "s" : ""}
+                {videos.length > 0 && ` · ${videos.length} video${videos.length !== 1 ? "s" : ""}`}
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+            {/* Access — recipients & resharing live in the popover */}
+            <button ref={accessBtnRef} onClick={() => setShowAccessPanel((v) => !v)}
+              className={`btn-outline text-xs px-2.5 py-1.5 inline-flex items-center gap-1 ${showAccessPanel ? "ring-1 ring-[#3486cf]/40 text-[#3486cf]" : ""}`}
+              title="Recipients & resharing" aria-haspopup="dialog" aria-expanded={showAccessPanel}>
+              <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-1.13a4 4 0 10-4-4 4 4 0 004 4zm6 0a4 4 0 00-3-6.87"/></svg>
+              Access{(gallery.authorizedEmails || []).length > 0 ? ` (${(gallery.authorizedEmails || []).length})` : ""}
+            </button>
             <button onClick={async () => {
               setShowCatPanel(true);
               if (pastCatNames.length === 0) {
@@ -1549,67 +1611,53 @@ export default function GalleryDetailPage() {
                 const res = await fetch("/api/dashboard/galleries/category-names", { headers: { Authorization: `Bearer ${token}` } });
                 if (res.ok) { const d = await res.json(); setPastCatNames(d.names || []); }
               }
-            }} className="btn-outline text-xs px-3 py-1.5">
+            }} className="btn-outline text-xs px-2.5 py-1.5">
               📁 Categories ({catNames.length})
             </button>
-            <button onClick={toggleUnlock} className="btn-outline text-xs px-3 py-1.5"
+            <button onClick={toggleUnlock} className="btn-outline text-xs px-2.5 py-1.5"
               title={gallery.unlocked
                 ? "Downloads are unlocked — the client can download full-resolution files without paying. Click to re-lock."
                 : "Locked: the client pays to unlock downloads. You don't need to unlock to send — delivery handles that automatically. Only unlock to grant free/offline-paid access."}>
               {gallery.unlocked ? "🔓 Unlocked" : "🔒 Locked"}
             </button>
-            {deliveryStatus && (
-              <span
-                title={
-                  deliveryStatus.ready
+            {/* Deliver control — readiness status integrated inline */}
+            <div className="inline-flex items-center gap-1.5">
+              {deliveryStatus && (
+                <span
+                  title={deliveryStatus.ready
                     ? "This delivery is fully prepared — the agent's download is ready to go."
-                    : "We're preparing this delivery. It'll be ready shortly — no action needed."
-                }
-                className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full font-medium ${
-                  deliveryStatus.ready
-                    ? "bg-green-100 text-green-700"
-                    : "bg-amber-100 text-amber-700"
-                }`}>
-                {deliveryStatus.ready ? (
-                  <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="3" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                  </svg>
-                ) : (
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
-                )}
-                {deliveryStatus.ready ? "Ready to deliver" : (deliveryStatus.label || "Preparing delivery…")}
-              </span>
-            )}
-            <button onClick={() => { setDeliveryMode("now"); setScheduledAt(""); setShowDeliver(true); }}
-              className="btn-primary text-sm px-5 py-2">
-              {gallery.delivered ? "Re-Deliver to Client" : "Deliver to Client"}
-            </button>
-          </div>
-        </div>
-
-        {/* Gallery access — compact collapsible */}
-        <div className="mb-5">
-          <button
-            onClick={() => setShowAccessPanel((v) => !v)}
-            className="flex items-center gap-2 text-xs text-gray-400 hover:text-gray-600 transition-colors mb-2">
-            <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"
-              className={`transition-transform ${showAccessPanel ? "rotate-90" : ""}`}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7"/>
-            </svg>
-            <span>
-              Manage access
-              {(gallery.authorizedEmails || []).length > 0 && (
-                <span className="ml-1 px-1.5 py-0.5 bg-gray-100 rounded text-gray-500">
-                  {(gallery.authorizedEmails || []).length} recipient{(gallery.authorizedEmails || []).length !== 1 ? "s" : ""}
+                    : "We're preparing this delivery. It'll be ready shortly — no action needed."}
+                  className={`inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full font-medium ${
+                    deliveryStatus.ready ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"
+                  }`}>
+                  {deliveryStatus.ready ? (
+                    <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="3" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
+                  ) : (
+                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                  )}
+                  {deliveryStatus.ready ? "Ready" : (deliveryStatus.label || "Preparing…")}
                 </span>
               )}
-              {gallery.agentCanShare !== false && (
-                <span className="ml-1 px-1.5 py-0.5 bg-[#3486cf]/10 text-[#3486cf] rounded">resharing on</span>
-              )}
-            </span>
-          </button>
-          {showAccessPanel && (
-            <div className="card p-4 space-y-3">
+              <button onClick={() => { setDeliveryMode("now"); setScheduledAt(""); setShowDeliver(true); }}
+                className="btn-primary text-sm px-4 py-2 whitespace-nowrap">
+                {gallery.delivered ? "Re-Deliver to Client" : "Deliver to Client"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="pt-4 pb-6">
+
+        {/* Gallery access — popover anchored to the header Access button */}
+        <AnchoredPopover open={showAccessPanel} anchorRef={accessBtnRef} onClose={() => setShowAccessPanel(false)} width={340} align="right">
+            <div className="bg-white rounded-xl shadow-lg border border-gray-100 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-[#0F172A]">Gallery access</p>
+                {gallery.agentCanShare !== false && (
+                  <span className="px-1.5 py-0.5 bg-[#3486cf]/10 text-[#3486cf] rounded text-[11px]">resharing on</span>
+                )}
+              </div>
               {/* Authorized recipients */}
               <div>
                 <p className="text-xs text-gray-400 mb-2">Recipients with gallery access</p>
@@ -1701,8 +1749,7 @@ export default function GalleryDetailPage() {
                 </button>
               </div>
             </div>
-          )}
-        </div>
+        </AnchoredPopover>
 
         {/* Scheduled delivery banner */}
         {gallery.scheduledDelivery && ["pending", "processing", "error"].includes(gallery.scheduledDelivery.status) && (() => {
@@ -1767,7 +1814,7 @@ export default function GalleryDetailPage() {
         })()}
 
         {/* ── Media workspace tabs (seven areas) ─────────────────────────── */}
-        <div className="flex items-center gap-2 mb-4 mx-6 flex-wrap">
+        <div className="flex items-center gap-2 mb-3 mx-6 flex-wrap">
           <div className="flex gap-1 overflow-x-auto flex-1 min-w-0 -mx-1 px-1 border-b border-gray-200">
             {MEDIA_AREAS.map((a) => {
               const count = a.count ? a.count({ images, videos, floorPlans, attachedFiles, matterportUrl, videoUrl, activity }) : null;
@@ -1798,7 +1845,7 @@ export default function GalleryDetailPage() {
             </div>
             <div>
               <p className="text-sm font-semibold text-[#0F172A]">Photos{images.length > 0 ? ` (${images.length})` : ""}</p>
-              <p className="text-xs text-gray-400">Reorder, categorize, and set the cover. Click a photo to preview.</p>
+              <p className="text-xs text-gray-400">Reorder and categorize photos. Click a photo to preview.</p>
             </div>
           </div>
 
