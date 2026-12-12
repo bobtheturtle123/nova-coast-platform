@@ -693,17 +693,12 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
         </div>
       )}
       {canDownload && (
-        <div className="mb-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-gray-500 flex-shrink-0">Download all {images.length} photos:</span>
-            <a href={`/api/gallery/download-zip?token=${token}&slug=${slug}&format=print`} download
-              className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">↓ Print Res</a>
-            <a href={`/api/gallery/download-zip?token=${token}&slug=${slug}&format=web`} download
-              className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90" style={{ background: primary }}>↓ Web / MLS</a>
-          </div>
-          <span className="text-[11px] text-gray-400 leading-snug">
-            Bulk downloads include the entire collection.{showPhotoCats ? " For just one category, hover any photo to download it individually." : ""}
-          </span>
+        <div className="mb-3 flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-medium text-gray-500 flex-shrink-0">Download all {images.length} photos:</span>
+          <a href={`/api/gallery/download-zip?token=${token}&slug=${slug}&format=print`} download
+            className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">↓ Print Res</a>
+          <a href={`/api/gallery/download-zip?token=${token}&slug=${slug}&format=web`} download
+            className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90" style={{ background: primary }}>↓ Web / MLS</a>
         </div>
       )}
     </>

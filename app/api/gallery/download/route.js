@@ -72,12 +72,17 @@ export async function GET(req) {
 
   if (!process.env.R2_BUCKET_NAME) return new Response("R2 not configured", { status: 500 });
 
-  const baseName = name.replace(/\.[^.]+$/, "");
+  // Strip any extension the caller included, plus a suffix we may already have
+  // added, so repeated processing never double-stamps the label.
+  const baseName = name.replace(/\.[^.]+$/, "").replace(/[-\s]?(WEB|Print)$/i, "");
 
   // ── print / raw → original object, straight from R2 ──
+  // Print files get a "-Print" suffix so they're easy to tell apart from the
+  // "-WEB" version of the same photo once downloaded. Raw keeps its own name.
   if (format === "print" || format === "raw") {
     const ext = (key.match(/\.([^.]+)$/) || [])[1] || (format === "raw" ? "" : "jpg");
-    const fileName = ext ? `${baseName}.${ext}` : (name || baseName);
+    const label = format === "print" ? `${baseName}-Print` : baseName;
+    const fileName = ext ? `${label}.${ext}` : (name || baseName);
     const url = await signedDownload(key, fileName);
     return Response.redirect(url, 302);
   }
@@ -85,7 +90,7 @@ export async function GET(req) {
   // ── web/MLS → pre-generated 2048px version, straight from R2 ──
   const wKey = webPhotoKey(key);
   if (await r2Exists(wKey)) {
-    const url = await signedDownload(wKey, `${baseName}-MLS.jpg`);
+    const url = await signedDownload(wKey, `${baseName}-WEB.jpg`);
     return Response.redirect(url, 302);
   }
 
@@ -106,7 +111,7 @@ export async function GET(req) {
       status: 200,
       headers: {
         "Content-Type":        "image/jpeg",
-        "Content-Disposition": `attachment; filename="${baseName}-MLS.jpg"`,
+        "Content-Disposition": `attachment; filename="${baseName}-WEB.jpg"`,
         "Content-Length":      String(webBuffer.length),
         "Cache-Control":       "private, max-age=3600",
       },
