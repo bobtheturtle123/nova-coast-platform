@@ -177,6 +177,58 @@ function GalleryLightbox({ images, startIndex, unlocked, onClose, token }) {
     </div>
   );
 }
+
+// ── Video Player Modal ─────────────────────────────────────────────────────────
+// Opens only when a video card is selected, so sections don't carry permanent
+// players. Preserves playback proportions (16:9), fullscreen, external embeds,
+// the preview watermark while locked, and the full-res download when unlocked.
+function VideoPlayerModal({ item, name, unlocked, primary, onClose }) {
+  useEffect(() => {
+    function onKey(e) { if (e.key === "Escape") onClose(); }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-[200] flex flex-col items-center justify-center p-4"
+      style={{ background: "rgba(10,10,12,0.96)" }} onClick={onClose}>
+      <div className="w-full flex justify-end max-w-5xl mb-3" onClick={(e) => e.stopPropagation()}>
+        <button onClick={onClose} aria-label="Close"
+          className="flex items-center gap-2 px-3.5 py-2 rounded-xl font-semibold text-sm transition-all select-none"
+          style={{ background: "rgba(255,255,255,0.12)", color: "rgba(255,255,255,0.85)" }}>
+          <svg width="12" height="12" viewBox="0 0 14 14" fill="none">
+            <path d="M1 1l12 12M13 1L1 13" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+          </svg>
+          Close
+        </button>
+      </div>
+      <div className="relative w-full max-w-5xl rounded-2xl overflow-hidden bg-black"
+        style={{ aspectRatio: "16/9" }} onClick={(e) => e.stopPropagation()}>
+        {item.type === "embed" ? (
+          <iframe src={item.url} title="Video Tour"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen className="w-full h-full" />
+        ) : (
+          <video src={item.v.webVideoUrl || item.v.url} className="w-full h-full" controls autoPlay playsInline />
+        )}
+        {/* Branding / preview watermark over playback (never baked into the file). */}
+        {name && (
+          <div className="absolute top-2 left-3 pointer-events-none select-none text-white/25 text-[11px] font-semibold tracking-wide"
+            style={{ textShadow: "0 1px 2px rgba(0,0,0,0.45)" }}>
+            {name}
+          </div>
+        )}
+        {!unlocked && name && (
+          <div className="absolute inset-0 pointer-events-none select-none flex items-center justify-center overflow-hidden">
+            <span style={{ transform: "rotate(-24deg)", color: "rgba(255,255,255,0.10)", fontSize: "clamp(16px,4.5vw,40px)", fontWeight: 800, letterSpacing: "0.08em", whiteSpace: "nowrap", textShadow: "0 1px 3px rgba(0,0,0,0.25)" }}>
+              {name} · PREVIEW
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
@@ -238,48 +290,66 @@ function CopyLinkButton({ url }) {
   );
 }
 
-function InlineCopyRow({ url, primary, label = "Copy Link" }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="flex items-center gap-2 mt-2 px-3 py-2.5 bg-white border border-gray-200 rounded-xl">
-      <span className="text-xs text-gray-400 flex-1 truncate font-mono">{url}</span>
-      <button
-        onClick={() => navigator.clipboard.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}
-        className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors flex-shrink-0 whitespace-nowrap">
-        {copied ? "Copied!" : label}
-      </button>
-      <a href={url} target="_blank" rel="noopener noreferrer"
-        className="text-xs font-semibold px-3 py-1.5 rounded-lg flex-shrink-0 whitespace-nowrap"
-        style={{ color: primary }}>
-        Open ↗
-      </a>
-    </div>
-  );
-}
-
-function CopyUrlButton({ url }) {
+function CopyUrlButton({ url, label = "Copy Link" }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
       onClick={() => navigator.clipboard.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}
-      className="text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors whitespace-nowrap">
-      {copied ? "Copied!" : "Copy Link"}
+      className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors whitespace-nowrap">
+      {copied ? "Copied!" : label}
     </button>
   );
 }
 
-function SectionChevron({ open }) {
+// Open + Copy actions for an embed/tour, WITHOUT ever showing the raw URL.
+function TourActions({ url, primary, openLabel = "Open Tour", copyLabel = "Copy Tour Link" }) {
   return (
-    <svg
-      width="16" height="16" viewBox="0 0 24 24" fill="none"
-      stroke="currentColor" strokeWidth="2.5"
-      className="text-gray-400 transition-transform flex-shrink-0"
-      style={{ transform: open ? "rotate(0deg)" : "rotate(-90deg)" }}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-    </svg>
+    <div className="flex items-center gap-2 mt-3">
+      <a href={url} target="_blank" rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg text-white transition-opacity hover:opacity-90"
+        style={{ background: primary }}>
+        {openLabel} ↗
+      </a>
+      <CopyUrlButton url={url} label={copyLabel} />
+    </div>
   );
 }
+
+function SectionShell({ id, icon, title, count, badge, children }) {
+  return (
+    <section id={id} className="bg-white border border-gray-200 rounded-2xl overflow-hidden scroll-mt-24">
+      <div className="px-5 py-4 border-b border-gray-100 flex items-center gap-2.5">
+        <span className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 bg-gray-100 text-gray-500">{icon}</span>
+        <h2 className="font-semibold text-gray-900">{title}</h2>
+        {count != null && (
+          <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{count}</span>
+        )}
+        {badge && <span className="ml-auto">{badge}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const lockBadge = (
+  <span className="text-xs text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full flex items-center gap-1">
+    <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" /></svg>
+    After payment
+  </span>
+);
+
+// ── Nav icons ────────────────────────────────────────────────────────────────
+const NAV_ICONS = {
+  all:        <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />,
+  photos:     <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />,
+  videos:     <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />,
+  "3d":       <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />,
+  floorplans: <path strokeLinecap="round" strokeLinejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm6 0v7m0 0H4m6 0h5m-5 8v-4m0 0h5" />,
+  documents:  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />,
+};
+const navIcon = (id, size = 18) => (
+  <svg width={size} height={size} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">{NAV_ICONS[id]}</svg>
+);
 
 export default function GalleryClient({ gallery, booking, tenant, slug, token }) {
   const [unlocked,        setUnlocked]        = useState(gallery.unlocked);
@@ -290,6 +360,8 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
   const [lightboxIdx,     setLightboxIdx]     = useState(null);
   const [isAgentSignedIn, setIsAgentSignedIn] = useState(false);
   const [agentCheckDone,  setAgentCheckDone]  = useState(false);
+  const [activeTab,       setActiveTab]       = useState("all");
+  const [videoModal,      setVideoModal]      = useState(null);
 
   useEffect(() => {
     fetch(`/api/${slug}/agent/session`)
@@ -350,12 +422,12 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
     catOrder.forEach((c) => (catMap[c] || []).forEach((k) => { keyToCat[k] = c; }));
     const byName = new Map();
     images.forEach((m, gi) => {
-      const name = (m.key && keyToCat[m.key]) || "";
-      if (!byName.has(name)) byName.set(name, []);
-      byName.get(name).push({ m, gi });
+      const nm = (m.key && keyToCat[m.key]) || "";
+      if (!byName.has(nm)) byName.set(nm, []);
+      byName.get(nm).push({ m, gi });
     });
     return Array.from(byName.entries())
-      .map(([name, items]) => ({ name, items }))
+      .map(([nm, items]) => ({ name: nm, items }))
       .sort((a, b) => {
         const ai = a.name ? catOrder.indexOf(a.name) : 9999;
         const bi = b.name ? catOrder.indexOf(b.name) : 9999;
@@ -466,27 +538,15 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
   const hasExtras      = has3D || floorPlans.length > 0 || attachedFiles.length > 0;
   const hasVideos      = videos.length > 0 || !!videoUrl;
 
-  // Collapsible sections + quick-jump nav. Every section starts expanded; the
-  // viewer can collapse any of them, and the jump bar scrolls to (and opens) a
-  // section so they don't have to scroll past the photos to reach the 3D tour,
-  // floor plans, or documents.
-  const sectionNav = [
-    images.length > 0        && { id: "sec-photos",     label: "Photos" },
-    hasVideos                && { id: "sec-video",      label: "Video" },
-    has3D                    && { id: "sec-3d",         label: "3D Tour" },
-    floorPlans.length > 0    && { id: "sec-floorplans", label: "Floor Plans" },
-    attachedFiles.length > 0 && { id: "sec-documents",  label: "Documents" },
-  ].filter(Boolean);
-  const [collapsed, setCollapsed] = useState({});
-  const isOpen = (id) => !collapsed[id];
-  const toggleSection = (id) => setCollapsed((c) => ({ ...c, [id]: !c[id] }));
-  const jumpTo = (id) => {
-    setCollapsed((c) => ({ ...c, [id]: false }));
-    setTimeout(() => {
-      const el = typeof document !== "undefined" ? document.getElementById(id) : null;
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 60);
-  };
+  // Marketing materials require the balance to be FULLY paid, not just an
+  // unlocked/delivered gallery.
+  const marketingReady   = unlocked && balance <= 0 && !!booking?.propertyWebsite?.published;
+  const showBrochure     = marketingReady;
+  const showWebsite      = marketingReady && gallery.showPropertyWebsiteLink !== false;
+  const hasMarketing     = showBrochure || showWebsite;
+  // Show the "unlocks after payment" marketing note only when there IS a site
+  // but the balance still gates it.
+  const marketingLockedNote = unlocked && balance > 0 && !!booking?.propertyWebsite?.published;
 
   // Convert YouTube/Vimeo watch URLs to embeddable URLs
   function toEmbedUrl(url) {
@@ -503,32 +563,175 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
     return `/api/gallery/download?${new URLSearchParams({ key, format: "raw", name: name || "file" })}`;
   }
 
+  // ── Media navigation (compact sticky bar) ──────────────────────────────────
+  const videoCount = videos.length + (videoUrl ? 1 : 0);
+  const navTabs = [
+    { id: "all",        label: "All",         count: null,              show: images.length > 0 || hasVideos || hasExtras },
+    { id: "photos",     label: "Photos",      count: images.length,     show: images.length > 0 },
+    { id: "videos",     label: "Videos",      count: videoCount,        show: hasVideos },
+    { id: "3d",         label: "3D Tours",    count: null,              show: has3D },
+    { id: "floorplans", label: "Floor Plans", count: floorPlans.length, show: floorPlans.length > 0 },
+    { id: "documents",  label: "Documents",   count: attachedFiles.length, show: attachedFiles.length > 0 },
+  ].filter((t) => t.show);
+  const showSection = (id) => activeTab === "all" || activeTab === id;
+
+  // ── Shared photo tile (identical behavior in All preview + Photos tab) ──────
+  const PHOTO_PREVIEW_LIMIT = 8;
+  const photoTile = (m, i) => (
+    <div key={i} className="group relative rounded-xl overflow-hidden bg-gray-100 aspect-[4/3] cursor-pointer"
+      onClick={() => setLightboxIdx(i)}>
+      {!previewLocked ? (
+        <img src={m.url} alt={m.fileName || `Photo ${i + 1}`} draggable={false}
+          loading={i < 12 ? "eager" : "lazy"} decoding="async"
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 select-none" />
+      ) : (
+        // Locked: the preview endpoint returns a watermarked, downscaled
+        // derivative, so an <img> is safe (save only grabs the preview).
+        <img src={m.key ? `/api/gallery/preview-image?token=${token}&key=${encodeURIComponent(m.key)}` : m.url}
+          alt={m.fileName || `Photo ${i + 1}`} draggable={false}
+          loading={i < 12 ? "eager" : "lazy"} decoding="async"
+          onContextMenu={(e) => e.preventDefault()}
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 select-none"
+          style={{ pointerEvents: "none", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" }} />
+      )}
+
+      {previewLocked && (
+        <div className="absolute inset-0 pointer-events-none select-none overflow-hidden"
+          style={{ userSelect: "none", WebkitUserSelect: "none" }}>
+          {Array.from({ length: 5 }).map((_, row) =>
+            Array.from({ length: 3 }).map((_, col) => (
+              <span key={`${row}-${col}`}
+                className="absolute text-white/[0.18] font-bold uppercase tracking-widest pointer-events-none select-none"
+                style={{ fontSize: "9px", top: `${row * 22 + 8}%`, left: `${col * 38 - 8}%`,
+                  transform: "rotate(-30deg)", whiteSpace: "nowrap", letterSpacing: "0.2em",
+                  textShadow: "0 1px 2px rgba(0,0,0,0.35)" }}>
+                PREVIEW ONLY
+              </span>
+            ))
+          )}
+          <div className="absolute inset-0 bg-black/[0.04]" />
+        </div>
+      )}
+
+      {/* Per-photo download only when truly downloadable. Restriction prompts
+          live at the section/panel level, not repeated on every tile. */}
+      {canDownload && m.key && (
+        <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 p-2">
+          <p className="text-white text-[11px] font-medium text-center truncate w-full px-2">{m.fileName}</p>
+          <div className="flex gap-1.5">
+            <a href={downloadUrl(m.key, "print", m.fileName)}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wide text-white bg-[#3486cf]"
+              download onClick={(e) => e.stopPropagation()}>Print</a>
+            <a href={downloadUrl(m.key, "web", m.fileName)}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wide text-white bg-[#c4974a]"
+              download onClick={(e) => e.stopPropagation()}>Web</a>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  // ── Video card (thumbnail → opens player modal) ─────────────────────────────
+  const fmtDuration = (s) => {
+    if (typeof s !== "number" || !isFinite(s)) return null;
+    const m = Math.floor(s / 60); const ss = Math.round(s % 60);
+    return `${m}:${String(ss).padStart(2, "0")}`;
+  };
+  const videoBrandTag = (v) => {
+    const n = (v.fileName || "").toLowerCase();
+    if (v.branded === false || n.includes("unbranded")) return "Unbranded";
+    if (v.branded === true  || /\bbranded\b/.test(n))    return "Branded";
+    return null;
+  };
+  const videoOrientation = (v) => {
+    if (v.width && v.height) return v.height > v.width ? "Vertical" : "Horizontal";
+    return null;
+  };
+
+  function VideoCard({ item }) {
+    const isEmbed = item.type === "embed";
+    const v = item.v;
+    const tag = !isEmbed ? videoBrandTag(v) : null;
+    const dur = !isEmbed ? fmtDuration(v.duration) : null;
+    const orient = !isEmbed ? videoOrientation(v) : null;
+    const title = isEmbed ? "Video Tour" : (v.fileName || "Video");
+    return (
+      <div className="rounded-xl overflow-hidden border border-gray-100 bg-white">
+        <button type="button" onClick={() => setVideoModal(item)}
+          className="relative block w-full aspect-video bg-gray-900 group text-left">
+          {isEmbed ? (
+            <div className="w-full h-full flex items-center justify-center"
+              style={{ background: "linear-gradient(135deg,#1f2937,#0f172a)" }} />
+          ) : (
+            // The file itself renders its first frame as a lightweight poster.
+            <video src={v.webVideoUrl || v.url} className="w-full h-full object-cover pointer-events-none"
+              preload="metadata" muted playsInline tabIndex={-1} />
+          )}
+          <div className="absolute inset-0 flex items-center justify-center">
+            <span className="w-12 h-12 rounded-full flex items-center justify-center transition-transform group-hover:scale-110"
+              style={{ background: "rgba(255,255,255,0.92)" }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill={primary}><path d="M8 5v14l11-7z" /></svg>
+            </span>
+          </div>
+          {name && (
+            <span className="absolute top-2 left-3 pointer-events-none select-none text-white/30 text-[11px] font-semibold tracking-wide"
+              style={{ textShadow: "0 1px 2px rgba(0,0,0,0.45)" }}>{name}</span>
+          )}
+          {!previewLocked ? null : (
+            <span className="absolute top-2 right-2 text-[10px] font-bold uppercase tracking-wider text-white bg-amber-500 px-2 py-0.5 rounded">Preview</span>
+          )}
+          {dur && (
+            <span className="absolute bottom-2 right-2 text-[11px] font-semibold text-white bg-black/60 px-1.5 py-0.5 rounded tabular-nums">{dur}</span>
+          )}
+        </button>
+        <div className="px-3.5 py-2.5 flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-gray-900 truncate">{title}</p>
+            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+              {tag && <span className="text-[10px] font-semibold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">{tag}</span>}
+              {orient && <span className="text-[10px] text-gray-400">{orient}</span>}
+            </div>
+          </div>
+          {!isEmbed && canDownload && v.key && (
+            <a href={`/api/gallery/video-download?token=${gallery.accessToken}&key=${encodeURIComponent(v.key)}&name=${encodeURIComponent(v.fileName || "video.mp4")}`}
+              onClick={(e) => e.stopPropagation()}
+              className="flex-shrink-0 text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90"
+              style={{ background: primary }}>
+              ↓ Download
+            </a>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#f7f8fa]">
 
-      {/* ── Hero ─────────────────────────────────────────────────────────── */}
-      <div className="relative h-72 md:h-[28rem] bg-gray-900 overflow-hidden">
+      {/* ── Property header / cinematic cover ────────────────────────────── */}
+      <div className="relative h-72 md:h-[26rem] bg-gray-900 overflow-hidden">
         {coverImg && (
           <img src={coverImg} alt={address}
-            className="absolute inset-0 w-full h-full object-cover opacity-60" />
+            className="absolute inset-0 w-full h-full object-cover opacity-70" />
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
-        <div className="absolute top-4 left-5 right-5 flex items-center justify-between">
-          <span className="font-display text-white text-base tracking-widest drop-shadow opacity-90">
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/30" />
+        <div className="absolute top-4 left-5 right-5 flex items-center justify-between gap-3">
+          <span className="font-display text-white text-base tracking-widest drop-shadow opacity-90 truncate">
             {name?.toUpperCase()}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-shrink-0">
             {agentCheckDone && isAgentSignedIn ? (
               <a href={`/${slug}/agent`}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-white border border-white/40 hover:bg-white/10 transition-colors">
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white border border-white/40 hover:bg-white/10 transition-colors">
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-                My Portal
+                <span className="hidden sm:inline">My Portal</span>
               </a>
             ) : (
               <a href={`/${slug}/agent/login?returnTo=/${slug}/gallery/${token}`}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-white border border-white/40 hover:bg-white/10 transition-colors">
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white border border-white/40 hover:bg-white/10 transition-colors">
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-                Agent Sign In
+                <span className="hidden sm:inline">Agent Sign In</span>
+                <span className="sm:hidden">Sign In</span>
               </a>
             )}
             {gallery.agentCanShare !== false && (
@@ -539,15 +742,15 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
         <div className="absolute bottom-6 left-5 right-5">
           <h1 className="font-display text-white text-2xl md:text-4xl drop-shadow mb-2">{address}</h1>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {images.length > 0 && <span className="text-white/70 text-sm">{images.length} Photos</span>}
+            {images.length > 0 && <span className="text-white/75 text-sm">{images.length} Photos</span>}
             {hasVideos && <span className="text-white/40 text-sm">·</span>}
-            {hasVideos && <span className="text-white/70 text-sm">Video Tour</span>}
+            {hasVideos && <span className="text-white/75 text-sm">Video Tour</span>}
             {has3D && <span className="text-white/40 text-sm">·</span>}
-            {has3D && <span className="text-white/70 text-sm">3D Tour</span>}
+            {has3D && <span className="text-white/75 text-sm">3D Tour</span>}
             {floorPlans.length > 0 && <span className="text-white/40 text-sm">·</span>}
-            {floorPlans.length > 0 && <span className="text-white/70 text-sm">{floorPlans.length} Floor Plans</span>}
+            {floorPlans.length > 0 && <span className="text-white/75 text-sm">{floorPlans.length} Floor Plan{floorPlans.length !== 1 ? "s" : ""}</span>}
             {attachedFiles.length > 0 && <span className="text-white/40 text-sm">·</span>}
-            {attachedFiles.length > 0 && <span className="text-white/70 text-sm">{attachedFiles.length} Documents</span>}
+            {attachedFiles.length > 0 && <span className="text-white/75 text-sm">{attachedFiles.length} Document{attachedFiles.length !== 1 ? "s" : ""}</span>}
           </div>
         </div>
       </div>
@@ -555,7 +758,7 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
       {/* ── MLS syndication bar ──────────────────────────────────────────── */}
       {booking?.propertyWebsite?.mlsSyndication && (
         <div className="bg-white border-b border-gray-200">
-          <div className="max-w-5xl mx-auto px-5 py-2.5 flex items-center gap-3 overflow-x-auto">
+          <div className="max-w-6xl mx-auto px-5 py-2.5 flex items-center gap-3 overflow-x-auto">
             <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider flex-shrink-0">View on</span>
             {[
               { label: "Zillow",       url: booking.propertyWebsite.zillowUrl   || (gallery.bookingAddress ? `https://www.zillow.com/homes/${encodeURIComponent(gallery.bookingAddress)}_rb/` : null) },
@@ -577,487 +780,273 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
         </div>
       )}
 
-      <main className="max-w-5xl mx-auto px-4 py-8 space-y-5">
+      <main className="max-w-6xl mx-auto px-4 md:px-6 py-6 md:py-8 space-y-5">
 
-        {/* ── Quick-jump nav ──────────────────────────────────────────── */}
-        {sectionNav.length > 1 && (
-          <div className="sticky top-0 z-30 -mx-4 px-4 py-2.5 bg-[#f7f8fa]/90 backdrop-blur border-b border-gray-200 flex items-center gap-2 overflow-x-auto">
-            <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider flex-shrink-0">Jump to</span>
-            {sectionNav.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => jumpTo(s.id)}
-                className="flex-shrink-0 text-xs font-medium text-gray-600 border border-gray-200 bg-white px-3 py-1 rounded-full hover:border-gray-300 hover:text-gray-900 transition-colors"
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* ── Agent portal signup callout (top) ───────────────────────── */}
-        {/* Only when the studio REQUIRES the agent portal — otherwise clients can
-            download/pay without signing in, so a "sign in to unlock & pay" prompt
-            would be misleading. The optional "Sign Up Free" upsell lives at the
-            bottom of the page and still shows regardless. */}
-        {showSignupCallout && requireAgentPortal && (
-          <div className={`rounded-2xl border px-5 py-4 flex flex-col sm:flex-row items-start sm:items-center gap-4 justify-between ${
-            requireAgentPortal
-              ? "bg-blue-50 border-blue-200"
-              : "bg-white border-gray-200"
-          }`}>
-            <div className="min-w-0">
-              <p className="font-semibold text-gray-900 text-sm">
-                {mustPayToAccess ? "Sign in to unlock & pay for your media" : "Sign in to download your media"}
-              </p>
-              <p className="text-xs text-gray-500 mt-0.5">
-                {mustPayToAccess
-                  ? "Sign in or create a free account to pay your balance and download your full-resolution files."
-                  : "Sign in or create a free account to download your full-resolution photos, floor plans, and marketing files."}
-              </p>
-            </div>
-            {/* Single CTA — the login page also offers "create account", so this
-                one button covers both sign in and sign up. */}
-            <div className="flex-shrink-0">
-              <a href={`/${slug}/agent/login?returnTo=/${slug}/gallery/${token}`}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white whitespace-nowrap transition-opacity hover:opacity-90"
-                style={{ background: primary }}>
-                {mustPayToAccess ? "Sign in or sign up to unlock & pay →" : "Sign in or sign up to download →"}
-              </a>
-            </div>
-          </div>
-        )}
-
-        {/* Preview notice */}
-        {!unlocked && !balanceDue && (
-          <div className="px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-800 flex items-center gap-2">
-            <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" className="flex-shrink-0">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-            </svg>
-            <span>You're viewing a <strong>preview</strong>. Downloads are not available until the balance is paid.</span>
-          </div>
-        )}
-
-        {/* Balance gate — shows the pay prompt only while the gallery is still
-            locked. A deliberate unlock (studio toggle or full payment) removes
-            it, so an unlocked gallery is never re-locked by a leftover balance. */}
-        {mustPayToAccess && (
-          <div className="bg-white rounded-2xl border border-gray-200 p-6 max-w-lg">
-            <h2 className="font-display text-xl text-gray-900 mb-2">Unlock your media</h2>
-            <p className="text-gray-500 text-sm mb-4">
-              Pay your remaining balance of <strong>${balance}</strong> to download full-resolution files.
-            </p>
-            {payMsg && <p className="text-sm mb-4 text-blue-600">{payMsg}</p>}
-            {paymentsDisabled ? (
-              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
-                <p className="text-xs text-amber-700">
-                  This studio is temporarily unable to accept online payments. Please contact the studio directly to pay your balance.
-                </p>
+        {/* ── Payment & download panel (one dynamic card) ─────────────────── */}
+        {(() => {
+          // UNLOCKED + downloadable → ready to download.
+          if (unlocked && canDownload) {
+            return (
+              <div className="bg-white border border-gray-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 bg-green-100">
+                      <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="#16a34a" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
+                    </span>
+                    <p className="font-semibold text-gray-900">Your media is ready to download.</p>
+                  </div>
+                  <p className="text-sm text-gray-500">
+                    {balance <= 0 ? "Payment complete." : "Access unlocked."} Download the full package below, or grab individual photos, videos, floor plans, and documents from each section. Large videos may download separately to keep delivery fast.
+                  </p>
+                  {payMsg && <p className="text-sm text-green-600 mt-2">{payMsg}</p>}
+                </div>
+                <div className="flex-shrink-0 flex flex-col items-start sm:items-end gap-1">
+                  <button onClick={downloadEverything} disabled={downloadingAll}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white whitespace-nowrap transition-opacity hover:opacity-90 disabled:opacity-60"
+                    style={{ background: primary }}>
+                    {downloadingAll
+                      ? (dlStatus === "preparing" ? "Preparing your download…" : "Starting downloads…")
+                      : "↓ Download All Media"}
+                  </button>
+                  {dlStatus === "preparing" && (
+                    <span className="text-xs text-gray-500 max-w-[16rem] sm:text-right">
+                      {dlDetail || "Your files are being packaged. This may take a few minutes for large deliveries."}
+                    </span>
+                  )}
+                  {dlStatus === "ready" && <span className="text-xs text-green-600">Your download is ready.</span>}
+                  {dlStatus === "fallback" && (
+                    <span className="text-xs text-gray-500 max-w-[16rem] sm:text-right">
+                      Starting your downloads now. Your browser may ask permission to download multiple files.
+                    </span>
+                  )}
+                </div>
               </div>
-            ) : !clientSecret && (
-              <button onClick={startBalancePayment} disabled={loadingPay}
-                className="py-2.5 px-6 rounded-xl font-semibold text-sm text-white transition-opacity hover:opacity-90"
-                style={{ background: primary }}>
-                {loadingPay ? "Loading…" : `Pay $${balance}`}
-              </button>
-            )}
-            {clientSecret && (
-              <Elements stripe={stripePromise} options={{ clientSecret,
-                appearance: { theme: "stripe", variables: { colorPrimary: primary } } }}>
-                <BalanceForm clientSecret={clientSecret} balance={balance}
-                  onSuccess={handlePaySuccess} primary={primary} />
-              </Elements>
-            )}
-          </div>
-        )}
+            );
+          }
 
-        {payMsg && unlocked && (
-          <div className="bg-green-50 border border-green-200 text-green-700 text-sm px-4 py-3 rounded-xl">
-            {payMsg}
-          </div>
-        )}
-
-        {/* ── Brochure — marketing materials require the balance to be fully paid,
-              not just an unlocked/delivered gallery. ── */}
-        {unlocked && balance <= 0 && booking?.propertyWebsite?.published && (
-          <div className="bg-white border border-gray-200 rounded-2xl px-5 py-4 flex flex-col sm:flex-row items-start sm:items-center gap-3 justify-between">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: primary + "18" }}>
-                <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke={primary} strokeWidth="1.8">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-              </div>
-              <div className="min-w-0">
-                <p className="font-semibold text-gray-900 text-sm">Property Brochure</p>
-                <p className="text-xs text-gray-400">Download or share the listing brochure</p>
-              </div>
-            </div>
-            <div className="flex gap-2 flex-shrink-0 flex-wrap">
-              <a href={`/${slug}/property/${booking.id || gallery.bookingId}/brochure`} target="_blank" rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold border border-gray-200 text-gray-700 hover:bg-gray-50 transition-colors">
-                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                Download Brochure
-              </a>
-              {gallery.showPropertyWebsiteLink !== false && (
-                <a href={`/${slug}/property/${booking.id || gallery.bookingId}`} target="_blank" rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold text-white transition-opacity hover:opacity-90"
+          // UNLOCKED but agent-portal sign-in is required to download.
+          if (unlocked && !canDownload) {
+            return (
+              <div className="bg-white border border-gray-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
+                <div className="min-w-0">
+                  <p className="font-semibold text-gray-900">Your media is ready to download.</p>
+                  <p className="text-sm text-gray-500 mt-0.5">Sign in to your free agent account to download the full-resolution files for this listing.</p>
+                  {payMsg && <p className="text-sm text-green-600 mt-2">{payMsg}</p>}
+                </div>
+                <a href={`/${slug}/agent/login?returnTo=/${slug}/gallery/${token}`}
+                  className="flex-shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white whitespace-nowrap transition-opacity hover:opacity-90"
                   style={{ background: primary }}>
-                  View Listing ↗
+                  Sign in to download →
                 </a>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Marketing locked until paid */}
-        {unlocked && balance > 0 && booking?.propertyWebsite?.published && (
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl px-5 py-4 flex items-center gap-3">
-            <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" className="text-amber-500 flex-shrink-0">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-            </svg>
-            <div>
-              <p className="font-semibold text-amber-800 text-sm">Marketing materials unlock after payment</p>
-              <p className="text-xs text-amber-700">The remaining balance of ${balance} must be settled before the brochure and listing materials unlock. Contact the studio if you&apos;ve already paid.</p>
-            </div>
-          </div>
-        )}
-
-        {/* ── Package overview (unlocked) ──────────────────────────────── */}
-        {unlocked && (images.length > 0 || hasVideos || has3D || floorPlans.length > 0 || attachedFiles.length > 0) && (
-          <div className="bg-white border border-gray-200 rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4 justify-between">
-            <div>
-              <p className="font-semibold text-gray-900 mb-1.5">Your Media Package</p>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500">
-                {images.length > 0 && <span>{images.length} photos</span>}
-                {hasVideos && <><span className="text-gray-300">·</span><span>Video tour</span></>}
-                {has3D && <><span className="text-gray-300">·</span><span>3D tour</span></>}
-                {floorPlans.length > 0 && <><span className="text-gray-300">·</span><span>{floorPlans.length} floor plan{floorPlans.length !== 1 ? "s" : ""}</span></>}
-                {attachedFiles.length > 0 && <><span className="text-gray-300">·</span><span>{attachedFiles.length} document{attachedFiles.length !== 1 ? "s" : ""}</span></>}
               </div>
-              {canDownload && (
-                <p className="text-xs text-gray-400 mt-2 max-w-md leading-relaxed">
-                  Download all available media from this gallery, including photos, floor plans,
-                  documents, videos, and important listing links. Large videos may download
-                  separately to keep delivery fast and reliable.
-                </p>
-              )}
-            </div>
-            {canDownload ? (
-              <div className="flex-shrink-0 flex flex-col items-end gap-1">
-                <button
-                  onClick={downloadEverything}
-                  disabled={downloadingAll}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white whitespace-nowrap transition-opacity hover:opacity-90 disabled:opacity-60"
-                  style={{ background: primary }}>
-                  {downloadingAll
-                    ? (dlStatus === "preparing" ? "Preparing your download…" : "Starting downloads…")
-                    : "↓ Download Everything"}
-                </button>
-                {dlStatus === "preparing" && (
-                  <span className="text-xs text-gray-500 max-w-[16rem] text-right">
-                    {dlDetail || "Your files are being packaged. This may take a few minutes for large deliveries."}
-                  </span>
+            );
+          }
+
+          // LOCKED + balance due → payment gate.
+          if (mustPayToAccess) {
+            return (
+              <div className="bg-white border border-gray-200 rounded-2xl p-5 md:p-6">
+                <div className="flex flex-col md:flex-row md:items-center gap-4 justify-between">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-gray-900 text-lg">Your media is ready!</p>
+                    <p className="text-sm text-gray-500 mt-1 max-w-xl">
+                      You can preview your photos below. To download the full-resolution files, please settle your remaining balance of <strong className="text-gray-900">${balance}</strong>.
+                    </p>
+                    {payMsg && <p className="text-sm mt-2 text-blue-600">{payMsg}</p>}
+                  </div>
+                  {!clientSecret && !paymentsDisabled && (
+                    <button onClick={startBalancePayment} disabled={loadingPay}
+                      className="flex-shrink-0 inline-flex items-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm text-white transition-opacity hover:opacity-90"
+                      style={{ background: primary }}>
+                      <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
+                      {loadingPay ? "Loading…" : `Pay & Unlock Media — $${balance}`}
+                    </button>
+                  )}
+                </div>
+                {paymentsDisabled && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mt-4">
+                    <p className="text-xs text-amber-700">
+                      This studio is temporarily unable to accept online payments. Please contact the studio directly to pay your balance.
+                    </p>
+                  </div>
                 )}
-                {dlStatus === "ready" && (
-                  <span className="text-xs text-green-600">Your download is ready.</span>
-                )}
-                {dlStatus === "fallback" && (
-                  <span className="text-xs text-gray-500 max-w-[16rem] text-right">
-                    Starting your downloads now. Your browser may ask permission to download multiple files.
-                  </span>
+                {clientSecret && (
+                  <div className="mt-5 max-w-lg">
+                    <Elements stripe={stripePromise} options={{ clientSecret,
+                      appearance: { theme: "stripe", variables: { colorPrimary: primary } } }}>
+                      <BalanceForm clientSecret={clientSecret} balance={balance}
+                        onSuccess={handlePaySuccess} primary={primary} />
+                    </Elements>
+                  </div>
                 )}
               </div>
-            ) : (
-              <span className="flex-shrink-0 inline-flex items-center gap-1.5 text-sm font-medium text-gray-400">
-                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><rect x="5" y="11" width="14" height="10" rx="2" /><path strokeLinecap="round" d="M8 11V7a4 4 0 118 0v4" /></svg>
-                {balanceDue ? "Locked — balance due" : "Locked"}
+            );
+          }
+
+          // LOCKED, no balance due → manual lock / still being prepared (preview).
+          return (
+            <div className="bg-white border border-gray-200 rounded-2xl p-5 flex items-start gap-3">
+              <span className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-amber-50">
+                <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="#d97706" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
               </span>
-            )}
-          </div>
+              <div>
+                <p className="font-semibold text-gray-900">You&apos;re viewing a preview</p>
+                <p className="text-sm text-gray-500 mt-0.5">Downloads aren&apos;t available yet. {payMsg || "Please contact the studio if you have any questions."}</p>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ── Media navigation ────────────────────────────────────────────── */}
+        {navTabs.length > 1 && (
+          <nav className="sticky top-0 z-30 -mx-4 md:mx-0 px-4 md:px-0 py-2 bg-[#f7f8fa]/90 backdrop-blur">
+            <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap sm:gap-1 sm:p-1 sm:bg-white sm:border sm:border-gray-200 sm:rounded-xl">
+              {navTabs.map((t) => {
+                const active = activeTab === t.id;
+                return (
+                  <button key={t.id} type="button" onClick={() => setActiveTab(t.id)}
+                    className="min-h-[52px] sm:min-h-0 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-lg border sm:border-0 transition-colors sm:flex-1 min-w-0"
+                    style={active
+                      ? { background: primary + "14", color: primary, borderColor: primary + "40" }
+                      : { background: "#fff", color: "#6b7280", borderColor: "#e5e7eb" }}>
+                    {navIcon(t.id)}
+                    <span className="text-[11px] sm:text-sm font-medium leading-tight sm:truncate">{t.label}</span>
+                    {t.count != null && t.count > 0 && (
+                      <span className="text-[10px] sm:text-xs font-semibold px-1.5 rounded-full"
+                        style={active ? { background: primary + "22", color: primary } : { background: "#f3f4f6", color: "#9ca3af" }}>
+                        {t.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
         )}
 
         {/* ── Photos ──────────────────────────────────────────────────────── */}
-        {images.length === 0 ? (
-          <div className="bg-white border border-gray-200 rounded-2xl text-center py-16 text-gray-400">
-            <p className="text-4xl mb-3">📷</p>
-            <p className="text-sm">Your gallery is being prepared. Check back soon.</p>
-          </div>
-        ) : (
-          <section id="sec-photos" className="bg-white border border-gray-200 rounded-2xl overflow-hidden scroll-mt-20">
-            <div className={`px-5 py-4 border-b ${isOpen("sec-photos") ? "border-gray-100" : "border-transparent"} flex items-center justify-between`}>
-              <button type="button" onClick={() => toggleSection("sec-photos")} className="flex items-center gap-2.5 text-left">
-                <SectionChevron open={isOpen("sec-photos")} />
-                <h2 className="font-semibold text-gray-900">Photos</h2>
-                <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{images.length}</span>
-              </button>
-              {unlocked && (
-                canDownload ? (
-                  <div className="flex gap-2">
-                    <a href={`/api/gallery/download-zip?token=${token}&slug=${slug}&format=print`}
-                      download
-                      className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
-                      ↓ Print
-                    </a>
-                    <a href={`/api/gallery/download-zip?token=${token}&slug=${slug}&format=web`}
-                      download
-                      className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90"
-                      style={{ background: primary }}>
-                      ↓ Web / MLS
-                    </a>
-                  </div>
-                ) : (
-                  <span className="text-xs font-medium text-gray-400 inline-flex items-center gap-1">
-                    <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><rect x="5" y="11" width="14" height="10" rx="2" /><path strokeLinecap="round" d="M8 11V7a4 4 0 118 0v4" /></svg>
-                    Locked
-                  </span>
-                )
-              )}
-            </div>
-            {isOpen("sec-photos") && (
-            <div className="p-3">
-              {photoGroups.map((group) => (
-                <div key={group.name || "_"} className={hasNamedCategories ? "mb-5" : ""}>
-                  {hasNamedCategories && (
-                    <p className="text-sm font-semibold text-gray-700 mb-2 px-1">
-                      {group.name || "Other"}
-                      <span className="text-xs font-normal text-gray-400 ml-2">{group.items.length}</span>
-                    </p>
-                  )}
-                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
-              {group.items.map(({ m, gi: i }) => (
-                <div key={i} className="group relative rounded-xl overflow-hidden bg-gray-100 aspect-[4/3] cursor-pointer"
-                  onClick={() => setLightboxIdx(i)}>
-                  {!previewLocked ? (
-                    <img src={m.url} alt={m.fileName || `Photo ${i + 1}`} draggable={false}
-                      loading={i < 12 ? "eager" : "lazy"}
-                      decoding="async"
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 select-none" />
-                  ) : (
-                    // Locked: the preview endpoint returns a watermarked, downscaled
-                    // derivative, so an <img> is safe (save only grabs the preview)
-                    // and reliably renders — a background <div> silently showed
-                    // nothing when the source needed a moment.
-                    <img src={m.key ? `/api/gallery/preview-image?token=${token}&key=${encodeURIComponent(m.key)}` : m.url}
-                      alt={m.fileName || `Photo ${i + 1}`} draggable={false}
-                      loading={i < 12 ? "eager" : "lazy"} decoding="async"
-                      onContextMenu={(e) => e.preventDefault()}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 select-none"
-                      style={{ pointerEvents: "none", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" }} />
-                  )}
-
-                  {previewLocked && (
-                    <div className="absolute inset-0 pointer-events-none select-none overflow-hidden"
-                      style={{ userSelect: "none", WebkitUserSelect: "none" }}>
-                      {Array.from({ length: 5 }).map((_, row) =>
-                        Array.from({ length: 3 }).map((_, col) => (
-                          <span key={`${row}-${col}`}
-                            className="absolute text-white/[0.18] font-bold uppercase tracking-widest pointer-events-none select-none"
-                            style={{ fontSize: "9px", top: `${row * 22 + 8}%`, left: `${col * 38 - 8}%`,
-                              transform: "rotate(-30deg)", whiteSpace: "nowrap", letterSpacing: "0.2em",
-                              textShadow: "0 1px 2px rgba(0,0,0,0.35)" }}>
-                            PREVIEW ONLY
-                          </span>
-                        ))
-                      )}
-                      <div className="absolute inset-0 bg-black/[0.04]" />
-                    </div>
-                  )}
-
-                  {unlocked && m.key && (
-                    <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 p-2">
-                      <p className="text-white text-[11px] font-medium text-center truncate w-full px-2">{m.fileName}</p>
-                      {canDownload ? (
-                        <div className="flex gap-1.5">
-                          <a href={downloadUrl(m.key, "print", m.fileName)}
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wide text-white bg-[#3486cf]"
-                            download onClick={(e) => e.stopPropagation()}>Print</a>
-                          <a href={downloadUrl(m.key, "web", m.fileName)}
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wide text-white bg-[#c4974a]"
-                            download onClick={(e) => e.stopPropagation()}>Web</a>
-                        </div>
-                      ) : requireAgentPortal ? (
-                        <a href={`/${slug}/agent/register?returnTo=/${slug}/gallery/${token}`}
-                          className="px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wide text-white bg-[#3486cf]"
-                          onClick={(e) => e.stopPropagation()}>
-                          Sign Up to Download
-                        </a>
-                      ) : null}
-                    </div>
-                  )}
+        {showSection("photos") && (
+          images.length === 0 ? (
+            activeTab === "photos" && (
+              <div className="bg-white border border-gray-200 rounded-2xl text-center py-16 text-gray-400">
+                <p className="text-4xl mb-3">📷</p>
+                <p className="text-sm">Your gallery is being prepared. Check back soon.</p>
+              </div>
+            )
+          ) : (
+            <SectionShell id="sec-photos" icon={navIcon("photos", 16)} title="Photos" count={images.length}
+              badge={previewLocked ? lockBadge : (canDownload && (
+                <div className="flex gap-2">
+                  <a href={`/api/gallery/download-zip?token=${token}&slug=${slug}&format=print`} download
+                    className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">↓ Print</a>
+                  <a href={`/api/gallery/download-zip?token=${token}&slug=${slug}&format=web`} download
+                    className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90" style={{ background: primary }}>↓ Web / MLS</a>
                 </div>
-              ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-            )}
-          </section>
-        )}
-
-        {/* ── Video Tour ──────────────────────────────────────────────────── */}
-        {hasVideos && (
-          <section id="sec-video" className="bg-white border border-gray-200 rounded-2xl overflow-hidden scroll-mt-20">
-            <div className={`px-5 py-4 border-b ${isOpen("sec-video") ? "border-gray-100" : "border-transparent"} flex items-center justify-between`}>
-              <button type="button" onClick={() => toggleSection("sec-video")} className="flex items-center gap-2.5 text-left">
-                <SectionChevron open={isOpen("sec-video")} />
-                <h2 className="font-semibold text-gray-900">Video Tour</h2>
-              </button>
-              {!unlocked && (
-                <span className="text-xs text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" /></svg>
-                  Download available after payment
-                </span>
-              )}
-            </div>
-            {isOpen("sec-video") && (
-            <div className="p-4 space-y-3">
-              {videoUrl && (
-                <div>
-                  <div className="relative rounded-xl overflow-hidden bg-gray-900" style={{ aspectRatio: "16/9" }}>
-                    <iframe src={toEmbedUrl(videoUrl)} title="Video Tour"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen className="w-full h-full" style={{ minHeight: 280 }} />
-                    {!unlocked && name && (
-                      <div className="absolute inset-0 pointer-events-none select-none flex items-center justify-center overflow-hidden">
-                        <span style={{ transform: "rotate(-24deg)", color: "rgba(255,255,255,0.10)", fontSize: "clamp(16px,4.5vw,40px)", fontWeight: 800, letterSpacing: "0.08em", whiteSpace: "nowrap", textShadow: "0 1px 3px rgba(0,0,0,0.25)" }}>
-                          {name} · PREVIEW
-                        </span>
+              ))}>
+              <div className="p-3">
+                {activeTab === "all" ? (
+                  // Limited preview in the All view.
+                  <>
+                    <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-5 gap-2">
+                      {images.slice(0, PHOTO_PREVIEW_LIMIT).map((m, i) => photoTile(m, i))}
+                    </div>
+                    {images.length > PHOTO_PREVIEW_LIMIT && (
+                      <div className="mt-4 text-center">
+                        <button type="button" onClick={() => setActiveTab("photos")}
+                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold border transition-colors"
+                          style={{ color: primary, borderColor: primary + "40", background: primary + "0a" }}>
+                          View All {images.length} Photos →
+                        </button>
                       </div>
                     )}
-                  </div>
-                  {unlocked && <InlineCopyRow url={videoUrl} primary={primary} />}
-                </div>
-              )}
-              {videos.length > 0 && (
-                <div className={`grid gap-3 ${videos.length > 1 ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"}`}>
-                  {videos.map((v, i) => (
-                    <div key={i} className="rounded-xl overflow-hidden bg-gray-900 aspect-video relative group">
-                      {/* Prefer the lighter 1080p web version for playback; it
-                          also keeps old galleries playable after the full-res
-                          original is removed for storage management. */}
-                      <video src={v.webVideoUrl || v.url} className="w-full h-full" controls />
-                      {/* Subtle watermark over gallery playback (doesn't block controls;
-                          never baked into the downloadable file). The diagonal
-                          "preview" mark shows only until the balance is paid. */}
-                      {name && (
-                        <div className="absolute top-2 left-3 pointer-events-none select-none text-white/25 text-[11px] font-semibold tracking-wide"
-                          style={{ textShadow: "0 1px 2px rgba(0,0,0,0.45)" }}>
-                          {name}
-                        </div>
+                  </>
+                ) : (
+                  // Full collection, grouped by custom category folders.
+                  photoGroups.map((group) => (
+                    <div key={group.name || "_"} className={hasNamedCategories ? "mb-5" : ""}>
+                      {hasNamedCategories && (
+                        <p className="text-sm font-semibold text-gray-700 mb-2 px-1">
+                          {group.name || "Other"}
+                          <span className="text-xs font-normal text-gray-400 ml-2">{group.items.length}</span>
+                        </p>
                       )}
-                      {!unlocked && name && (
-                        <div className="absolute inset-0 pointer-events-none select-none flex items-center justify-center overflow-hidden">
-                          <span style={{ transform: "rotate(-24deg)", color: "rgba(255,255,255,0.10)", fontSize: "clamp(15px,4vw,34px)", fontWeight: 800, letterSpacing: "0.08em", whiteSpace: "nowrap", textShadow: "0 1px 3px rgba(0,0,0,0.25)" }}>
-                            {name} · PREVIEW
-                          </span>
-                        </div>
-                      )}
-                      {unlocked && v.key && (
-                        <a
-                          href={`/api/gallery/video-download?token=${gallery.accessToken}&key=${encodeURIComponent(v.key)}&name=${encodeURIComponent(v.fileName || "video.mp4")}`}
-                          className="absolute top-3 right-3 px-3 py-1.5 rounded-lg text-xs font-bold text-white shadow-lg"
-                          style={{ background: primary }}>
-                          ↓ Download
-                        </a>
-                      )}
+                      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-5 gap-2">
+                        {group.items.map(({ m, gi }) => photoTile(m, gi))}
+                      </div>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            )}
-          </section>
+                  ))
+                )}
+              </div>
+            </SectionShell>
+          )
         )}
 
-        {/* ── 3D Tour ─────────────────────────────────────────────────────── */}
-        {has3D && (
-          <section id="sec-3d" className="bg-white border border-gray-200 rounded-2xl overflow-hidden scroll-mt-20">
-            <div className={`px-5 py-4 border-b ${isOpen("sec-3d") ? "border-gray-100" : "border-transparent"} flex items-center justify-between`}>
-              <button type="button" onClick={() => toggleSection("sec-3d")} className="flex items-center gap-2.5 text-left">
-                <SectionChevron open={isOpen("sec-3d")} />
-                <h2 className="font-semibold text-gray-900">3D Tour</h2>
-              </button>
-              {!unlocked && (
-                <span className="text-xs text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" /></svg>
-                  Link available after payment
-                </span>
-              )}
+        {/* ── Videos ──────────────────────────────────────────────────────── */}
+        {showSection("videos") && hasVideos && (
+          <SectionShell id="sec-video" icon={navIcon("videos", 16)} title="Videos" count={videoCount}
+            badge={previewLocked ? lockBadge : null}>
+            <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {videoUrl && <VideoCard item={{ type: "embed", url: toEmbedUrl(videoUrl) }} />}
+              {videos.map((v, i) => <VideoCard key={i} item={{ type: "file", v }} />)}
             </div>
-            {isOpen("sec-3d") && (
-            <div className="p-4 space-y-3">
+          </SectionShell>
+        )}
+
+        {/* ── 3D Tours ────────────────────────────────────────────────────── */}
+        {showSection("3d") && has3D && (
+          <SectionShell id="sec-3d" icon={navIcon("3d", 16)} title="3D Tours"
+            badge={previewLocked ? lockBadge : null}>
+            <div className="p-4 space-y-4">
               {matterportUrl && (
                 <div>
                   <div className="rounded-xl overflow-hidden bg-gray-900" style={{ aspectRatio: "16/9" }}>
                     <iframe src={matterportUrl} title="3D Interactive Tour"
-                      allow="xr-spatial-tracking" allowFullScreen
-                      className="w-full h-full" style={{ minHeight: 360 }} />
+                      allow="xr-spatial-tracking" allowFullScreen className="w-full h-full" style={{ minHeight: 320 }} />
                   </div>
-                  {unlocked && <InlineCopyRow url={matterportUrl} primary={primary} label="Copy Tour Link" />}
+                  {unlocked && <TourActions url={matterportUrl} primary={primary} openLabel="Open Tour" copyLabel="Copy Tour Link" />}
                 </div>
               )}
               {cubeCasaUrl && (
                 <div>
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Floor Plan · Cubo Casa</span>
-                  </div>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Floor Plan · Cubo Casa</p>
                   <div className="rounded-xl overflow-hidden bg-gray-900" style={{ aspectRatio: "16/9" }}>
                     <iframe src={cubeCasaUrl} title="Cubo Casa Floor Plan"
-                      allow="xr-spatial-tracking" allowFullScreen
-                      className="w-full h-full" style={{ minHeight: 360 }} />
+                      allow="xr-spatial-tracking" allowFullScreen className="w-full h-full" style={{ minHeight: 320 }} />
                   </div>
-                  {unlocked && <InlineCopyRow url={cubeCasaUrl} primary={primary} label="Copy Floor Plan Link" />}
+                  {unlocked && <TourActions url={cubeCasaUrl} primary={primary} openLabel="Open Floor Plan" copyLabel="Copy Floor Plan Link" />}
                 </div>
               )}
               {virtualLinks.map((l, i) => (
                 <div key={i} className="flex items-center gap-3 p-4 border border-gray-100 rounded-xl bg-gray-50">
-                  <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
-                    style={{ background: primary + "18" }}>
+                  <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: primary + "18" }}>
                     <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" style={{ color: primary }}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
                     </svg>
                   </div>
-                  <span className="font-medium text-sm text-gray-900 flex-1">{l.label}</span>
+                  <span className="font-medium text-sm text-gray-900 flex-1 min-w-0 truncate">{l.label}</span>
                   {unlocked ? (
                     <div className="flex gap-2 flex-shrink-0">
-                      <CopyUrlButton url={l.url} />
                       <a href={l.url} target="_blank" rel="noopener noreferrer"
-                        className="text-xs font-semibold px-3 py-1.5 rounded-lg transition-opacity hover:opacity-80"
-                        style={{ color: primary }}>
+                        className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90" style={{ background: primary }}>
                         Open ↗
                       </a>
+                      <CopyUrlButton url={l.url} />
                     </div>
                   ) : (
                     <span className="text-[10px] font-semibold text-amber-600 bg-amber-50 border border-amber-100 px-2 py-1 rounded-lg flex-shrink-0">
-                      Pay to access
+                      After payment
                     </span>
                   )}
                 </div>
               ))}
             </div>
-            )}
-          </section>
+          </SectionShell>
         )}
 
         {/* ── Floor Plans ─────────────────────────────────────────────────── */}
-        {floorPlans.length > 0 && (
-          <section id="sec-floorplans" className="bg-white border border-gray-200 rounded-2xl overflow-hidden scroll-mt-20">
-            <div className={`px-5 py-4 border-b ${isOpen("sec-floorplans") ? "border-gray-100" : "border-transparent"} flex items-center gap-2.5`}>
-              <button type="button" onClick={() => toggleSection("sec-floorplans")} className="flex items-center gap-2.5 text-left">
-                <SectionChevron open={isOpen("sec-floorplans")} />
-                <h2 className="font-semibold text-gray-900">Floor Plans</h2>
-                <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{floorPlans.length}</span>
-              </button>
-              {!unlocked && (
-                <span className="ml-auto text-xs text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" /></svg>
-                  Download available after payment
-                </span>
-              )}
-            </div>
-            {isOpen("sec-floorplans") && (
+        {showSection("floorplans") && floorPlans.length > 0 && (
+          <SectionShell id="sec-floorplans" icon={navIcon("floorplans", 16)} title="Floor Plans" count={floorPlans.length}
+            badge={previewLocked ? lockBadge : null}>
             <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
               {floorPlans.map((fp, i) => {
                 const viewUrl = fp.publicUrl || fp.url;
@@ -1079,21 +1068,14 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                         <div className="flex gap-2 flex-shrink-0">
                           {unlocked && viewUrl && (
                             <a href={viewUrl} target="_blank" rel="noopener noreferrer"
-                              className="text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-white transition-colors">
-                              View
-                            </a>
+                              className="text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-white transition-colors">View</a>
                           )}
                           {unlocked && dlUrl && (
                             <a href={dlUrl} download={fp.fileName}
-                              className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90"
-                              style={{ background: primary }}>
-                              ↓ Download
-                            </a>
+                              className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90" style={{ background: primary }}>↓ Download</a>
                           )}
                           {!unlocked && (
-                            <span className="text-[10px] font-semibold text-amber-600 bg-amber-50 border border-amber-100 px-2 py-1 rounded-lg">
-                              Pay to access
-                            </span>
+                            <span className="text-[10px] font-semibold text-amber-600 bg-amber-50 border border-amber-100 px-2 py-1 rounded-lg">After payment</span>
                           )}
                         </div>
                       </div>
@@ -1101,34 +1083,20 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                       <>
                         {viewUrl && (
                           <div className="relative w-full bg-white overflow-hidden">
-                            <img
-                              src={viewUrl}
-                              alt={fp.fileName}
-                              draggable={false}
+                            <img src={viewUrl} alt={fp.fileName} draggable={false}
                               onContextMenu={(e) => { if (!unlocked) e.preventDefault(); }}
                               className="w-full object-contain max-h-80 select-none"
-                              style={!unlocked ? { pointerEvents: "none" } : {}}
-                            />
+                              style={!unlocked ? { pointerEvents: "none" } : {}} />
                             {!unlocked && (
                               <>
-                                <div
-                                  className="absolute inset-0 pointer-events-none select-none"
+                                <div className="absolute inset-0 pointer-events-none select-none"
                                   style={{
                                     backgroundImage: `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="90"><text transform="rotate(-30 100 45)" x="10" y="52" font-family="Arial,sans-serif" font-size="15" font-weight="900" fill="rgba(0,0,0,0.35)" letter-spacing="4">PREVIEW ONLY</text></svg>')}")`,
-                                    backgroundRepeat: "repeat",
-                                    userSelect: "none",
-                                    WebkitUserSelect: "none",
-                                  }}
-                                />
-                                <div
-                                  className="absolute inset-0 z-10"
-                                  onContextMenu={(e) => e.preventDefault()}
-                                  onDragStart={(e) => e.preventDefault()}
-                                  style={{ cursor: "default" }}
-                                />
-                                <div className="absolute top-2 right-2 z-20 text-[10px] font-bold uppercase tracking-wider text-white bg-amber-500 px-2 py-1 rounded-lg shadow">
-                                  Pay to download
-                                </div>
+                                    backgroundRepeat: "repeat", userSelect: "none", WebkitUserSelect: "none",
+                                  }} />
+                                <div className="absolute inset-0 z-10" onContextMenu={(e) => e.preventDefault()}
+                                  onDragStart={(e) => e.preventDefault()} style={{ cursor: "default" }} />
+                                <div className="absolute top-2 right-2 z-20 text-[10px] font-bold uppercase tracking-wider text-white bg-amber-500 px-2 py-1 rounded-lg shadow">Pay to download</div>
                               </>
                             )}
                           </div>
@@ -1138,13 +1106,9 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                           {unlocked && fp.key && (
                             <div className="flex gap-1.5 flex-shrink-0">
                               <a href={downloadUrl(fp.key, "print", fp.fileName)} download
-                                className="px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wide text-white bg-[#3486cf] transition-opacity hover:opacity-90">
-                                Print
-                              </a>
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wide text-white bg-[#3486cf] transition-opacity hover:opacity-90">Print</a>
                               <a href={downloadUrl(fp.key, "web", fp.fileName)} download
-                                className="px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wide text-white bg-[#c4974a] transition-opacity hover:opacity-90">
-                                Web
-                              </a>
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wide text-white bg-[#c4974a] transition-opacity hover:opacity-90">Web</a>
                             </div>
                           )}
                         </div>
@@ -1154,27 +1118,13 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                 );
               })}
             </div>
-            )}
-          </section>
+          </SectionShell>
         )}
 
         {/* ── Documents ───────────────────────────────────────────────────── */}
-        {attachedFiles.length > 0 && (
-          <section id="sec-documents" className="bg-white border border-gray-200 rounded-2xl overflow-hidden scroll-mt-20">
-            <div className={`px-5 py-4 border-b ${isOpen("sec-documents") ? "border-gray-100" : "border-transparent"} flex items-center gap-2.5`}>
-              <button type="button" onClick={() => toggleSection("sec-documents")} className="flex items-center gap-2.5 text-left">
-                <SectionChevron open={isOpen("sec-documents")} />
-                <h2 className="font-semibold text-gray-900">Documents</h2>
-                <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">{attachedFiles.length}</span>
-              </button>
-              {!unlocked && (
-                <span className="ml-auto text-xs text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" /></svg>
-                  Download available after payment
-                </span>
-              )}
-            </div>
-            {isOpen("sec-documents") && (
+        {showSection("documents") && attachedFiles.length > 0 && (
+          <SectionShell id="sec-documents" icon={navIcon("documents", 16)} title="Documents" count={attachedFiles.length}
+            badge={previewLocked ? lockBadge : null}>
             <div className="divide-y divide-gray-50">
               {attachedFiles.map((f, i) => {
                 const viewUrl = f.publicUrl || f.url;
@@ -1184,37 +1134,93 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                 const isImage = f.fileType?.startsWith("image/");
                 return (
                   <div key={i} className="flex items-center gap-4 px-5 py-3.5">
-                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 border ${
-                      isPdf ? "bg-red-50 border-red-100" : "bg-gray-100 border-gray-200"
-                    }`}>
+                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 border ${isPdf ? "bg-red-50 border-red-100" : "bg-gray-100 border-gray-200"}`}>
                       <span className={`text-[9px] font-bold ${isPdf ? "text-red-500" : "text-gray-400"}`}>{ext}</span>
                     </div>
                     <span className="text-sm font-medium text-gray-900 flex-1 min-w-0 truncate">{f.fileName}</span>
                     <div className="flex gap-2 flex-shrink-0">
                       {unlocked && (isPdf || isImage) && viewUrl && (
                         <a href={viewUrl} target="_blank" rel="noopener noreferrer"
-                          className="text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
-                          View
-                        </a>
+                          className="text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">View</a>
                       )}
                       {unlocked && dlUrl && (
                         <a href={dlUrl} download={f.fileName}
-                          className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90"
-                          style={{ background: primary }}>
-                          ↓ Download
-                        </a>
+                          className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90" style={{ background: primary }}>↓ Download</a>
+                      )}
+                      {!unlocked && (
+                        <span className="text-[10px] font-semibold text-amber-600 bg-amber-50 border border-amber-100 px-2 py-1 rounded-lg">After payment</span>
                       )}
                     </div>
                   </div>
                 );
               })}
             </div>
+          </SectionShell>
+        )}
+
+        {/* ── Marketing Materials (All view, after Documents) ─────────────── */}
+        {activeTab === "all" && (hasMarketing || marketingLockedNote) && (
+          <section className="space-y-3">
+            <div className="flex items-center gap-2.5 px-1">
+              <span className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 bg-gray-100 text-gray-500">
+                <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" /></svg>
+              </span>
+              <h2 className="font-semibold text-gray-900">Marketing Materials</h2>
+            </div>
+
+            {marketingLockedNote && !hasMarketing && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl px-5 py-4 flex items-center gap-3">
+                <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" className="text-amber-500 flex-shrink-0">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                </svg>
+                <div>
+                  <p className="font-semibold text-amber-800 text-sm">Marketing materials unlock after payment</p>
+                  <p className="text-xs text-amber-700">The remaining balance of ${balance} must be settled before the brochure and listing website unlock. Contact the studio if you&apos;ve already paid.</p>
+                </div>
+              </div>
+            )}
+
+            {showBrochure && (
+              <div className="bg-white border border-gray-200 rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: primary + "18" }}>
+                    <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke={primary} strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-gray-900 text-sm">Property Brochure</p>
+                    <p className="text-xs text-gray-400">Download the printable listing brochure</p>
+                  </div>
+                </div>
+                <a href={`/${slug}/property/${booking.id || gallery.bookingId}/brochure`} target="_blank" rel="noopener noreferrer"
+                  className="flex-shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold border border-gray-200 text-gray-700 hover:bg-gray-50 transition-colors">
+                  <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                  Download Brochure
+                </a>
+              </div>
+            )}
+
+            {showWebsite && (
+              <div className="bg-white border border-gray-200 rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: primary + "18" }}>
+                    <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke={primary} strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" /></svg>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-gray-900 text-sm">Property Website</p>
+                    <p className="text-xs text-gray-400">View the single-property listing website</p>
+                  </div>
+                </div>
+                <a href={`/${slug}/property/${booking.id || gallery.bookingId}`} target="_blank" rel="noopener noreferrer"
+                  className="flex-shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold text-white transition-opacity hover:opacity-90" style={{ background: primary }}>
+                  View Website ↗
+                </a>
+              </div>
             )}
           </section>
         )}
 
-        {/* ── Agent portal signup callout (bottom) ────────────────────── */}
-        {showSignupCallout && (
+        {/* ── Agent portal signup callout (bottom, optional upsell) ───────── */}
+        {showSignupCallout && activeTab === "all" && (
           <div className="rounded-2xl border border-gray-200 bg-white px-5 py-5 text-center">
             <p className="font-semibold text-gray-900 mb-1">
               {requireAgentPortal ? "Ready to download?" : "Keep this gallery at your fingertips"}
@@ -1260,6 +1266,17 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
           unlocked={!previewLocked}
           token={token}
           onClose={() => setLightboxIdx(null)}
+        />
+      )}
+
+      {/* Video player modal */}
+      {videoModal && (
+        <VideoPlayerModal
+          item={videoModal}
+          name={name}
+          unlocked={unlocked}
+          primary={primary}
+          onClose={() => setVideoModal(null)}
         />
       )}
     </div>
