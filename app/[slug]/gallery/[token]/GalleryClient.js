@@ -362,6 +362,7 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
   const [agentCheckDone,  setAgentCheckDone]  = useState(false);
   const [activeTab,       setActiveTab]       = useState("all");
   const [videoModal,      setVideoModal]      = useState(null);
+  const [photoCat,        setPhotoCat]        = useState("__all__");
 
   useEffect(() => {
     fetch(`/api/${slug}/agent/session`)
@@ -435,6 +436,35 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
       });
   })();
   const hasNamedCategories = photoGroups.some((g) => g.name);
+
+  // ── Photo category selector (derived from the real category folders —
+  // never hardcoded). Any tenant-named folder, including ones named "Altered"
+  // or "Originals", surfaces here automatically; only folders that actually
+  // contain client-visible photos appear. "All Photos" is the default. This is
+  // deliberately separate from the main media navigation above.
+  const PHOTO_ALL = "__all__";
+  const PHOTO_UNCAT = "__uncat__";
+  const photoCats = (() => {
+    const cats = [{ key: PHOTO_ALL, label: "All Photos", count: images.length }];
+    photoGroups.forEach((g) => {
+      if (!g.items.length) return;
+      cats.push({ key: g.name || PHOTO_UNCAT, label: g.name || "Other", count: g.items.length });
+    });
+    return cats;
+  })();
+  // Only worth showing when there is at least one real category folder.
+  const showPhotoCats = hasNamedCategories && photoCats.length > 1;
+  // Guard against a selected category that no longer exists.
+  const activePhotoCat = photoCats.some((c) => c.key === photoCat) ? photoCat : PHOTO_ALL;
+  // Items (each carrying its global index for the lightbox) for the active
+  // category — order and altered/original folder relationships preserved.
+  const activePhotoItems = (() => {
+    if (activePhotoCat === PHOTO_ALL) return images.map((m, i) => ({ m, gi: i }));
+    const g = photoGroups.find((gr) => (gr.name || PHOTO_UNCAT) === activePhotoCat);
+    return g ? g.items : images.map((m, i) => ({ m, gi: i }));
+  })();
+  const activePhotoLabel = (photoCats.find((c) => c.key === activePhotoCat) || photoCats[0])?.label || "All Photos";
+
   const balance   = booking?.remainingBalance ?? 0;
   const address   = booking?.fullAddress || booking?.address || "Property";
   // Cover = the studio's explicit pick (coverKey) when it's a visible photo,
@@ -629,6 +659,54 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
         </div>
       )}
     </div>
+  );
+
+  // ── Photo category selector + bulk-download scope ───────────────────────────
+  // Rendered at the top of the Photos section body (beneath the heading) in
+  // BOTH the All view and the dedicated Photos tab. On mobile the selector sits
+  // above the bulk download buttons. A responsive, horizontally-scrollable chip
+  // row keeps numerous custom categories from overflowing the page or stacking
+  // into excessive vertical space. Styled distinctly from the media nav.
+  const photoCategoryControls = (
+    <>
+      {showPhotoCats && (
+        <div className="mb-3 -mx-1 px-1 flex items-center gap-1.5 overflow-x-auto pb-1"
+          style={{ scrollbarWidth: "thin", WebkitOverflowScrolling: "touch" }}
+          role="tablist" aria-label="Photo categories">
+          {photoCats.map((c) => {
+            const active = c.key === activePhotoCat;
+            return (
+              <button key={c.key} type="button" role="tab" aria-selected={active}
+                onClick={() => setPhotoCat(c.key)}
+                className="flex-shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap"
+                style={active
+                  ? { background: primary, color: "#fff", borderColor: primary }
+                  : { background: "#fff", color: "#4b5563", borderColor: "#e5e7eb" }}>
+                <span>{c.label}</span>
+                <span className="text-[10px] font-bold px-1.5 rounded-full"
+                  style={active ? { background: "rgba(255,255,255,0.25)", color: "#fff" } : { background: "#f3f4f6", color: "#9ca3af" }}>
+                  {c.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {canDownload && (
+        <div className="mb-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-gray-500 flex-shrink-0">Download all {images.length} photos:</span>
+            <a href={`/api/gallery/download-zip?token=${token}&slug=${slug}&format=print`} download
+              className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">↓ Print Res</a>
+            <a href={`/api/gallery/download-zip?token=${token}&slug=${slug}&format=web`} download
+              className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90" style={{ background: primary }}>↓ Web / MLS</a>
+          </div>
+          <span className="text-[11px] text-gray-400 leading-snug">
+            Bulk downloads include the entire collection.{showPhotoCats ? " For just one category, hover any photo to download it individually." : ""}
+          </span>
+        </div>
+      )}
+    </>
   );
 
   // ── Video card (thumbnail → opens player modal) ─────────────────────────────
@@ -935,32 +1013,28 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
             )
           ) : (
             <SectionShell id="sec-photos" icon={navIcon("photos", 16)} title="Photos" count={images.length}
-              badge={previewLocked ? lockBadge : (canDownload && (
-                <div className="flex gap-2">
-                  <a href={`/api/gallery/download-zip?token=${token}&slug=${slug}&format=print`} download
-                    className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">↓ Print</a>
-                  <a href={`/api/gallery/download-zip?token=${token}&slug=${slug}&format=web`} download
-                    className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90" style={{ background: primary }}>↓ Web / MLS</a>
-                </div>
-              ))}>
+              badge={previewLocked ? lockBadge : null}>
               <div className="p-3">
+                {/* Category selector + bulk-download scope (both views, selector above downloads) */}
+                {photoCategoryControls}
+
                 {activeTab === "all" ? (
-                  // Limited preview in the All view.
+                  // Limited preview in the All view — scoped to the active category.
                   <>
                     <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-5 gap-2">
-                      {images.slice(0, PHOTO_PREVIEW_LIMIT).map((m, i) => photoTile(m, i))}
+                      {activePhotoItems.slice(0, PHOTO_PREVIEW_LIMIT).map(({ m, gi }) => photoTile(m, gi))}
                     </div>
-                    {images.length > PHOTO_PREVIEW_LIMIT && (
+                    {activePhotoItems.length > PHOTO_PREVIEW_LIMIT && (
                       <div className="mt-4 text-center">
                         <button type="button" onClick={() => setActiveTab("photos")}
                           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold border transition-colors"
                           style={{ color: primary, borderColor: primary + "40", background: primary + "0a" }}>
-                          View All {images.length} Photos →
+                          View All {activePhotoItems.length} {activePhotoCat === PHOTO_ALL ? "Photos" : `${activePhotoLabel} Photos`} →
                         </button>
                       </div>
                     )}
                   </>
-                ) : (
+                ) : activePhotoCat === PHOTO_ALL ? (
                   // Full collection, grouped by custom category folders.
                   photoGroups.map((group) => (
                     <div key={group.name || "_"} className={hasNamedCategories ? "mb-5" : ""}>
@@ -975,6 +1049,11 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                       </div>
                     </div>
                   ))
+                ) : (
+                  // A single selected category.
+                  <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-5 gap-2">
+                    {activePhotoItems.map(({ m, gi }) => photoTile(m, gi))}
+                  </div>
                 )}
               </div>
             </SectionShell>
