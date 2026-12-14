@@ -258,8 +258,12 @@ export default function BookingsPage() {
   const [filter,      setFilter]      = useState("all");
   const [showHidden,  setShowHidden]  = useState(false);
   const [search,      setSearch]      = useState("");
-  const [dateFilter,  setDateFilter]  = useState("all");   // all | upcoming | past
-  const [sortDir,     setSortDir]     = useState("desc");  // desc = soonest/newest first by appt date
+  const [dateFilter,  setDateFilter]  = useState("all");   // all | upcoming | past | custom
+  const [dateFrom,    setDateFrom]    = useState("");
+  const [dateTo,      setDateTo]      = useState("");
+  const [sortDir,     setSortDir]     = useState("desc");  // desc = newest appt first
+  const [showFilters, setShowFilters] = useState(false);
+  const filterRef = useRef(null);
   const [showCreate,  setShowCreate]  = useState(false);
   const [form,        setForm]        = useState(EMPTY_FORM);
   const [saving,      setSaving]      = useState(false);
@@ -324,6 +328,21 @@ export default function BookingsPage() {
     loadBookings();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showHidden]);
+
+  // Close the Filters popover on outside-click or Escape.
+  useEffect(() => {
+    if (!showFilters) return;
+    function onDoc(e) {
+      if (filterRef.current && !filterRef.current.contains(e.target)) setShowFilters(false);
+    }
+    function onKey(e) { if (e.key === "Escape") setShowFilters(false); }
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [showFilters]);
 
   // Unhide a booking so it returns to the normal list.
   async function unhideBooking(id) {
@@ -651,6 +670,11 @@ export default function BookingsPage() {
         const d = apptDateStr(b);
         if (dateFilter === "upcoming" && !(d && d >= todayStr)) return false;
         if (dateFilter === "past" && !(d && d < todayStr)) return false;
+        if (dateFilter === "custom") {
+          if (!d) return false;
+          if (dateFrom && d < dateFrom) return false;
+          if (dateTo && d > dateTo) return false;
+        }
       }
       if (search.trim()) {
         const q = search.trim().toLowerCase();
@@ -669,6 +693,20 @@ export default function BookingsPage() {
       if (!db) return -1;
       return sortDir === "asc" ? da.localeCompare(db) : db.localeCompare(da);
     });
+
+  // Count of non-default filters active (drives the Filters button badge).
+  const activeFilterCount =
+    (dateFilter !== "all" ? 1 : 0) +
+    (sortDir !== "desc" ? 1 : 0) +
+    (showHidden ? 1 : 0);
+
+  function resetFilters() {
+    setDateFilter("all");
+    setSortDir("desc");
+    setShowHidden(false);
+    setDateFrom("");
+    setDateTo("");
+  }
 
   // Payment display derived from the booking's payment flags — kept visually distinct from booking status.
   function paymentMeta(b) {
@@ -749,54 +787,115 @@ export default function BookingsPage() {
         </button>
       </div>
 
-      {/* Compact toolbar: search · status · appointment date · sort · show hidden — bookings tab only */}
+      {/* Compact toolbar: status pills · search · Filters popover — bookings tab only */}
       {activeTab === "bookings" && (
-      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 mb-5">
-        {/* Search */}
-        <div className="relative w-full sm:w-56 order-1">
-          <svg className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
-          </svg>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search client or address…"
-            className="input-field pl-8 text-sm w-full"
-          />
+      <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 mb-4">
+        {/* Status pills (operate on booking status b.status) */}
+        <div className="flex gap-1.5 flex-wrap">
+          {[["All", "all"], ["Pending Review", "requested"], ["Confirmed", "confirmed"], ["Completed", "completed"], ["Cancelled", "cancelled"]].map(([label, val]) => (
+            <button
+              key={val}
+              onClick={() => setFilter(val)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap min-h-[44px] sm:min-h-[34px] ${
+                filter === val
+                  ? "bg-[#3486cf] text-white border-[#3486cf]"
+                  : "text-gray-500 border-gray-200 bg-white hover:border-[#3486cf]/40 hover:text-[#3486cf]"
+              }`}>
+              {label}
+            </button>
+          ))}
         </div>
 
-        {/* Dropdown controls */}
-        <div className="flex items-center gap-2 order-2 flex-wrap">
-          {/* Booking status */}
-          <select value={filter} onChange={(e) => setFilter(e.target.value)}
-            className="input-field text-sm py-2 pr-7 cursor-pointer">
-            {["all", "requested", "confirmed", "completed", "cancelled"].map((s) => (
-              <option key={s} value={s}>{s === "all" ? "All statuses" : STATUS_LABELS[s]?.label || s}</option>
-            ))}
-          </select>
+        {/* Right cluster: search + single Filters button/popover */}
+        <div className="flex items-center gap-2 lg:ml-auto">
+          <div className="relative flex-1 lg:flex-none lg:w-56">
+            <svg className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
+            </svg>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search client or address…"
+              className="input-field pl-8 text-sm w-full min-h-[44px] sm:min-h-0"
+            />
+          </div>
 
-          {/* Appointment date window */}
-          <select value={dateFilter} onChange={(e) => setDateFilter(e.target.value)}
-            className="input-field text-sm py-2 pr-7 cursor-pointer">
-            <option value="all">All dates</option>
-            <option value="upcoming">Upcoming</option>
-            <option value="past">Past</option>
-          </select>
+          <div className="relative" ref={filterRef}>
+            <button
+              onClick={() => setShowFilters((v) => !v)}
+              aria-expanded={showFilters}
+              className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border transition-colors whitespace-nowrap min-h-[44px] sm:min-h-0 ${
+                showFilters || activeFilterCount > 0
+                  ? "border-[#3486cf]/40 text-[#3486cf] bg-[#EEF5FC]"
+                  : "text-gray-600 border-gray-200 bg-white hover:border-gray-400"
+              }`}>
+              <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 5h18l-7 8v5l-4 2v-7z" />
+              </svg>
+              Filters
+              {activeFilterCount > 0 && (
+                <span className="ml-0.5 inline-flex items-center justify-center text-[11px] font-semibold leading-none h-4 min-w-[16px] px-1 rounded-full bg-[#3486cf] text-white">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
 
-          {/* Appointment date sort */}
-          <select value={sortDir} onChange={(e) => setSortDir(e.target.value)}
-            className="input-field text-sm py-2 pr-7 cursor-pointer">
-            <option value="desc">Newest first</option>
-            <option value="asc">Oldest first</option>
-          </select>
+            {showFilters && (
+              <div
+                className="absolute right-0 top-[calc(100%+8px)] z-50 bg-white border border-gray-200 rounded-xl p-4 space-y-3"
+                style={{ width: "min(280px, calc(100vw - 2rem))", boxShadow: "0 12px 35px rgba(32,54,76,.18)" }}>
+                <div className="flex items-center justify-between">
+                  <strong className="text-sm text-[#0F172A]">Filters &amp; sorting</strong>
+                  <button onClick={resetFilters} className="text-xs text-[#3486cf] hover:underline">Reset</button>
+                </div>
 
-          {/* Include hidden (cancelled/archived) bookings so they can be found and unhidden. */}
-          <button onClick={() => setShowHidden((v) => !v)}
-            className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap
-              ${showHidden ? "bg-gray-700 text-white border-gray-700" : "text-gray-500 border-gray-200 hover:border-gray-400 hover:text-gray-700"}`}>
-            {showHidden ? "✓ Hidden shown" : "Show hidden"}
-          </button>
+                <div>
+                  <label className="text-xs font-medium text-gray-500 block mb-1">Appointment date</label>
+                  <select value={dateFilter} onChange={(e) => setDateFilter(e.target.value)}
+                    className="input-field w-full text-sm min-h-[44px] sm:min-h-0">
+                    <option value="all">All dates</option>
+                    <option value="upcoming">Upcoming</option>
+                    <option value="past">Past appointments</option>
+                    <option value="custom">Custom range</option>
+                  </select>
+                </div>
+
+                {dateFilter === "custom" && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-xs font-medium text-gray-500 block mb-1">From</label>
+                      <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
+                        className="input-field w-full text-sm min-h-[44px] sm:min-h-0" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium text-gray-500 block mb-1">To</label>
+                      <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
+                        className="input-field w-full text-sm min-h-[44px] sm:min-h-0" />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-xs font-medium text-gray-500 block mb-1">Sort by appointment</label>
+                  <select value={sortDir} onChange={(e) => setSortDir(e.target.value)}
+                    className="input-field w-full text-sm min-h-[44px] sm:min-h-0">
+                    <option value="desc">Newest first</option>
+                    <option value="asc">Oldest first</option>
+                  </select>
+                </div>
+
+                <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+                  <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)}
+                    className="w-4 h-4 rounded border-gray-300 text-[#3486cf] focus:ring-[#3486cf]" />
+                  Show hidden bookings
+                </label>
+
+                <button onClick={() => setShowFilters(false)}
+                  className="btn-primary w-full py-2 text-sm">Done</button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
       )}
