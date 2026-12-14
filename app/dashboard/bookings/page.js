@@ -857,7 +857,7 @@ export default function BookingsPage() {
             {showFilters && (
               <div
                 className="absolute right-0 top-[calc(100%+8px)] z-50 bg-white border border-gray-200 rounded-xl p-4 space-y-3"
-                style={{ width: "min(280px, calc(100vw - 2rem))", boxShadow: "0 12px 35px rgba(32,54,76,.18)" }}>
+                style={{ width: "min(340px, calc(100vw - 1.5rem))", boxShadow: "0 12px 35px rgba(32,54,76,.18)" }}>
                 <div className="flex items-center justify-between">
                   <strong className="text-sm text-[#0F172A]">Filters &amp; sorting</strong>
                   <button onClick={resetFilters} className="text-xs text-[#3486cf] hover:underline">Reset</button>
