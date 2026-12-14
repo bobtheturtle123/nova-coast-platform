@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { auth } from "@/lib/firebase";
 import { isDemo, getDemoBookingsTab } from "@/lib/demoData";
@@ -263,7 +264,12 @@ export default function BookingsPage() {
   const [dateTo,      setDateTo]      = useState("");
   const [sortDir,     setSortDir]     = useState("desc");  // desc = newest appt first
   const [showFilters, setShowFilters] = useState(false);
-  const filterRef = useRef(null);
+  const filterRef    = useRef(null);   // trigger wrapper (for outside-click)
+  const filterBtnRef = useRef(null);   // the Filters button (positioning anchor)
+  const popRef       = useRef(null);   // the portaled popover element
+  const [popStyle,      setPopStyle]      = useState({});
+  const [popReady,      setPopReady]      = useState(false);
+  const [isMobileSheet, setIsMobileSheet] = useState(false);
   const [showCreate,  setShowCreate]  = useState(false);
   const [form,        setForm]        = useState(EMPTY_FORM);
   const [saving,      setSaving]      = useState(false);
@@ -329,20 +335,51 @@ export default function BookingsPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showHidden]);
 
-  // Close the Filters popover on outside-click or Escape.
+  // Position the portaled Filters popover with viewport collision handling
+  // (prototype parity): independent 320px panel on desktop, bottom sheet on mobile.
+  function positionFilters() {
+    const btn = filterBtnRef.current;
+    const pop = popRef.current;
+    if (!btn || !pop) return;
+    const mobile = window.matchMedia("(max-width: 700px)").matches;
+    setIsMobileSheet(mobile);
+    if (mobile) { setPopStyle({}); setPopReady(true); return; }
+    const r = btn.getBoundingClientRect();
+    const width = pop.offsetWidth;
+    const margin = 16;
+    const left = Math.max(margin, Math.min(r.right - width, window.innerWidth - width - margin));
+    const below = window.innerHeight - r.bottom - 8 - margin;
+    const above = r.top - 8 - margin;
+    const flip = below < pop.scrollHeight && above > below;
+    const maxHeight = Math.max(80, flip ? above : below);
+    const top = flip ? Math.max(margin, r.top - 8 - pop.offsetHeight) : r.bottom + 8;
+    setPopStyle({ left: `${left}px`, top: `${top}px`, maxHeight: `${maxHeight}px` });
+    setPopReady(true);
+  }
+
+  // Close on outside-click / Escape; reposition on open, resize and scroll.
   useEffect(() => {
-    if (!showFilters) return;
+    if (!showFilters) { setPopReady(false); return; }
+    positionFilters();
     function onDoc(e) {
-      if (filterRef.current && !filterRef.current.contains(e.target)) setShowFilters(false);
+      if (filterRef.current && filterRef.current.contains(e.target)) return;
+      if (popRef.current && popRef.current.contains(e.target)) return;
+      setShowFilters(false);
     }
     function onKey(e) { if (e.key === "Escape") setShowFilters(false); }
+    function onMove() { positionFilters(); }
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onMove);
+    window.addEventListener("scroll", onMove, true);
     return () => {
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onMove);
+      window.removeEventListener("scroll", onMove, true);
     };
-  }, [showFilters]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showFilters, dateFilter]);
 
   // Unhide a booking so it returns to the normal list.
   async function unhideBooking(id) {
@@ -836,8 +873,10 @@ export default function BookingsPage() {
 
           <div className="relative" ref={filterRef}>
             <button
+              ref={filterBtnRef}
               onClick={() => setShowFilters((v) => !v)}
               aria-expanded={showFilters}
+              aria-controls="bookings-filter-pop"
               className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border transition-colors whitespace-nowrap min-h-[44px] sm:min-h-0 ${
                 showFilters || activeFilterCount > 0
                   ? "border-[#3486cf]/40 text-[#3486cf] bg-[#EEF5FC]"
@@ -853,64 +892,87 @@ export default function BookingsPage() {
                 </span>
               )}
             </button>
-
-            {showFilters && (
-              <div
-                className="absolute right-0 top-[calc(100%+8px)] z-50 bg-white border border-gray-200 rounded-xl p-4 space-y-3"
-                style={{ width: "min(340px, calc(100vw - 1.5rem))", boxShadow: "0 12px 35px rgba(32,54,76,.18)" }}>
-                <div className="flex items-center justify-between">
-                  <strong className="text-sm text-[#0F172A]">Filters &amp; sorting</strong>
-                  <button onClick={resetFilters} className="text-xs text-[#3486cf] hover:underline">Reset</button>
-                </div>
-
-                <div>
-                  <label className="text-xs font-medium text-gray-500 block mb-1">Appointment date</label>
-                  <select value={dateFilter} onChange={(e) => setDateFilter(e.target.value)}
-                    className="input-field w-full text-sm min-h-[44px] sm:min-h-0">
-                    <option value="all">All dates</option>
-                    <option value="upcoming">Upcoming</option>
-                    <option value="past">Past appointments</option>
-                    <option value="custom">Custom range</option>
-                  </select>
-                </div>
-
-                {dateFilter === "custom" && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 block mb-1">From</label>
-                      <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
-                        className="input-field w-full text-sm min-h-[44px] sm:min-h-0" />
-                    </div>
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 block mb-1">To</label>
-                      <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
-                        className="input-field w-full text-sm min-h-[44px] sm:min-h-0" />
-                    </div>
-                  </div>
-                )}
-
-                <div>
-                  <label className="text-xs font-medium text-gray-500 block mb-1">Sort by appointment</label>
-                  <select value={sortDir} onChange={(e) => setSortDir(e.target.value)}
-                    className="input-field w-full text-sm min-h-[44px] sm:min-h-0">
-                    <option value="desc">Newest first</option>
-                    <option value="asc">Oldest first</option>
-                  </select>
-                </div>
-
-                <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
-                  <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)}
-                    className="w-4 h-4 rounded border-gray-300 text-[#3486cf] focus:ring-[#3486cf]" />
-                  Show hidden bookings
-                </label>
-
-                <button onClick={() => setShowFilters(false)}
-                  className="btn-primary w-full py-2 text-sm">Done</button>
-              </div>
-            )}
           </div>
         </div>
       </div>
+      )}
+
+      {/* Filters popover — portaled to <body> so it never inherits the trigger's
+          width or gets clipped. Independent 320px panel on desktop (fixed, with
+          viewport collision handling); full-width bottom sheet + backdrop on mobile. */}
+      {showFilters && typeof document !== "undefined" && createPortal(
+        <>
+          {isMobileSheet && (
+            <div className="fixed inset-0 z-[999]" style={{ background: "rgba(15,23,42,.33)" }}
+              onClick={() => setShowFilters(false)} />
+          )}
+          <div
+            ref={popRef}
+            id="bookings-filter-pop"
+            role="dialog"
+            aria-modal={isMobileSheet ? "true" : "false"}
+            aria-label="Filters and sorting"
+            className={
+              isMobileSheet
+                ? "fixed inset-x-0 bottom-0 z-[1000] bg-white border-t border-gray-200 rounded-t-2xl p-5 grid gap-3"
+                : "fixed z-[1000] bg-white border border-gray-200 rounded-xl p-4 grid gap-2.5 overflow-y-auto"
+            }
+            style={
+              isMobileSheet
+                ? { maxHeight: "calc(100dvh - 24px)", paddingBottom: "max(20px, env(safe-area-inset-bottom))", boxShadow: "0 -8px 30px rgba(32,54,76,.2)" }
+                : { ...popStyle, width: "min(320px, calc(100vw - 32px))", visibility: popReady ? "visible" : "hidden", boxShadow: "0 12px 36px rgba(32,54,76,.15)" }
+            }>
+            <div className="flex items-center justify-between gap-3 whitespace-nowrap mb-0.5">
+              <strong className="text-[15px] text-[#0F172A]">Filters &amp; sorting</strong>
+              <button onClick={resetFilters} className="text-sm text-[#3486cf] hover:underline py-1 min-h-[44px] sm:min-h-0">Reset</button>
+            </div>
+
+            <div>
+              <label className="text-[13px] font-medium text-gray-500 block mb-1">Appointment date</label>
+              <select value={dateFilter} onChange={(e) => setDateFilter(e.target.value)}
+                className="input-field w-full text-sm min-h-[46px] sm:min-h-[40px]">
+                <option value="all">All dates</option>
+                <option value="upcoming">Upcoming</option>
+                <option value="past">Past appointments</option>
+                <option value="custom">Custom range</option>
+              </select>
+            </div>
+
+            {dateFilter === "custom" && (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[13px] font-medium text-gray-500 block mb-1">From</label>
+                  <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
+                    className="input-field w-full text-sm min-h-[46px] sm:min-h-[40px]" />
+                </div>
+                <div>
+                  <label className="text-[13px] font-medium text-gray-500 block mb-1">To</label>
+                  <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
+                    className="input-field w-full text-sm min-h-[46px] sm:min-h-[40px]" />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="text-[13px] font-medium text-gray-500 block mb-1">Sort by appointment</label>
+              <select value={sortDir} onChange={(e) => setSortDir(e.target.value)}
+                className="input-field w-full text-sm min-h-[46px] sm:min-h-[40px]">
+                <option value="desc">Newest first</option>
+                <option value="asc">Oldest first</option>
+              </select>
+            </div>
+
+            <label className="flex items-center gap-2.5 text-sm text-gray-600 cursor-pointer select-none min-h-[44px] sm:min-h-0">
+              <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)}
+                className="w-4 h-4 flex-none rounded border-gray-300 text-[#3486cf] focus:ring-[#3486cf]" />
+              Show hidden bookings
+            </label>
+
+            <button onClick={() => { setShowFilters(false); filterBtnRef.current?.focus(); }}
+              className="btn-primary w-full py-2.5 text-sm min-h-[44px] sm:min-h-[40px]">Done</button>
+          </div>
+        </>,
+        document.body
       )}
 
       {/* Content — bookings list or abandoned tab */}
