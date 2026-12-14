@@ -143,6 +143,19 @@ function AutocompleteInput({ value, onChange, onSelect, suggestions, placeholder
   );
 }
 
+// Numbered section header used across the booking form's form-column cards.
+function SectionHeader({ num, title, action }) {
+  return (
+    <div className="flex items-center justify-between mb-4 gap-3">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#3486cf]/10 text-[#3486cf] text-xs font-bold flex-shrink-0">{num}</span>
+        <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide truncate">{title}</h2>
+      </div>
+      {action}
+    </div>
+  );
+}
+
 // mode: "create" | "edit"
 // bookingId: string (required when mode === "edit")
 // initialValues: booking object (prefills form in edit mode)
@@ -847,14 +860,14 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
       )}
 
       <form onSubmit={handleSubmit}>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.8fr)_minmax(320px,1fr)] gap-6 items-start">
 
           {/* ── LEFT: Client, Property, Services ─────────────────── */}
           <div className="space-y-4">
 
             {/* Client / Agent */}
             <div className="card">
-              <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide mb-3">Client / Agent Info</h2>
+              <SectionHeader num={1} title="Client Information" />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <AutocompleteInput
                   label="Name" required
@@ -971,7 +984,7 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
 
             {/* Property */}
             <div className="card">
-              <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide mb-3">Property</h2>
+              <SectionHeader num={2} title="Property Details" />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
                   <PlacesAutocomplete
@@ -1047,16 +1060,15 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
               const hasSelection  = selectedPkg || selectedSvcs.length > 0 || selectedAddns.length > 0;
               return (
                 <div className="card">
-                  <div className="flex items-center justify-between mb-3">
-                    <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide">Services</h2>
+                  <SectionHeader num={3} title="Services" action={
                     <button type="button" onClick={() => { setServicesSearch(""); setShowServicesModal(true); }}
-                      className="text-xs font-medium text-[#3486cf] hover:text-[#2a6dab] transition-colors flex items-center gap-1">
+                      className="text-xs font-medium text-[#3486cf] hover:text-[#2a6dab] transition-colors flex items-center gap-1 flex-shrink-0">
                       <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                         <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 105 11a6 6 0 0012 0z"/>
                       </svg>
                       Browse all
                     </button>
-                  </div>
+                  } />
 
                   {hasSelection ? (
                     <div className="flex flex-wrap gap-2">
@@ -1272,14 +1284,10 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                 </div>
               );
             })()}
-          </div>
 
-          {/* ── RIGHT: Schedule, Pricing, Notes, Status, Submit ── */}
-          <div className="space-y-4 lg:sticky lg:top-6">
-
-            {/* Schedule + Team Availability */}
+            {/* Schedule — section 4 (now part of the form column) */}
             <div className="card">
-              <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide mb-3">Schedule</h2>
+              <SectionHeader num={4} title="Schedule" />
 
               <button type="button" onClick={() => setShowSchedulePopup(true)}
                 className="w-full text-left flex items-center justify-between p-3 rounded-xl border border-gray-200 hover:border-[#3486cf]/50 hover:bg-gray-50 transition-colors mb-4">
@@ -1500,9 +1508,87 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
               )}
             </div>
 
-            {/* Pricing */}
+            {/* Optional — Notes (collapsible, beneath Schedule) */}
+            <details className="card">
+              <summary className="flex items-center justify-between cursor-pointer list-none select-none gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-gray-100 text-gray-400 text-xs font-bold flex-shrink-0">＋</span>
+                  <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide truncate">Notes</h2>
+                </div>
+                <span className="text-[10px] text-gray-400 font-medium uppercase tracking-wide flex-shrink-0">Optional</span>
+              </summary>
+              <div className="mt-3">
+                <textarea value={form.notes} onChange={set("notes")} rows={3}
+                  placeholder="Special instructions, access notes, lockbox code, etc."
+                  className="input-field w-full text-sm" />
+              </div>
+            </details>
+
+            {/* Optional — Service Agreement (collapsible, create only) */}
+            {!isEdit && catalog?.bookingConfig?.serviceAgreement?.enabled && catalog.bookingConfig.serviceAgreement.text && (
+              <details className="card" open={contractSigned}>
+                <summary className="flex items-center justify-between cursor-pointer list-none select-none gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-gray-100 text-gray-400 text-xs font-bold flex-shrink-0">＋</span>
+                    <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide truncate">Service Agreement</h2>
+                  </div>
+                  <span className="text-[10px] text-gray-400 font-medium uppercase tracking-wide flex-shrink-0">{contractSigned ? "Signed" : "Optional — can skip"}</span>
+                </summary>
+                <div className="mt-3">
+                  {contractSigned ? (
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-medium text-emerald-800">Agreement signed</p>
+                        <p className="text-xs text-emerald-700 mt-0.5">Signed as: <strong>{contractSignerName}</strong></p>
+                      </div>
+                      <button type="button" onClick={() => setContractSigned(false)}
+                        className="text-xs text-emerald-600 hover:text-emerald-800 underline">Undo</button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 max-h-40 overflow-y-auto mb-3">
+                        <p className="text-xs text-gray-600 whitespace-pre-wrap leading-relaxed">
+                          {catalog.bookingConfig.serviceAgreement.text}
+                        </p>
+                      </div>
+                      <div className="flex gap-2 mb-2">
+                        <input
+                          type="text"
+                          value={contractSignerName}
+                          onChange={(e) => setContractSignerName(e.target.value)}
+                          placeholder="Full name to sign"
+                          className="input-field flex-1 text-sm"
+                        />
+                        <button
+                          type="button"
+                          disabled={!contractSignerName.trim()}
+                          onClick={() => contractSignerName.trim() && setContractSigned(true)}
+                          className="btn-primary px-4 py-2 text-sm whitespace-nowrap disabled:opacity-40"
+                        >
+                          Sign
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2 mt-1">
+                        <input type="checkbox" id="sendAgreementEmail" checked={form.sendAgreementEmail || false}
+                          onChange={(e) => setForm((f) => ({ ...f, sendAgreementEmail: e.target.checked }))}
+                          className="rounded" />
+                        <label htmlFor="sendAgreementEmail" className="text-xs text-gray-500 cursor-pointer">
+                          Email agreement to {form.clientEmail || "client"} for signing
+                        </label>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </details>
+            )}
+
+          {/* ── close form column ───────────────────────────── */}
+          </div>
+
+          {/* ── RIGHT: Booking summary (sticky) ──────────────── */}
+          <aside className="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
             <div className="card">
-              <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide mb-3">Pricing</h2>
+              <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide mb-4">Booking Summary</h2>
               {(form.packageId || form.serviceIds.length > 0 || form.addonIds.length > 0 || form.customLineItems.length > 0) ? (
                 <div className="bg-gray-50 rounded-lg p-3 mb-4 space-y-1 text-sm">
                   {pricing.base > 0 && (
@@ -1540,9 +1626,13 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                 <p className="text-xs text-gray-400 mb-4">Select services to auto-calculate.</p>
               )}
 
-              {/* Promo code — available on new and existing bookings. */}
-              <div className="mb-4">
-                <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Promo Code</p>
+              {/* Promo code — expandable; opens automatically when one is applied. */}
+              <details className="mb-3 border border-gray-100 rounded-lg px-3 py-2" open={!!promo}>
+                <summary className="text-xs font-medium text-gray-500 uppercase tracking-wide cursor-pointer list-none select-none flex items-center justify-between">
+                  <span>Promo Code</span>
+                  <span className="text-[#3486cf] text-sm leading-none">＋</span>
+                </summary>
+                <div className="mt-2">
                 {promo ? (
                   <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
                     <span className="text-sm font-medium text-emerald-800">
@@ -1568,9 +1658,14 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                 {promoMsg && (
                   <p className={`text-xs mt-1.5 ${promoMsg.ok ? "text-emerald-600" : "text-red-500"}`}>{promoMsg.text}</p>
                 )}
-              </div>
-              <div>
-                <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Add Custom Item</p>
+                </div>
+              </details>
+              <details className="mb-3 border border-gray-100 rounded-lg px-3 py-2">
+                <summary className="text-xs font-medium text-gray-500 uppercase tracking-wide cursor-pointer list-none select-none flex items-center justify-between">
+                  <span>Add Custom Item</span>
+                  <span className="text-[#3486cf] text-sm leading-none">＋</span>
+                </summary>
+                <div className="mt-2">
                 <div className="flex gap-2">
                   <input type="text" value={newItem.label} onChange={(e) => setNewItem((n) => ({ ...n, label: e.target.value }))}
                     placeholder="Description" className="input-field flex-1 text-sm" />
@@ -1578,105 +1673,42 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                     placeholder="$" className="input-field w-20 text-sm" min="0" step="0.01" />
                   <button type="button" onClick={addCustomItem} className="btn-outline px-3 py-2 text-sm flex-shrink-0">+ Add</button>
                 </div>
-              </div>
-              <div className="flex items-center gap-2 mt-4">
+                </div>
+              </details>
+              <div className="flex items-center gap-2 mt-4 pt-1">
                 <input type="checkbox" id="depositPaid" checked={form.depositPaid}
                   onChange={(e) => setForm((f) => ({ ...f, depositPaid: e.target.checked }))} />
                 <label htmlFor="depositPaid" className="text-sm text-[#0F172A] cursor-pointer">Deposit already paid</label>
               </div>
-            </div>
 
-            {/* Notes */}
-            <div className="card">
-              <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide mb-3">Notes</h2>
-              <textarea value={form.notes} onChange={set("notes")} rows={3}
-                placeholder="Special instructions, access notes, lockbox code, etc."
-                className="input-field w-full text-sm" />
-            </div>
-
-            {/* Service Agreement */}
-            {!isEdit && catalog?.bookingConfig?.serviceAgreement?.enabled && catalog.bookingConfig.serviceAgreement.text && (
-              <div className="card">
-                <div className="flex items-center justify-between mb-3">
-                  <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide">Service Agreement</h2>
-                  <span className="text-[10px] text-gray-400 font-medium">Optional — can skip</span>
+              {/* Confirmation + actions */}
+              <div className="border-t border-gray-100 mt-4 pt-4">
+                <div className="flex items-center gap-2 mb-3">
+                  <input type="checkbox" id="sendNotif" checked={form.sendNotification}
+                    onChange={(e) => setForm((f) => ({ ...f, sendNotification: e.target.checked }))} />
+                  <label htmlFor="sendNotif" className="text-sm text-[#0F172A] cursor-pointer">
+                    {isEdit ? "Send update email to client" : "Send booking confirmation to client"}
+                  </label>
                 </div>
-                {contractSigned ? (
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3 flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-medium text-emerald-800">Agreement signed</p>
-                      <p className="text-xs text-emerald-700 mt-0.5">Signed as: <strong>{contractSignerName}</strong></p>
-                    </div>
-                    <button type="button" onClick={() => setContractSigned(false)}
-                      className="text-xs text-emerald-600 hover:text-emerald-800 underline">Undo</button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 max-h-40 overflow-y-auto mb-3">
-                      <p className="text-xs text-gray-600 whitespace-pre-wrap leading-relaxed">
-                        {catalog.bookingConfig.serviceAgreement.text}
-                      </p>
-                    </div>
-                    {/* Sign in place */}
-                    <div className="flex gap-2 mb-2">
-                      <input
-                        type="text"
-                        value={contractSignerName}
-                        onChange={(e) => setContractSignerName(e.target.value)}
-                        placeholder="Full name to sign"
-                        className="input-field flex-1 text-sm"
-                      />
-                      <button
-                        type="button"
-                        disabled={!contractSignerName.trim()}
-                        onClick={() => contractSignerName.trim() && setContractSigned(true)}
-                        className="btn-primary px-4 py-2 text-sm whitespace-nowrap disabled:opacity-40"
-                      >
-                        Sign
-                      </button>
-                    </div>
-                    {/* Send to client email */}
-                    <div className="flex items-center gap-2 mt-1">
-                      <input type="checkbox" id="sendAgreementEmail" checked={form.sendAgreementEmail || false}
-                        onChange={(e) => setForm((f) => ({ ...f, sendAgreementEmail: e.target.checked }))}
-                        className="rounded" />
-                      <label htmlFor="sendAgreementEmail" className="text-xs text-gray-500 cursor-pointer">
-                        Email agreement to {form.clientEmail || "client"} for signing
-                      </label>
-                    </div>
-                  </>
+                {form.photographerEmail && !form.photographerTbd && (
+                  <p className="text-xs text-gray-400 mb-3">
+                    Photographer notified: <strong>{form.photographerEmail}</strong>
+                  </p>
                 )}
+                <button type="submit" disabled={saving} className="btn-primary w-full py-3 text-sm">
+                  {saving
+                    ? (isEdit ? "Saving…" : "Creating…")
+                    : isEdit
+                      ? "Save Changes"
+                      : `Create Booking${discountedTotal > 0 ? ` · ${formatPrice(discountedTotal)}` : ""}`
+                  }
+                </button>
+                <Link href={backHref} className="block text-center text-sm text-gray-400 hover:text-gray-600 mt-3">
+                  Cancel
+                </Link>
               </div>
-            )}
-
-            {/* Notifications + Submit */}
-            <div className="card">
-              <div className="flex items-center gap-2 mb-4">
-                <input type="checkbox" id="sendNotif" checked={form.sendNotification}
-                  onChange={(e) => setForm((f) => ({ ...f, sendNotification: e.target.checked }))} />
-                <label htmlFor="sendNotif" className="text-sm text-[#0F172A] cursor-pointer">
-                  {isEdit ? "Send update email to client" : "Send booking confirmation to client"}
-                </label>
-              </div>
-              {form.photographerEmail && !form.photographerTbd && (
-                <p className="text-xs text-gray-400 mb-4">
-                  Photographer notified: <strong>{form.photographerEmail}</strong>
-                </p>
-              )}
-              <button type="submit" disabled={saving} className="btn-primary w-full py-3 text-sm">
-                {saving
-                  ? (isEdit ? "Saving…" : "Creating…")
-                  : isEdit
-                    ? "Save Changes"
-                    : `Create Booking${discountedTotal > 0 ? ` · ${formatPrice(discountedTotal)}` : ""}`
-                }
-              </button>
-              <Link href={backHref} className="block text-center text-sm text-gray-400 hover:text-gray-600 mt-3">
-                Cancel
-              </Link>
             </div>
-
-          </div>
+          </aside>
         </div>
       </form>
 
