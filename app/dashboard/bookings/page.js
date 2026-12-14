@@ -663,6 +663,19 @@ export default function BookingsPage() {
   }
   const todayStr = new Date().toISOString().slice(0, 10);
 
+  // Appointment time in 12-hour format (1:00 PM, not 13:00) — matches the booking flow's display.
+  // Stored slot values are 24-hour "HH:MM"; values already formatted (containing AM/PM) are left as-is.
+  function formatApptTime(t) {
+    if (!t) return "";
+    const m = /^(\d{1,2}):(\d{2})$/.exec(t);
+    if (!m) return t;
+    let h = parseInt(m[1], 10);
+    const ampm = h >= 12 ? "PM" : "AM";
+    if (h > 12) h -= 12;
+    if (h === 0) h = 12;
+    return `${h}:${m[2]} ${ampm}`;
+  }
+
   const filtered = bookings
     .filter((b) => {
       if (filter !== "all" && b.status !== filter) return false;
@@ -1035,7 +1048,7 @@ export default function BookingsPage() {
                   const dateStr  = dateRaw
                     ? new Date(dateRaw + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
                     : "No date";
-                  const timeStr  = b.shootTime || (b.preferredTime && !["flexible","morning","afternoon"].includes(b.preferredTime) ? b.preferredTime : "");
+                  const timeStr  = formatApptTime(b.shootTime || (b.preferredTime && !["flexible","morning","afternoon"].includes(b.preferredTime) ? b.preferredTime : ""));
                   const pm = paymentMeta(b);
                   return (
                     <tr key={b.id} className="align-middle hover:bg-[rgb(15_23_42_/_0.022)] transition-colors" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
@@ -1049,7 +1062,7 @@ export default function BookingsPage() {
                             <span className="text-[10px] px-1.5 py-0.5 bg-gray-200 text-gray-600 rounded">hidden</span>
                           )}
                         </div>
-                        <p className="text-[13px] text-gray-500 truncate">{b.fullAddress || b.address || "No address"}</p>
+                        <p className="text-[13px] text-gray-500 truncate" title={b.fullAddress || b.address || ""}>{b.fullAddress || b.address || "No address"}</p>
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
                         <p className="text-[#0F172A]">{dateStr}</p>
@@ -1069,7 +1082,7 @@ export default function BookingsPage() {
                         </span>
                       </td>
                       <td className="px-3 py-3">
-                        <WorkflowStatusBadge status={wfStatus} size="xs" />
+                        <WorkflowStatusBadge status={wfStatus} size="sm" />
                       </td>
                       <td className="px-6 py-3">
                         <div className="flex items-center justify-end gap-2">
@@ -1090,7 +1103,7 @@ export default function BookingsPage() {
                 const dateStr  = dateRaw
                   ? new Date(dateRaw + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
                   : "No date";
-                const timeStr  = b.shootTime || (b.preferredTime && !["flexible","morning","afternoon"].includes(b.preferredTime) ? b.preferredTime : "");
+                const timeStr  = formatApptTime(b.shootTime || (b.preferredTime && !["flexible","morning","afternoon"].includes(b.preferredTime) ? b.preferredTime : ""));
                 const pm = paymentMeta(b);
                 return (
                   <div key={b.id} className="px-4 py-4 space-y-3" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
@@ -1107,7 +1120,7 @@ export default function BookingsPage() {
                         </div>
                         <p className="text-[13px] text-gray-500 break-words">{b.fullAddress || b.address || "No address"}</p>
                       </div>
-                      <WorkflowStatusBadge status={wfStatus} size="xs" />
+                      <WorkflowStatusBadge status={wfStatus} size="sm" />
                     </div>
 
                     <div className="flex items-center justify-between gap-3 text-[13px]">
