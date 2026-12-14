@@ -258,6 +258,8 @@ export default function BookingsPage() {
   const [filter,      setFilter]      = useState("all");
   const [showHidden,  setShowHidden]  = useState(false);
   const [search,      setSearch]      = useState("");
+  const [dateFilter,  setDateFilter]  = useState("all");   // all | upcoming | past
+  const [sortDir,     setSortDir]     = useState("desc");  // desc = soonest/newest first by appt date
   const [showCreate,  setShowCreate]  = useState(false);
   const [form,        setForm]        = useState(EMPTY_FORM);
   const [saving,      setSaving]      = useState(false);
@@ -636,17 +638,82 @@ export default function BookingsPage() {
     setSaving(false);
   }
 
-  const filtered = bookings.filter((b) => {
-    if (filter !== "all" && b.status !== filter) return false;
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      const name    = (b.clientName || "").toLowerCase();
-      const addr    = (b.fullAddress || b.address || "").toLowerCase();
-      const email   = (b.clientEmail || "").toLowerCase();
-      if (!name.includes(q) && !addr.includes(q) && !email.includes(q)) return false;
-    }
-    return true;
-  });
+  // Appointment date as a YYYY-MM-DD string (shootDate takes precedence over the requested preferredDate).
+  function apptDateStr(b) {
+    return b.shootDate || b.preferredDate || "";
+  }
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  const filtered = bookings
+    .filter((b) => {
+      if (filter !== "all" && b.status !== filter) return false;
+      if (dateFilter !== "all") {
+        const d = apptDateStr(b);
+        if (dateFilter === "upcoming" && !(d && d >= todayStr)) return false;
+        if (dateFilter === "past" && !(d && d < todayStr)) return false;
+      }
+      if (search.trim()) {
+        const q = search.trim().toLowerCase();
+        const name    = (b.clientName || "").toLowerCase();
+        const addr    = (b.fullAddress || b.address || "").toLowerCase();
+        const email   = (b.clientEmail || "").toLowerCase();
+        if (!name.includes(q) && !addr.includes(q) && !email.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      // Sort by appointment date; bookings without a date always sink to the bottom.
+      const da = apptDateStr(a), db = apptDateStr(b);
+      if (!da && !db) return 0;
+      if (!da) return 1;
+      if (!db) return -1;
+      return sortDir === "asc" ? da.localeCompare(db) : db.localeCompare(da);
+    });
+
+  // Payment display derived from the booking's payment flags — kept visually distinct from booking status.
+  function paymentMeta(b) {
+    if (b.status === "payment_failed") return { label: "Payment failed", cls: "bg-red-50 text-red-600 border-red-100" };
+    if (b.paidInFull || b.balancePaid) return { label: "Paid in full",   cls: "bg-emerald-50 text-emerald-700 border-emerald-100" };
+    if (b.depositPaid)                 return { label: "Deposit paid",   cls: "bg-[#EEF5FC] text-[#1E5A8A] border-[#3486cf]/15" };
+    return { label: "Unpaid", cls: "bg-gray-50 text-gray-500 border-gray-200" };
+  }
+
+  // Booking actions: single View/Edit + conditional Open/Create Listing (+ Unhide). No three-dot menu.
+  // `stack` = full-width stacked buttons for mobile cards; otherwise inline/compact for the table.
+  function bookingActions(b, { stack = false } = {}) {
+    const base = stack
+      ? "flex-1 text-center text-sm font-medium px-3 py-2.5 rounded-lg whitespace-nowrap transition-colors"
+      : "text-center text-xs font-medium px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-colors";
+    return (
+      <>
+        {b.hidden && canCreateBookings && (
+          <button onClick={() => unhideBooking(b.id)}
+            className={`${base} text-gray-600 border border-gray-300 hover:bg-gray-50`}>
+            Unhide
+          </button>
+        )}
+        {canCreateBookings && (
+          <Link href={`/dashboard/bookings/${b.id}/edit`}
+            className={`${base} text-[#3486cf] border border-[#3486cf]/25 hover:bg-[#3486cf]/5`}>
+            View / Edit
+          </Link>
+        )}
+        {b.isListing === false ? (
+          <button
+            onClick={() => createListing(b.id)}
+            disabled={creatingListing === b.id}
+            className={`${base} text-white bg-amber-500 hover:bg-amber-600 disabled:opacity-60`}>
+            {creatingListing === b.id ? "Creating…" : "Create Listing"}
+          </button>
+        ) : (
+          <Link href={`/dashboard/listings/${b.id}`}
+            className={`${base} text-white bg-[#3486cf] hover:bg-[#2a72b8]`}>
+            Open Listing
+          </Link>
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="p-4 sm:p-8">
@@ -656,20 +723,12 @@ export default function BookingsPage() {
           <h1 className="page-title">Bookings</h1>
           <p className="page-subtitle">Track and manage your shoot appointments</p>
         </div>
-        <div className="flex items-center gap-2">
-          {bookings.length > 0 && (
-            <button onClick={exportBookingsCSV}
-              className="btn-outline flex-1 sm:flex-none px-4 py-2.5 sm:py-2 text-sm flex items-center justify-center gap-1.5">
-              Export CSV
-            </button>
-          )}
-          {canCreateBookings && (
-            <Link href="/dashboard/bookings/create"
-              className="btn-primary flex-1 sm:flex-none px-4 py-2.5 sm:py-2 text-sm flex items-center justify-center gap-1.5">
-              + New Booking
-            </Link>
-          )}
-        </div>
+        {canCreateBookings && (
+          <Link href="/dashboard/bookings/create"
+            className="btn-primary w-full sm:w-auto px-4 py-2.5 sm:py-2 text-sm flex items-center justify-center gap-1.5">
+            + New Booking
+          </Link>
+        )}
       </div>
 
       {/* Tabs */}
@@ -690,25 +749,11 @@ export default function BookingsPage() {
         </button>
       </div>
 
-      {/* Filter pills + search — bookings tab only */}
+      {/* Compact toolbar: search · status · appointment date · sort · show hidden — bookings tab only */}
       {activeTab === "bookings" && (
-      <div className="flex flex-wrap items-center gap-3 mb-6">
-        <div className="flex gap-2 flex-wrap items-center">
-          {["all", "requested", "confirmed", "completed", "cancelled"].map((s) => (
-            <button key={s} onClick={() => setFilter(s)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-colors
-                ${filter === s ? "bg-[#3486cf] text-white border-[#3486cf]" : "text-gray-500 border-gray-200 hover:border-[#3486cf]/40 hover:text-[#3486cf]"}`}>
-              {s === "all" ? "All" : STATUS_LABELS[s]?.label || s}
-            </button>
-          ))}
-          {/* Include hidden (cancelled/archived) bookings so they can be found and unhidden. */}
-          <button onClick={() => setShowHidden((v) => !v)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-colors
-              ${showHidden ? "bg-gray-700 text-white border-gray-700" : "text-gray-500 border-gray-200 hover:border-gray-400 hover:text-gray-700"}`}>
-            {showHidden ? "✓ Showing hidden" : "Show hidden"}
-          </button>
-        </div>
-        <div className="relative w-full sm:w-auto sm:ml-auto">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 mb-5">
+        {/* Search */}
+        <div className="relative w-full sm:w-56 order-1">
           <svg className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
             <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
           </svg>
@@ -716,9 +761,42 @@ export default function BookingsPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, address…"
-            className="input-field pl-8 text-sm w-full sm:w-52"
+            placeholder="Search client or address…"
+            className="input-field pl-8 text-sm w-full"
           />
+        </div>
+
+        {/* Dropdown controls */}
+        <div className="flex items-center gap-2 order-2 flex-wrap">
+          {/* Booking status */}
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}
+            className="input-field text-sm py-2 pr-7 cursor-pointer">
+            {["all", "requested", "confirmed", "completed", "cancelled"].map((s) => (
+              <option key={s} value={s}>{s === "all" ? "All statuses" : STATUS_LABELS[s]?.label || s}</option>
+            ))}
+          </select>
+
+          {/* Appointment date window */}
+          <select value={dateFilter} onChange={(e) => setDateFilter(e.target.value)}
+            className="input-field text-sm py-2 pr-7 cursor-pointer">
+            <option value="all">All dates</option>
+            <option value="upcoming">Upcoming</option>
+            <option value="past">Past</option>
+          </select>
+
+          {/* Appointment date sort */}
+          <select value={sortDir} onChange={(e) => setSortDir(e.target.value)}
+            className="input-field text-sm py-2 pr-7 cursor-pointer">
+            <option value="desc">Newest first</option>
+            <option value="asc">Oldest first</option>
+          </select>
+
+          {/* Include hidden (cancelled/archived) bookings so they can be found and unhidden. */}
+          <button onClick={() => setShowHidden((v) => !v)}
+            className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap
+              ${showHidden ? "bg-gray-700 text-white border-gray-700" : "text-gray-500 border-gray-200 hover:border-gray-400 hover:text-gray-700"}`}>
+            {showHidden ? "✓ Hidden shown" : "Show hidden"}
+          </button>
         </div>
       </div>
       )}
@@ -736,48 +814,88 @@ export default function BookingsPage() {
           </div>
         ) : (
           <div className="card-section overflow-hidden">
-            <div className="px-6 py-3" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+            <div className="px-4 sm:px-6 py-3" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
               <p className="text-xs text-gray-400">
                 <span className="font-semibold text-[#0F172A]">{abandonedBookings.length}</span> potential client{abandonedBookings.length !== 1 ? "s" : ""} started checkout but didn't complete payment.
-                Use this to identify pricing or flow friction.
+                Reach out to recover the booking or spot pricing / flow friction.
               </p>
             </div>
-            {abandonedBookings.map((b) => {
-              const dateStr = b.createdAt
-                ? new Date(b.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-                : "Unknown date";
-              return (
-                <div key={b.id} className="px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4"
-                  style={{ borderBottom: "1px solid var(--border-subtle)" }}
-                  onMouseEnter={(e) => e.currentTarget.style.background = "rgb(15 23 42 / 0.022)"}
-                  onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-[#0F172A] truncate">{b.clientName || "Unknown"}</p>
-                    <p className="text-[13px] text-gray-500 break-words">{b.fullAddress || b.address || "No address"}</p>
-                    <p className="text-[13px] text-gray-500">{dateStr}</p>
-                    <div className="sm:hidden mt-1">
-                      {b.clientEmail && <p className="text-[13px] font-medium text-[#0F172A] break-words">{b.clientEmail}</p>}
-                      {b.clientPhone && <p className="text-[13px] text-gray-500">{b.clientPhone}</p>}
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between sm:justify-end gap-4 sm:flex-shrink-0">
-                    <div className="text-right hidden sm:block">
-                      {b.clientEmail && <p className="text-xs font-medium text-[#0F172A]">{b.clientEmail}</p>}
-                      {b.clientPhone && <p className="text-xs text-gray-500">{b.clientPhone}</p>}
-                    </div>
-                    {canViewPricing && b.totalPrice > 0 && (
-                      <div className="text-right">
-                        <p className="text-sm font-semibold text-gray-500">${(b.totalPrice || 0).toLocaleString()}</p>
-                        <p className="text-xs text-gray-400">attempted</p>
+
+            {/* Desktop table */}
+            <table className="hidden lg:table w-full text-sm">
+              <thead>
+                <tr className="text-left text-[11px] font-semibold uppercase tracking-wide text-gray-400" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                  <th className="px-6 py-2.5 font-semibold">Client / Property</th>
+                  <th className="px-3 py-2.5 font-semibold">Contact</th>
+                  <th className="px-3 py-2.5 font-semibold">Started</th>
+                  {canViewPricing && <th className="px-3 py-2.5 font-semibold text-right">Attempted</th>}
+                  <th className="px-3 py-2.5 font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {abandonedBookings.map((b) => {
+                  const dateStr = b.createdAt
+                    ? new Date(b.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                    : "Unknown";
+                  return (
+                    <tr key={b.id} className="align-middle hover:bg-[rgb(15_23_42_/_0.022)] transition-colors" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                      <td className="px-6 py-3">
+                        <p className="font-semibold text-[#0F172A]">{b.clientName || "Unknown"}</p>
+                        <p className="text-[13px] text-gray-500">{b.fullAddress || b.address || "No address"}</p>
+                      </td>
+                      <td className="px-3 py-3 text-[13px] text-gray-500">
+                        {b.clientEmail && <p className="text-[#0F172A] font-medium">{b.clientEmail}</p>}
+                        {b.clientPhone && <p>{b.clientPhone}</p>}
+                        {!b.clientEmail && !b.clientPhone && <span className="text-gray-300">—</span>}
+                      </td>
+                      <td className="px-3 py-3 text-[13px] text-gray-500">{dateStr}</td>
+                      {canViewPricing && (
+                        <td className="px-3 py-3 text-right font-semibold text-gray-500">
+                          {b.totalPrice > 0 ? `$${(b.totalPrice || 0).toLocaleString()}` : "—"}
+                        </td>
+                      )}
+                      <td className="px-3 py-3">
+                        <span className="text-xs px-2.5 py-1 rounded-full bg-amber-50 text-amber-600 font-medium whitespace-nowrap border border-amber-100">
+                          Abandoned
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            {/* Mobile cards */}
+            <div className="lg:hidden">
+              {abandonedBookings.map((b) => {
+                const dateStr = b.createdAt
+                  ? new Date(b.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                  : "Unknown date";
+                return (
+                  <div key={b.id} className="px-4 py-3.5" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#0F172A] truncate">{b.clientName || "Unknown"}</p>
+                        <p className="text-[13px] text-gray-500 break-words">{b.fullAddress || b.address || "No address"}</p>
                       </div>
-                    )}
-                    <span className="text-xs px-2.5 py-1 rounded-full bg-amber-50 text-amber-600 font-medium whitespace-nowrap border border-amber-100">
-                      Abandoned
-                    </span>
+                      <span className="text-xs px-2.5 py-1 rounded-full bg-amber-50 text-amber-600 font-medium whitespace-nowrap border border-amber-100 flex-shrink-0">
+                        Abandoned
+                      </span>
+                    </div>
+                    <div className="mt-1.5 text-[13px] text-gray-500">
+                      {b.clientEmail && <p className="text-[#0F172A] font-medium break-words">{b.clientEmail}</p>}
+                      {b.clientPhone && <p>{b.clientPhone}</p>}
+                      <p className="flex items-center justify-between mt-0.5">
+                        <span>Started {dateStr}</span>
+                        {canViewPricing && b.totalPrice > 0 && (
+                          <span className="font-semibold text-gray-500">${(b.totalPrice || 0).toLocaleString()}</span>
+                        )}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         )
       ) : (
@@ -792,91 +910,146 @@ export default function BookingsPage() {
         ) : (
           <div className="card-section overflow-hidden">
             {createListingErr && (
-              <div className="px-6 py-3 bg-red-50 border-b border-red-200 flex items-center justify-between gap-4">
+              <div className="px-4 sm:px-6 py-3 bg-red-50 border-b border-red-200 flex items-center justify-between gap-4">
                 <p className="text-sm text-red-700">{createListingErr}</p>
                 <button onClick={() => setCreateListingErr("")} className="text-red-400 hover:text-red-600 text-lg leading-none">×</button>
               </div>
             )}
-            {filtered.map((b) => {
-              const wfStatus    = resolveWorkflowStatus(b);
-              const dateRaw = b.shootDate || b.preferredDate;
-              const dateStr = dateRaw
-                ? new Date(dateRaw + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-                : "No date";
-              const timeStr = b.shootTime || (b.preferredTime && !["flexible","morning","afternoon"].includes(b.preferredTime) ? b.preferredTime : "");
-              return (
-                <div key={b.id} className="px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 transition-colors"
-                  style={{ borderBottom: "1px solid var(--border-subtle)" }}
-                  onMouseEnter={(e) => e.currentTarget.style.background = "rgb(15 23 42 / 0.022)"}
-                  onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                      <p className="text-sm font-semibold text-[#0F172A] truncate">{b.clientName}</p>
-                      {b.source === "manual" && (
-                        <span className="text-xs px-1.5 py-0.5 bg-gray-100 text-gray-500 rounded">manual</span>
-                      )}
-                      {b.hidden && (
-                        <span className="text-xs px-1.5 py-0.5 bg-gray-200 text-gray-600 rounded">hidden</span>
-                      )}
-                    </div>
-                    <p className="text-[13px] text-gray-500 break-words">{b.fullAddress || b.address}</p>
-                    <p className="text-[13px] text-gray-500">{dateStr}{timeStr ? ` · ${timeStr}` : ""}</p>
-                    {b.photographerName && (
-                      <p className="text-[13px] text-gray-500 truncate mt-0.5">📷 {b.photographerName}</p>
-                    )}
-                  </div>
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 sm:flex-shrink-0">
-                    {/* status + price meta */}
-                    <div className="flex items-center justify-between sm:justify-end gap-3 order-1 sm:order-none">
-                      {canViewPricing && (
-                        <div className="sm:text-right">
-                          <p className="text-sm font-semibold text-[#0F172A]">${(b.totalPrice || 0).toLocaleString()}</p>
-                          <p className="text-xs text-gray-500">{b.depositPaid ? "Deposit paid" : "No deposit"}</p>
+
+            {/* ── Desktop table ─────────────────────────────────────────────── */}
+            <table className="hidden lg:table w-full text-sm">
+              <thead>
+                <tr className="text-left text-[11px] font-semibold uppercase tracking-wide text-gray-400" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                  <th className="px-6 py-2.5 font-semibold">Client / Property</th>
+                  <th className="px-3 py-2.5 font-semibold">Appointment</th>
+                  <th className="px-3 py-2.5 font-semibold">Photographer</th>
+                  {canViewPricing && <th className="px-3 py-2.5 font-semibold text-right">Total</th>}
+                  <th className="px-3 py-2.5 font-semibold">Payment</th>
+                  <th className="px-3 py-2.5 font-semibold">Status</th>
+                  <th className="px-6 py-2.5 font-semibold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((b) => {
+                  const wfStatus = resolveWorkflowStatus(b);
+                  const dateRaw  = b.shootDate || b.preferredDate;
+                  const dateStr  = dateRaw
+                    ? new Date(dateRaw + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                    : "No date";
+                  const timeStr  = b.shootTime || (b.preferredTime && !["flexible","morning","afternoon"].includes(b.preferredTime) ? b.preferredTime : "");
+                  const pm = paymentMeta(b);
+                  return (
+                    <tr key={b.id} className="align-middle hover:bg-[rgb(15_23_42_/_0.022)] transition-colors" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                      <td className="px-6 py-3 max-w-[280px]">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-semibold text-[#0F172A] truncate">{b.clientName}</p>
+                          {b.source === "manual" && (
+                            <span className="text-[10px] px-1.5 py-0.5 bg-gray-100 text-gray-500 rounded">manual</span>
+                          )}
+                          {b.hidden && (
+                            <span className="text-[10px] px-1.5 py-0.5 bg-gray-200 text-gray-600 rounded">hidden</span>
+                          )}
                         </div>
+                        <p className="text-[13px] text-gray-500 truncate">{b.fullAddress || b.address || "No address"}</p>
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <p className="text-[#0F172A]">{dateStr}</p>
+                        {timeStr && <p className="text-[13px] text-gray-500">{timeStr}</p>}
+                      </td>
+                      <td className="px-3 py-3 text-[13px] text-gray-500 max-w-[150px] truncate">
+                        {b.photographerName || <span className="text-gray-300">Unassigned</span>}
+                      </td>
+                      {canViewPricing && (
+                        <td className="px-3 py-3 text-right font-semibold text-[#0F172A] whitespace-nowrap">
+                          ${(b.totalPrice || 0).toLocaleString()}
+                        </td>
                       )}
+                      <td className="px-3 py-3">
+                        <span className={`text-xs px-2.5 py-1 rounded-full font-medium whitespace-nowrap border ${pm.cls}`}>
+                          {pm.label}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3">
+                        <WorkflowStatusBadge status={wfStatus} size="xs" />
+                      </td>
+                      <td className="px-6 py-3">
+                        <div className="flex items-center justify-end gap-2">
+                          {bookingActions(b)}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            {/* ── Mobile cards ──────────────────────────────────────────────── */}
+            <div className="lg:hidden">
+              {filtered.map((b) => {
+                const wfStatus = resolveWorkflowStatus(b);
+                const dateRaw  = b.shootDate || b.preferredDate;
+                const dateStr  = dateRaw
+                  ? new Date(dateRaw + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                  : "No date";
+                const timeStr  = b.shootTime || (b.preferredTime && !["flexible","morning","afternoon"].includes(b.preferredTime) ? b.preferredTime : "");
+                const pm = paymentMeta(b);
+                return (
+                  <div key={b.id} className="px-4 py-4 space-y-3" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                          <p className="text-sm font-semibold text-[#0F172A] truncate">{b.clientName}</p>
+                          {b.source === "manual" && (
+                            <span className="text-[10px] px-1.5 py-0.5 bg-gray-100 text-gray-500 rounded">manual</span>
+                          )}
+                          {b.hidden && (
+                            <span className="text-[10px] px-1.5 py-0.5 bg-gray-200 text-gray-600 rounded">hidden</span>
+                          )}
+                        </div>
+                        <p className="text-[13px] text-gray-500 break-words">{b.fullAddress || b.address || "No address"}</p>
+                      </div>
                       <WorkflowStatusBadge status={wfStatus} size="xs" />
                     </div>
-                    {/* action buttons — split full-width on mobile, inline on desktop */}
-                    <div className="flex gap-2 order-2 sm:order-none">
-                      {b.hidden && canCreateBookings && (
-                        <button onClick={() => unhideBooking(b.id)}
-                          className="flex-1 sm:flex-none text-center text-sm font-medium text-gray-600 border border-gray-300 hover:bg-gray-50 px-3 py-2.5 sm:py-1.5 rounded-lg whitespace-nowrap transition-colors">
-                          Unhide
-                        </button>
-                      )}
-                      {canCreateBookings && (
-                        <Link href={`/dashboard/bookings/${b.id}/edit`}
-                          className="flex-1 sm:flex-none text-center text-sm font-medium text-[#3486cf] border border-[#3486cf]/25 hover:bg-[#3486cf]/5 px-3 py-2.5 sm:py-1.5 rounded-lg whitespace-nowrap transition-colors">
-                          Edit Booking
-                        </Link>
-                      )}
-                      {b.isListing === false ? (
-                        <button
-                          onClick={() => createListing(b.id)}
-                          disabled={creatingListing === b.id}
-                          className="flex-1 sm:flex-none text-center text-sm font-medium text-white bg-amber-500 hover:bg-amber-600 px-3 py-2.5 sm:py-1.5 rounded-lg whitespace-nowrap transition-colors disabled:opacity-60">
-                          {creatingListing === b.id ? "Creating…" : "Create Listing"}
-                        </button>
-                      ) : (
-                        <Link href={`/dashboard/listings/${b.id}`}
-                          className="flex-1 sm:flex-none text-center text-sm font-medium text-white bg-[#3486cf] hover:bg-[#2a72b8] px-3 py-2.5 sm:py-1.5 rounded-lg whitespace-nowrap transition-colors">
-                          Open Listing
-                        </Link>
-                      )}
+
+                    <div className="flex items-center justify-between gap-3 text-[13px]">
+                      <div className="text-gray-500 min-w-0">
+                        <p className="text-[#0F172A]">{dateStr}{timeStr ? ` · ${timeStr}` : ""}</p>
+                        <p className="truncate">📷 {b.photographerName || "Unassigned"}</p>
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        {canViewPricing && (
+                          <p className="text-sm font-semibold text-[#0F172A]">${(b.totalPrice || 0).toLocaleString()}</p>
+                        )}
+                        <span className={`inline-block mt-0.5 text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap border ${pm.cls}`}>
+                          {pm.label}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2">
+                      {bookingActions(b, { stack: true })}
                     </div>
                   </div>
-                </div>
-              );
-            })}
-            {hasMore && (
-              <div className="px-6 py-4 flex justify-center" style={{ borderTop: "1px solid var(--border-subtle)" }}>
+                );
+              })}
+            </div>
+
+            {/* Footer: load more + Export CSV (secondary utility, kept out of the header) */}
+            <div className="px-4 sm:px-6 py-3 flex flex-col sm:flex-row items-center justify-between gap-3" style={{ borderTop: "1px solid var(--border-subtle)" }}>
+              {hasMore ? (
                 <button onClick={handleLoadMore} disabled={loadingMore}
-                  className="px-6 py-2 text-sm font-semibold rounded-xl border transition-colors"
+                  className="w-full sm:w-auto px-6 py-2 text-sm font-semibold rounded-lg border transition-colors"
                   style={{ background: "#fff", border: "1px solid var(--border)", color: loadingMore ? "#94A3B8" : "#0F172A" }}>
                   {loadingMore ? "Loading…" : "Load more bookings"}
                 </button>
-              </div>
-            )}
+              ) : <span className="hidden sm:block" />}
+              {bookings.length > 0 && (
+                <button onClick={exportBookingsCSV}
+                  className="w-full sm:w-auto sm:ml-auto text-sm font-medium text-gray-500 hover:text-[#0F172A] border border-gray-200 hover:border-gray-300 px-4 py-2 rounded-lg transition-colors flex items-center justify-center gap-1.5">
+                  ↓ Export CSV
+                </button>
+              )}
+            </div>
           </div>
         )
       )}
