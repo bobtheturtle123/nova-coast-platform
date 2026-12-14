@@ -147,12 +147,37 @@ function AutocompleteInput({ value, onChange, onSelect, suggestions, placeholder
 function SectionHeader({ num, title, action }) {
   return (
     <div className="flex items-center justify-between mb-4 gap-3">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#3486cf]/10 text-[#3486cf] text-xs font-bold flex-shrink-0">{num}</span>
-        <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide truncate">{title}</h2>
+      <div className="flex items-center gap-3 min-w-0">
+        <span className="inline-flex items-center justify-center w-[25px] h-[25px] rounded-[7px] bg-[#f1f7fd] border border-[#dbe8f5] text-[#3479b2] text-xs font-bold flex-shrink-0">{num}</span>
+        <h2 className="font-semibold text-[var(--text-primary)] text-[17px] leading-tight truncate">{title}</h2>
       </div>
       {action}
     </div>
+  );
+}
+
+// Header text-link action ("+ Add co-agent", "+ Add services", …).
+function HeaderLink({ onClick, children }) {
+  return (
+    <button type="button" onClick={onClick}
+      className="text-sm font-semibold text-[#3486cf] hover:text-[#2a6dab] hover:underline flex-shrink-0 min-h-[44px] sm:min-h-0 px-1">
+      {children}
+    </button>
+  );
+}
+
+// Collapsible optional section (Notes, Service agreement).
+function OptionalSummary({ title, badge }) {
+  return (
+    <summary className="flex items-center justify-between cursor-pointer list-none select-none gap-3 min-h-[44px]">
+      <div className="flex items-center gap-3 min-w-0">
+        <span className="inline-flex items-center justify-center w-[25px] h-[25px] rounded-[7px] bg-gray-50 border border-gray-200 text-gray-400 flex-shrink-0">
+          <svg className="nb-chev transition-transform" width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </span>
+        <h2 className="font-semibold text-[var(--text-primary)] text-[17px] leading-tight truncate">{title}</h2>
+      </div>
+      <span className="text-xs text-gray-400 font-medium flex-shrink-0">{badge}</span>
+    </summary>
   );
 }
 
@@ -848,27 +873,37 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
   );
 
   return (
-    <div className="p-6 max-w-6xl">
-      <div className="flex items-center gap-3 mb-6">
-        <Link href={backHref} className="text-sm text-gray-400 hover:text-[#3486cf]">{backLabel}</Link>
-        <span className="text-gray-300">/</span>
-        <h1 className="page-title">{pageTitle}</h1>
+    <div className="nb-v2 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 lg:pt-[30px] pb-28 xl:pb-[30px]">
+      <div className="mb-6 max-w-[760px] xl:max-w-none mx-auto">
+        <div className="flex items-center gap-2 text-sm text-gray-400 mb-1.5">
+          <Link href={backHref} className="hover:text-[#3486cf] inline-flex items-center min-h-[32px]">{backLabel}</Link>
+          <span className="text-gray-300">/</span>
+          <span className="text-gray-500">{pageTitle}</span>
+        </div>
+        <h1 className="text-[26px] sm:text-[28px] font-semibold leading-tight text-[var(--text-primary)]">{pageTitle}</h1>
+        <p className="text-sm text-gray-500 mt-1">
+          {isEdit ? "Update the booking details. Pricing recalculates as you edit." : "Create a booking for a client. Pricing updates as you add services."}
+        </p>
       </div>
 
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-xl mb-6">{error}</div>
+        <div className="bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-xl mb-6 max-w-[760px] xl:max-w-none mx-auto">{error}</div>
       )}
 
       <form onSubmit={handleSubmit}>
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.8fr)_minmax(320px,1fr)] gap-6 items-start">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)] gap-6 items-start max-w-[760px] xl:max-w-none mx-auto">
 
           {/* ── LEFT: Client, Property, Services ─────────────────── */}
           <div className="space-y-4">
 
             {/* Client / Agent */}
             <div className="card">
-              <SectionHeader num={1} title="Client Information" />
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <SectionHeader num={1} title="Client information" action={
+                <HeaderLink onClick={() => setForm((f) => ({ ...f, additionalClients: [...(f.additionalClients || []), { name: "", email: "", phone: "" }] }))}>
+                  + Add co-agent
+                </HeaderLink>
+              } />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <AutocompleteInput
                   label="Name" required
                   value={form.clientName}
@@ -922,21 +957,12 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
 
               {/* Additional agents on this order — each gets the booking
                   confirmation + update emails and their own portal/gallery link. */}
+              {(form.additionalClients || []).length === 0 ? (
+                <p className="text-[13px] text-gray-400 mt-3">Co-listing agents can receive booking emails and gallery access.</p>
+              ) : (
               <div className="mt-4 pt-4 border-t border-gray-100">
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Additional Agents</label>
-                  <button
-                    type="button"
-                    onClick={() => setForm((f) => ({ ...f, additionalClients: [...(f.additionalClients || []), { name: "", email: "", phone: "" }] }))}
-                    className="text-xs font-semibold text-[#3486cf] hover:underline"
-                  >
-                    + Add agent
-                  </button>
-                </div>
-                {(form.additionalClients || []).length === 0 ? (
-                  <p className="text-xs text-gray-400">Add co-listing agents to share the booking emails and gallery access.</p>
-                ) : (
-                  <div className="space-y-2">
+                <p className="label-field">Co-agents</p>
+                  <div className="space-y-3">
                     {(form.additionalClients || []).map((ac, idx) => (
                       <div key={idx} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-2 items-start">
                         <AutocompleteInput
@@ -970,25 +996,25 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                         <button
                           type="button"
                           onClick={() => setForm((f) => ({ ...f, additionalClients: f.additionalClients.filter((_, i) => i !== idx) }))}
-                          className="text-gray-400 hover:text-red-500 px-2 py-2 text-sm"
-                          aria-label="Remove agent"
+                          className="text-gray-400 hover:text-red-500 w-11 h-11 inline-flex items-center justify-center text-sm justify-self-end"
+                          aria-label="Remove co-agent"
                         >
                           ✕
                         </button>
                       </div>
                     ))}
                   </div>
-                )}
               </div>
+              )}
             </div>
 
             {/* Property */}
             <div className="card">
-              <SectionHeader num={2} title="Property Details" />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="sm:col-span-2">
+              <SectionHeader num={2} title="Property details" />
+              <div className="grid grid-cols-2 min-[1380px]:grid-cols-[1fr_1.35fr_1fr_.8fr_1fr] gap-4">
+                <div className="col-span-2 min-[1380px]:col-span-5">
                   <PlacesAutocomplete
-                    label="Street Address" required
+                    label="Street address" required
                     value={form.address}
                     onChange={(v) => {
                       setForm((f) => ({ ...f, address: v }));
@@ -1010,7 +1036,7 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                   />
                 </div>
                 <div>
-                  <label className="label-field">Unit / Suite</label>
+                  <label className="label-field">Unit / suite</label>
                   <input type="text" value={form.unit} onChange={set("unit")} className="input-field w-full" placeholder="Apt 4B" />
                 </div>
                 <div>
@@ -1025,12 +1051,10 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                   <label className="label-field">ZIP</label>
                   <input type="text" value={form.zip} onChange={set("zip")} className="input-field w-full" maxLength={5} />
                 </div>
-                <div>
-                  <label className="label-field">
-                    Square Footage
-                    {tier && <span className="text-xs text-[#3486cf] font-normal ml-1">({tier} tier)</span>}
-                  </label>
+                <div className="col-span-2 sm:col-span-1 min-[1380px]:col-span-1">
+                  <label className="label-field whitespace-nowrap">Square footage</label>
                   <input type="number" value={form.sqft} onChange={set("sqft")} className="input-field w-full" placeholder="2400" />
+                  {tier && <p className="text-xs text-[#3486cf] mt-1">{tier} tier pricing</p>}
                 </div>
               </div>
 
@@ -1043,10 +1067,11 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                 <p className="mt-2 text-xs text-green-600">Zone: {serviceArea.zoneName}</p>
               )}
               {travelFee != null && travelFee.miles > 0 && (
-                <div className={`mt-3 rounded-lg px-4 py-3 text-sm border ${travelFee.travelFee > 0 ? "bg-blue-50 border-blue-200 text-blue-800" : "bg-gray-50 border-gray-200 text-gray-600"}`}>
+                <div className={`mt-4 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] border ${travelFee.travelFee > 0 ? "bg-blue-50 border-blue-200 text-blue-800" : "bg-gray-50 border-gray-200 text-gray-600"}`}>
+                  <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" className="flex-shrink-0"><path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a2 2 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                   {travelFee.travelFee > 0
-                    ? <>Estimated travel fee: <strong>${travelFee.travelFee}</strong> ({travelFee.miles} mi). Add as a custom line item if needed.</>
-                    : <>Travel: <strong>{travelFee.miles} mi</strong> — within free radius, no travel fee.</>
+                    ? <span>Est. travel fee <strong>${travelFee.travelFee}</strong> · {travelFee.miles} mi — add as a custom item if needed</span>
+                    : <span>{travelFee.miles} mi · within free radius, no travel fee</span>
                   }
                 </div>
               )}
@@ -1060,52 +1085,58 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
               const hasSelection  = selectedPkg || selectedSvcs.length > 0 || selectedAddns.length > 0;
               return (
                 <div className="card">
-                  <SectionHeader num={3} title="Services" action={
-                    <button type="button" onClick={() => { setServicesSearch(""); setShowServicesModal(true); }}
-                      className="text-xs font-medium text-[#3486cf] hover:text-[#2a6dab] transition-colors flex items-center gap-1 flex-shrink-0">
-                      <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 105 11a6 6 0 0012 0z"/>
-                      </svg>
-                      Browse all
-                    </button>
-                  } />
+                  <SectionHeader num={3} title="Services" action={hasSelection ? (
+                    <HeaderLink onClick={() => { setServicesSearch(""); setShowServicesModal(true); }}>+ Add services</HeaderLink>
+                  ) : null} />
 
                   {hasSelection ? (
-                    <div className="flex flex-wrap gap-2">
+                    <div className="divide-y divide-gray-100 border border-gray-100 rounded-lg">
                       {selectedPkg && (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg bg-[#3486cf]/10 text-[#3486cf] border border-[#3486cf]/20">
-                          {selectedPkg.name}
+                        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                          <div className="min-w-0">
+                            <p className="text-[15px] font-medium text-[var(--text-primary)] truncate">{selectedPkg.name}</p>
+                            <p className="text-xs text-gray-400">Package</p>
+                          </div>
                           <button type="button" onClick={() => setForm((f) => ({ ...f, packageId: "" }))}
-                            className="hover:text-[#1e5a8a] transition-colors leading-none">×</button>
-                        </span>
+                            aria-label={`Remove ${selectedPkg.name}`}
+                            className="w-11 h-11 -mr-2 inline-flex items-center justify-center text-gray-400 hover:text-red-500 flex-shrink-0">✕</button>
+                        </div>
                       )}
                       {selectedSvcs.map((s) => (
-                        <span key={s.id} className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg bg-[#3486cf] text-white">
-                          {s.name}
+                        <div key={s.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                          <div className="min-w-0">
+                            <p className="text-[15px] font-medium text-[var(--text-primary)] truncate">{s.name}</p>
+                            <p className="text-xs text-gray-400">Service</p>
+                          </div>
                           <button type="button" onClick={() => toggleService(s.id)}
-                            className="hover:opacity-70 transition-opacity leading-none">×</button>
-                        </span>
+                            aria-label={`Remove ${s.name}`}
+                            className="w-11 h-11 -mr-2 inline-flex items-center justify-center text-gray-400 hover:text-red-500 flex-shrink-0">✕</button>
+                        </div>
                       ))}
                       {selectedAddns.map((a) => (
-                        <span key={a.id} className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 border border-amber-200">
-                          {a.name}
+                        <div key={a.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                          <div className="min-w-0">
+                            <p className="text-[15px] font-medium text-[var(--text-primary)] truncate">{a.name}</p>
+                            <p className="text-xs text-gray-400">Add-on</p>
+                          </div>
                           <button type="button" onClick={() => toggleAddon(a.id)}
-                            className="hover:opacity-70 transition-opacity leading-none">×</button>
-                        </span>
+                            aria-label={`Remove ${a.name}`}
+                            className="w-11 h-11 -mr-2 inline-flex items-center justify-center text-gray-400 hover:text-red-500 flex-shrink-0">✕</button>
+                        </div>
                       ))}
-                      <button type="button" onClick={() => { setServicesSearch(""); setShowServicesModal(true); }}
-                        className="text-xs px-2.5 py-1 rounded-lg border border-dashed border-gray-300 text-gray-400 hover:border-[#3486cf]/50 hover:text-[#3486cf] transition-colors">
-                        + Add more
-                      </button>
                     </div>
                   ) : (
-                    <button type="button" onClick={() => { setServicesSearch(""); setShowServicesModal(true); }}
-                      className="w-full flex items-center justify-center gap-2 p-4 rounded-xl border-2 border-dashed border-gray-200 text-gray-400 hover:border-[#3486cf]/40 hover:text-[#3486cf] transition-colors text-sm">
-                      <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4"/>
-                      </svg>
-                      Select package or services
-                    </button>
+                    <div className="rounded-xl border-2 border-dashed border-gray-200 px-5 py-7 text-center">
+                      <p className="text-[15px] font-semibold text-[var(--text-primary)]">Select a package or services</p>
+                      <p className="text-[13px] text-gray-500 mt-1 mb-4">Pricing updates as you add services.</p>
+                      <button type="button" onClick={() => { setServicesSearch(""); setShowServicesModal(true); }}
+                        className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-lg bg-[#3486cf] hover:bg-[#2a6dab] text-white text-[15px] font-semibold shadow-sm transition-colors">
+                        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4"/>
+                        </svg>
+                        Add Services
+                      </button>
+                    </div>
                   )}
                 </div>
               );
@@ -1287,7 +1318,9 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
 
             {/* Schedule — section 4 (now part of the form column) */}
             <div className="card">
-              <SectionHeader num={4} title="Schedule" />
+              <SectionHeader num={4} title="Schedule" action={
+                <HeaderLink onClick={() => openApptPopup("new")}>+ Add appointment</HeaderLink>
+              } />
 
               <button type="button" onClick={() => setShowSchedulePopup(true)}
                 className="w-full text-left flex items-center justify-between p-3 rounded-xl border border-gray-200 hover:border-[#3486cf]/50 hover:bg-gray-50 transition-colors mb-4">
@@ -1306,7 +1339,10 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                       )}
                     </>
                   ) : (
-                    <p className="text-sm text-gray-400">No date selected</p>
+                    <>
+                      <p className="text-[15px] font-medium text-gray-700">Choose date &amp; time</p>
+                      <p className="text-xs text-gray-400 mt-0.5">No date selected</p>
+                    </>
                   )}
                 </div>
                 <span className="text-xs font-medium text-[#3486cf] flex-shrink-0 ml-3">
@@ -1343,11 +1379,7 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                   </button>
                 );
               })}
-              <button type="button"
-                onClick={() => openApptPopup("new")}
-                className="w-full text-sm text-[#3486cf] border border-dashed border-[#3486cf]/30 px-3 py-2.5 rounded-xl hover:bg-[#3486cf]/5 transition-colors mb-4 font-medium">
-                + Add Another Appointment
-              </button>
+              {form.additionalAppointments.length > 0 && <div className="mb-4" />}
 
               {/* Solo plan: self-assign only */}
               {getPlan(tenantPlan).teamSeats === 1 && (
@@ -1510,30 +1542,18 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
 
             {/* Optional — Notes (collapsible, beneath Schedule) */}
             <details className="card">
-              <summary className="flex items-center justify-between cursor-pointer list-none select-none gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-gray-100 text-gray-400 text-xs font-bold flex-shrink-0">＋</span>
-                  <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide truncate">Notes</h2>
-                </div>
-                <span className="text-[10px] text-gray-400 font-medium uppercase tracking-wide flex-shrink-0">Optional</span>
-              </summary>
+              <OptionalSummary title="Notes" badge={form.notes ? "Added" : "Optional"} />
               <div className="mt-3">
                 <textarea value={form.notes} onChange={set("notes")} rows={3}
                   placeholder="Special instructions, access notes, lockbox code, etc."
-                  className="input-field w-full text-sm" />
+                  className="input-field w-full" />
               </div>
             </details>
 
             {/* Optional — Service Agreement (collapsible, create only) */}
             {!isEdit && catalog?.bookingConfig?.serviceAgreement?.enabled && catalog.bookingConfig.serviceAgreement.text && (
               <details className="card" open={contractSigned}>
-                <summary className="flex items-center justify-between cursor-pointer list-none select-none gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-gray-100 text-gray-400 text-xs font-bold flex-shrink-0">＋</span>
-                    <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide truncate">Service Agreement</h2>
-                  </div>
-                  <span className="text-[10px] text-gray-400 font-medium uppercase tracking-wide flex-shrink-0">{contractSigned ? "Signed" : "Optional — can skip"}</span>
-                </summary>
+                <OptionalSummary title="Service agreement" badge={contractSigned ? "Signed" : "Optional"} />
                 <div className="mt-3">
                   {contractSigned ? (
                     <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3 flex items-center justify-between gap-3">
@@ -1557,13 +1577,13 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                           value={contractSignerName}
                           onChange={(e) => setContractSignerName(e.target.value)}
                           placeholder="Full name to sign"
-                          className="input-field flex-1 text-sm"
+                          className="input-field flex-1 min-w-0"
                         />
                         <button
                           type="button"
                           disabled={!contractSignerName.trim()}
                           onClick={() => contractSignerName.trim() && setContractSigned(true)}
-                          className="btn-primary px-4 py-2 text-sm whitespace-nowrap disabled:opacity-40"
+                          className="btn-primary px-5 min-h-[44px] text-sm whitespace-nowrap disabled:opacity-40"
                         >
                           Sign
                         </button>
@@ -1586,53 +1606,89 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
           </div>
 
           {/* ── RIGHT: Booking summary (sticky) ──────────────── */}
-          <aside className="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
-            <div className="card">
-              <h2 className="font-semibold text-[#0F172A] text-sm uppercase tracking-wide mb-4">Booking Summary</h2>
-              {(form.packageId || form.serviceIds.length > 0 || form.addonIds.length > 0 || form.customLineItems.length > 0) ? (
-                <div className="bg-gray-50 rounded-lg p-3 mb-4 space-y-1 text-sm">
-                  {pricing.base > 0 && (
-                    <div className="flex justify-between text-[#0F172A]">
-                      <span>{form.packageId ? (catalog.packages.find((p) => p.id === form.packageId)?.name || "Package") : "Services"}</span>
-                      <span>{formatPrice(pricing.base)}</span>
-                    </div>
-                  )}
-                  {pricing.addonTotal > 0 && (
-                    <div className="flex justify-between text-[#0F172A]">
-                      <span>Add-ons</span><span>{formatPrice(pricing.addonTotal)}</span>
-                    </div>
-                  )}
-                  {form.customLineItems.map((item, i) => (
-                    <div key={i} className="flex justify-between text-[#0F172A]">
-                      <span>{item.label}</span>
-                      <div className="flex items-center gap-2">
-                        <span>{formatPrice(item.price)}</span>
-                        <button type="button" onClick={() => removeCustomItem(i)} className="text-red-400 hover:text-red-600 text-xs">✕</button>
-                      </div>
-                    </div>
-                  ))}
-                  {promoDiscount > 0 && (
-                    <div className="flex justify-between text-emerald-600">
-                      <span>Promo {promo?.code ? `(${promo.code})` : ""}</span>
-                      <span>−{formatPrice(promoDiscount)}</span>
-                    </div>
-                  )}
-                  <div className="border-t border-gray-200 pt-2 mt-2 flex justify-between font-semibold text-[#0F172A]">
-                    <span>Total</span>
-                    <span className="text-[#3486cf]">{formatPrice(discountedTotal)}</span>
-                  </div>
+          {(() => {
+            const selPkg   = catalog.packages.find((p) => p.id === form.packageId);
+            const selSvcs  = catalog.services.filter((sv) => form.serviceIds.includes(sv.id));
+            const selAdds  = catalog.addons.filter((ad) => form.addonIds.includes(ad.id));
+            const hasItems = !!selPkg || selSvcs.length > 0 || selAdds.length > 0 || form.customLineItems.length > 0;
+            const itemRow  = (key, label, sub, amount, onRemove) => (
+              <div key={key} className="flex items-start justify-between gap-3 py-1">
+                <div className="min-w-0">
+                  <p className="text-sm text-[var(--text-primary)] leading-snug break-words">{label}</p>
+                  {sub && <p className="text-xs text-gray-400">{sub}</p>}
                 </div>
-              ) : (
-                <p className="text-xs text-gray-400 mb-4">Select services to auto-calculate.</p>
-              )}
+                <div className="flex items-start gap-0.5 flex-shrink-0 -mr-2">
+                  <span className="text-sm text-[var(--text-primary)] tabular-nums leading-snug">{formatPrice(amount)}</span>
+                  {onRemove && (
+                    <button type="button" onClick={onRemove} aria-label={`Remove ${label}`}
+                      className="w-7 h-7 -mt-1 inline-flex items-center justify-center text-gray-300 hover:text-red-500 text-xs">✕</button>
+                  )}
+                </div>
+              </div>
+            );
+            const travelAmt     = travelFee?.travelFee > 0 ? Number(travelFee.travelFee) : 0;
+            const travelAdded   = form.customLineItems.some((i) => /^travel fee/i.test(i.label || ""));
+            const missing = [];
+            if (!form.clientName)  missing.push("client name");
+            if (!form.clientEmail) missing.push("client email");
+            if (!form.address)     missing.push("property address");
+            const needsSave = !!(form.clientName && form.clientEmail && !clientIsKnown && !clientSaved);
+            const ready     = missing.length === 0 && !needsSave;
+            const submitLabel = saving
+              ? (isEdit ? "Saving…" : "Creating…")
+              : isEdit ? "Save Changes" : "Create Booking";
+            const hint = saving ? (isEdit ? "Saving changes…" : "Creating booking…")
+              : missing.length ? `Add ${missing.join(", ")} to continue.`
+              : needsSave ? "Save the new customer (Client information) to continue."
+              : !hasItems ? "Ready — no services selected yet."
+              : "Ready to " + (isEdit ? "save." : "create.");
+            return (
+          <aside className="xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto">
+            <div className="card">
+              <h2 className="font-semibold text-[var(--text-primary)] text-[17px] mb-3">Booking summary</h2>
 
-              {/* Promo code — expandable; opens automatically when one is applied. */}
-              <details className="mb-3 border border-gray-100 rounded-lg px-3 py-2" open={!!promo}>
-                <summary className="text-xs font-medium text-gray-500 uppercase tracking-wide cursor-pointer list-none select-none flex items-center justify-between">
-                  <span>Promo Code</span>
-                  <span className="text-[#3486cf] text-sm leading-none">＋</span>
+              {/* Line items */}
+              <div className="pb-3 border-b border-gray-100">
+                {!hasItems && <p className="text-sm text-gray-400 py-1.5">No services selected yet.</p>}
+                {selPkg && itemRow(`p-${selPkg.id}`, selPkg.name, "Package", getItemPrice(selPkg, pricing.tier), () => setForm((f) => ({ ...f, packageId: "" })))}
+                {selSvcs.map((sv) => itemRow(`s-${sv.id}`, sv.name, null, getItemPrice(sv, pricing.tier), () => toggleService(sv.id)))}
+                {selAdds.map((ad) => itemRow(`a-${ad.id}`, ad.name, "Add-on", getItemPrice(ad, pricing.tier), () => toggleAddon(ad.id)))}
+                {form.customLineItems.map((item, i) => itemRow(`c-${i}`, item.label, "Custom item", Number(item.price) || 0, () => removeCustomItem(i)))}
+              </div>
+
+              {/* Totals */}
+              <div className="py-3 space-y-1.5 text-sm">
+                <div className="flex justify-between text-gray-600">
+                  <span>Subtotal</span><span className="tabular-nums">{formatPrice(pricing.total)}</span>
+                </div>
+                <div className="flex justify-between items-center gap-2 text-gray-600">
+                  <span>Travel fee</span>
+                  {travelAmt > 0 && !travelAdded ? (
+                    <span className="flex items-center gap-2">
+                      <span className="text-xs text-gray-400">est. {formatPrice(travelAmt)}</span>
+                      <button type="button"
+                        onClick={() => setForm((f) => ({ ...f, customLineItems: [...f.customLineItems, { label: `Travel fee (${travelFee.miles} mi)`, price: travelAmt }] }))}
+                        className="text-xs font-semibold text-[#3486cf] hover:underline">+ Add</button>
+                    </span>
+                  ) : (
+                    <span className="tabular-nums">{travelAdded ? "In items" : formatPrice(0)}</span>
+                  )}
+                </div>
+                {promoDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-600">
+                    <span>Discount {promo?.code ? `(${promo.code})` : ""}</span>
+                    <span className="tabular-nums">−{formatPrice(promoDiscount)}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Promo code — collapsed; opens automatically when one is applied. */}
+              <details className="border-t border-gray-100" open={!!promo}>
+                <summary className="flex items-center justify-between cursor-pointer list-none select-none min-h-[44px] text-sm font-medium text-gray-600">
+                  <span>Promo code</span>
+                  <svg className="nb-chev transition-transform text-gray-400" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7"/></svg>
                 </summary>
-                <div className="mt-2">
+                <div className="pb-3">
                 {promo ? (
                   <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
                     <span className="text-sm font-medium text-emerald-800">
@@ -1648,9 +1704,9 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                     <input type="text" value={promoInput}
                       onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
                       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyPromo(); } }}
-                      placeholder="Code" className="input-field flex-1 text-sm uppercase" />
+                      placeholder="Code" className="input-field flex-1 min-w-0 uppercase" />
                     <button type="button" onClick={applyPromo} disabled={promoLoading || !promoInput.trim()}
-                      className="btn-outline px-3 py-2 text-sm flex-shrink-0 disabled:opacity-40">
+                      className="btn-outline px-4 min-h-[44px] text-sm flex-shrink-0 disabled:opacity-40">
                       {promoLoading ? "…" : "Apply"}
                     </button>
                   </div>
@@ -1660,55 +1716,76 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                 )}
                 </div>
               </details>
-              <details className="mb-3 border border-gray-100 rounded-lg px-3 py-2">
-                <summary className="text-xs font-medium text-gray-500 uppercase tracking-wide cursor-pointer list-none select-none flex items-center justify-between">
-                  <span>Add Custom Item</span>
-                  <span className="text-[#3486cf] text-sm leading-none">＋</span>
+              <details className="border-t border-gray-100">
+                <summary className="flex items-center justify-between cursor-pointer list-none select-none min-h-[44px] text-sm font-medium text-gray-600">
+                  <span>Add custom item</span>
+                  <svg className="nb-chev transition-transform text-gray-400" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7"/></svg>
                 </summary>
-                <div className="mt-2">
-                <div className="flex gap-2">
+                <div className="pb-3 flex gap-2">
                   <input type="text" value={newItem.label} onChange={(e) => setNewItem((n) => ({ ...n, label: e.target.value }))}
-                    placeholder="Description" className="input-field flex-1 text-sm" />
+                    placeholder="Description" className="input-field flex-1 min-w-0" />
                   <input type="number" value={newItem.price} onChange={(e) => setNewItem((n) => ({ ...n, price: e.target.value }))}
-                    placeholder="$" className="input-field w-20 text-sm" min="0" step="0.01" />
-                  <button type="button" onClick={addCustomItem} className="btn-outline px-3 py-2 text-sm flex-shrink-0">+ Add</button>
-                </div>
+                    placeholder="$" className="input-field !w-24 flex-shrink-0" min="0" step="0.01" />
+                  <button type="button" onClick={addCustomItem} className="btn-outline px-3 min-h-[44px] text-sm flex-shrink-0">Add</button>
                 </div>
               </details>
-              <div className="flex items-center gap-2 mt-4 pt-1">
-                <input type="checkbox" id="depositPaid" checked={form.depositPaid}
-                  onChange={(e) => setForm((f) => ({ ...f, depositPaid: e.target.checked }))} />
-                <label htmlFor="depositPaid" className="text-sm text-[#0F172A] cursor-pointer">Deposit already paid</label>
+
+              {/* Booking total */}
+              <div className="border-t border-gray-100 pt-4 flex items-end justify-between gap-3">
+                <span className="text-sm font-medium text-gray-600 pb-1">Booking total</span>
+                <span className="text-[28px] leading-none font-semibold text-[var(--text-primary)] tabular-nums">{formatPrice(discountedTotal)}</span>
               </div>
 
-              {/* Confirmation + actions */}
-              <div className="border-t border-gray-100 mt-4 pt-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <input type="checkbox" id="sendNotif" checked={form.sendNotification}
+              {/* Options */}
+              <div className="mt-4 space-y-1">
+                <label htmlFor="depositPaid" className="flex items-center gap-3 min-h-[40px] cursor-pointer text-sm text-[var(--text-primary)]">
+                  <input type="checkbox" id="depositPaid" checked={form.depositPaid} className="w-[18px] h-[18px] accent-[#3486cf] flex-shrink-0"
+                    onChange={(e) => setForm((f) => ({ ...f, depositPaid: e.target.checked }))} />
+                  Deposit already paid
+                </label>
+                <label htmlFor="sendNotif" className="flex items-center gap-3 min-h-[40px] cursor-pointer text-sm text-[var(--text-primary)]">
+                  <input type="checkbox" id="sendNotif" checked={form.sendNotification} className="w-[18px] h-[18px] accent-[#3486cf] flex-shrink-0"
                     onChange={(e) => setForm((f) => ({ ...f, sendNotification: e.target.checked }))} />
-                  <label htmlFor="sendNotif" className="text-sm text-[#0F172A] cursor-pointer">
-                    {isEdit ? "Send update email to client" : "Send booking confirmation to client"}
-                  </label>
-                </div>
+                  {isEdit ? "Send update email to client" : "Send booking confirmation to client"}
+                </label>
                 {form.photographerEmail && !form.photographerTbd && (
-                  <p className="text-xs text-gray-400 mb-3">
+                  <p className="text-xs text-gray-400 pl-[30px]">
                     Photographer notified: <strong>{form.photographerEmail}</strong>
                   </p>
                 )}
-                <button type="submit" disabled={saving} className="btn-primary w-full py-3 text-sm">
-                  {saving
-                    ? (isEdit ? "Saving…" : "Creating…")
-                    : isEdit
-                      ? "Save Changes"
-                      : `Create Booking${discountedTotal > 0 ? ` · ${formatPrice(discountedTotal)}` : ""}`
-                  }
+              </div>
+
+              {/* Actions */}
+              <div id="nb-submit" className="mt-4">
+                <button type="submit" disabled={saving || !ready} aria-disabled={saving || !ready}
+                  className={`w-full min-h-[48px] rounded-lg text-[15px] font-semibold text-white transition-colors inline-flex items-center justify-center gap-2 ${
+                    ready && !saving ? "bg-[#3486cf] hover:bg-[#2a6dab] shadow-sm" : saving ? "bg-[#3486cf]/80 cursor-wait" : "bg-[#b5c9de] cursor-not-allowed"
+                  }`}>
+                  {saving && <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />}
+                  {submitLabel}
                 </button>
-                <Link href={backHref} className="block text-center text-sm text-gray-400 hover:text-gray-600 mt-3">
+                <p className={`text-xs text-center mt-2 ${ready || saving ? "text-gray-400" : "text-amber-700"}`} role="status">{hint}</p>
+                <Link href={backHref} className="flex items-center justify-center min-h-[44px] text-sm text-gray-500 hover:text-gray-800 mt-1">
                   Cancel
                 </Link>
               </div>
             </div>
+
+            {/* Mobile / tablet: keep Create Booking reachable while scrolling the form */}
+            <div className="xl:hidden fixed bottom-0 inset-x-0 md:left-[240px] z-30 bg-white/95 backdrop-blur border-t border-gray-200 px-4 py-3 flex items-center gap-3"
+              style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] text-gray-500 leading-none mb-1">Booking total</p>
+                <p className="text-lg font-semibold text-[var(--text-primary)] leading-none tabular-nums">{formatPrice(discountedTotal)}</p>
+              </div>
+              <button type="submit" disabled={saving || !ready}
+                className={`min-h-[44px] px-5 rounded-lg text-sm font-semibold text-white flex-shrink-0 ${ready && !saving ? "bg-[#3486cf] hover:bg-[#2a6dab]" : "bg-[#b5c9de]"}`}>
+                {submitLabel}
+              </button>
+            </div>
           </aside>
+            );
+          })()}
         </div>
       </form>
 

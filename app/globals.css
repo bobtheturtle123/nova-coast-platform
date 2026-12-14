@@ -883,3 +883,27 @@ html { scroll-behavior: smooth; }
   nav, aside, header, .print\:hidden { display: none !important; }
   #reports-print-area { padding: 0 !important; }
 }
+
+/* ── New/Edit Booking workspace (BookingForm) — V2 sizing, scoped ───────── */
+.nb-v2 .input-field {
+  min-height: 44px;
+  font-size: 15px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.nb-v2 textarea.input-field { min-height: 96px; }
+.nb-v2 .label-field {
+  font-size: 13px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+.nb-v2 .card { padding: 20px 24px; }
+.nb-v2 details > summary::-webkit-details-marker { display: none; }
+.nb-v2 details[open] > summary .nb-chev { transform: rotate(180deg); }
+@media (max-width: 640px) {
+  .nb-v2 .input-field { font-size: 16px; }
+  .nb-v2 .card { padding: 18px 16px; }
+}
