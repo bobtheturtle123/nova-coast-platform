@@ -1032,12 +1032,12 @@ export default function BookingsPage() {
             <table className="hidden lg:table w-full text-sm">
               <thead>
                 <tr className="text-left text-[11px] font-semibold uppercase tracking-wide text-gray-400" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-                  <th className="px-6 py-2.5 font-semibold">Client / Property</th>
-                  <th className="px-3 py-2.5 font-semibold">Appointment</th>
+                  <th className="px-6 py-2.5 font-semibold w-[34%]">Client / Property</th>
+                  <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Appointment</th>
                   <th className="px-3 py-2.5 font-semibold">Photographer</th>
-                  {canViewPricing && <th className="px-3 py-2.5 font-semibold text-right">Total</th>}
-                  <th className="px-3 py-2.5 font-semibold">Payment</th>
-                  <th className="px-3 py-2.5 font-semibold">Status</th>
+                  {canViewPricing && <th className="px-2 py-2.5 font-semibold text-right whitespace-nowrap">Total</th>}
+                  <th className="px-2 py-2.5 font-semibold whitespace-nowrap">Payment</th>
+                  <th className="px-2 py-2.5 font-semibold whitespace-nowrap">Status</th>
                   <th className="px-6 py-2.5 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
@@ -1051,10 +1051,10 @@ export default function BookingsPage() {
                   const timeStr  = formatApptTime(b.shootTime || (b.preferredTime && !["flexible","morning","afternoon"].includes(b.preferredTime) ? b.preferredTime : ""));
                   const pm = paymentMeta(b);
                   return (
-                    <tr key={b.id} className="align-middle hover:bg-[rgb(15_23_42_/_0.022)] transition-colors" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-                      <td className="px-6 py-3 max-w-[280px]">
+                    <tr key={b.id} className="align-top hover:bg-[rgb(15_23_42_/_0.022)] transition-colors" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                      <td className="px-6 py-3">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <p className="font-semibold text-[#0F172A] truncate">{b.clientName}</p>
+                          <p className="font-semibold text-[#0F172A] break-words">{b.clientName}</p>
                           {b.source === "manual" && (
                             <span className="text-[10px] px-1.5 py-0.5 bg-gray-100 text-gray-500 rounded">manual</span>
                           )}
@@ -1062,26 +1062,26 @@ export default function BookingsPage() {
                             <span className="text-[10px] px-1.5 py-0.5 bg-gray-200 text-gray-600 rounded">hidden</span>
                           )}
                         </div>
-                        <p className="text-[13px] text-gray-500 truncate" title={b.fullAddress || b.address || ""}>{b.fullAddress || b.address || "No address"}</p>
+                        <p className="text-[13px] text-gray-500 break-words">{b.fullAddress || b.address || "No address"}</p>
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
                         <p className="text-[#0F172A]">{dateStr}</p>
                         {timeStr && <p className="text-[13px] text-gray-500">{timeStr}</p>}
                       </td>
-                      <td className="px-3 py-3 text-[13px] text-gray-500 max-w-[150px] truncate">
-                        {b.photographerName || <span className="text-gray-300">Unassigned</span>}
+                      <td className="px-3 py-3 text-[13px] text-gray-500 break-words">
+                        {b.photographerName || b.photographerEmail || <span className="text-gray-300">Unassigned</span>}
                       </td>
                       {canViewPricing && (
-                        <td className="px-3 py-3 text-right font-semibold text-[#0F172A] whitespace-nowrap">
+                        <td className="px-2 py-3 text-right font-semibold text-[#0F172A] whitespace-nowrap">
                           ${(b.totalPrice || 0).toLocaleString()}
                         </td>
                       )}
-                      <td className="px-3 py-3">
+                      <td className="px-2 py-3">
                         <span className={`text-xs px-2.5 py-1 rounded-full font-medium whitespace-nowrap border ${pm.cls}`}>
                           {pm.label}
                         </span>
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-2 py-3">
                         <WorkflowStatusBadge status={wfStatus} size="sm" />
                       </td>
                       <td className="px-6 py-3">
@@ -1110,7 +1110,7 @@ export default function BookingsPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
-                          <p className="text-sm font-semibold text-[#0F172A] truncate">{b.clientName}</p>
+                          <p className="text-sm font-semibold text-[#0F172A] break-words">{b.clientName}</p>
                           {b.source === "manual" && (
                             <span className="text-[10px] px-1.5 py-0.5 bg-gray-100 text-gray-500 rounded">manual</span>
                           )}
@@ -1126,7 +1126,7 @@ export default function BookingsPage() {
                     <div className="flex items-center justify-between gap-3 text-[13px]">
                       <div className="text-gray-500 min-w-0">
                         <p className="text-[#0F172A]">{dateStr}{timeStr ? ` · ${timeStr}` : ""}</p>
-                        <p className="truncate">📷 {b.photographerName || "Unassigned"}</p>
+                        <p className="break-words">📷 {b.photographerName || b.photographerEmail || "Unassigned"}</p>
                       </div>
                       <div className="text-right flex-shrink-0">
                         {canViewPricing && (
