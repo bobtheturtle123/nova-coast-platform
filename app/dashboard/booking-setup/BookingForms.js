@@ -8,8 +8,8 @@ import { useDashboardPermissions } from "@/lib/dashboardPermissions";
  * Booking Forms — tailored public booking flows.
  *
  * Deliberately distinct from the Product Catalog: the catalog is a records list
- * with per-type accents, while Booking Forms use an indigo "flow" identity and
- * the editor is organized as the real customer booking journey (a vertical
+ * with per-type accents, while Booking Forms use a KyoriaOS-blue "flow" identity
+ * and the editor is organized as the real customer booking journey (a vertical
  * timeline: Details → Property → Services → Questions → Schedule → Checkout →
  * Share), not a tabbed record editor. Because the whole journey lives in one
  * scrolling form, unsaved edits persist as the user moves between stages.
@@ -19,8 +19,8 @@ import { useDashboardPermissions } from "@/lib/dashboardPermissions";
  * Delivery and is intentionally not duplicated here.
  */
 
-const ACCENT = "#4f46e5"; // indigo — the Booking Forms identity (distinct from catalog)
-const ACCENT_SOFT = "rgba(79,70,229,0.10)";
+const ACCENT = "#3486cf"; // KyoriaOS blue — the Booking Forms identity
+const ACCENT_SOFT = "rgba(52,134,207,0.10)";
 
 // ── Shared field styles ─────────────────────────────────────────────────────
 const labelStyle = { fontSize: 12, fontWeight: 600, color: "#0F172A", display: "block", marginBottom: 6 };
