@@ -270,7 +270,7 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
   return (
     <div className="modal-backdrop z-[60] p-0 sm:p-4">
       <div className="absolute inset-0" onClick={onClose} />
-      <div className="modal-card relative w-full max-w-[1080px] h-[100dvh] sm:h-[92vh] rounded-none sm:rounded-[18px] flex flex-col">
+      <div className="modal-card relative w-full max-w-[1320px] h-[100dvh] sm:h-[92vh] rounded-none sm:rounded-[18px] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between gap-4 px-4 sm:px-7 py-3.5 sm:py-4 flex-shrink-0 border-b border-gray-100" style={{ paddingTop: "max(0.875rem, env(safe-area-inset-top))" }}>
           <div className="flex items-center gap-3 min-w-0">
@@ -1202,32 +1202,167 @@ function exportProductsToCsv(items) {
   URL.revokeObjectURL(url);
 }
 
-// ─── Product row ──────────────────────────────────────────────────────────────
-function ProductRow({ item, type, extraInfo, onEdit, onToggleActive, onDuplicate, selectable, selected, onSelectToggle, reorderable, canMoveUp, canMoveDown, onMoveUp, onMoveDown, dragging, dropTarget, onDragStart, onDragEnterRow, onDropRow, onDragEndRow }) {
-  const tierVals = item.priceTiers ? Object.values(item.priceTiers).filter(v => v > 0) : [];
-  const optVals  = item.quantityOptions?.length ? item.quantityOptions.map((o) => Number(o.price)).filter((v) => v > 0) : [];
+// ─── Interactive pricing preview ──────────────────────────────────────────────
+// READ-ONLY. Renders the starting price for a product (adapting to its pricing
+// model) with a dotted underline + chevron when there's a tier/option breakdown
+// to show, then opens a viewport-aware popover (desktop hover/click) or bottom
+// sheet (mobile tap) listing every configured tier/option with its exact price.
+// Uses the item's real pricingConfig/tiers — never hardcoded ranges or amounts.
+function PricePreview({ item, type, pricingConfig, align = "right", className = "" }) {
+  const [open, setOpen]     = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [pos, setPos]       = useState(null);   // desktop anchored panel coords
+  const [mobile, setMobile] = useState(false);
+  const triggerRef = useRef(null);
+
   const intervalSuffix = type === "retainers"
     ? { month: "/mo", quarter: "/qtr", year: "/yr" }[item.billingInterval || "month"]
     : "";
-  const fromPrice = type === "retainers"
-    ? `${fmtMoney(item.price || 0)}${intervalSuffix}`
-    : optVals.length > 0
-      ? `From ${fmtMoney(Math.min(...optVals))}`
-      : item.priceTiers
-        ? tierVals.length > 0 ? `From ${fmtMoney(Math.min(...tierVals))}` : "Tier pricing"
-        : fmtMoney(item.price || 0);
 
-  // Per-tier / per-option price breakdown shown on hover over the price cell.
-  const priceBreakdown = optVals.length > 0 && item.quantityOptions?.length
-    ? item.quantityOptions
+  // Derive the rows + starting label straight from the item's configured model.
+  const { rows, startLabel, title, expandable } = (() => {
+    if (item.quantityOptions?.length) {
+      const r = item.quantityOptions
         .filter((o) => Number(o.price) > 0)
-        .map((o) => ({ label: o.label || "Option", price: Number(o.price) }))
-    : (item.priceTiers
-        ? Object.entries(item.priceTiers)
-            .filter(([, v]) => Number(v) > 0)
-            .map(([name, v]) => ({ label: name, price: Number(v) }))
-        : []);
+        .map((o) => ({ label: o.label || "Option", price: Number(o.price) }));
+      const min = r.length ? Math.min(...r.map((x) => x.price)) : Number(item.price || 0);
+      return { rows: r, startLabel: r.length ? `From ${fmtMoney(min)}` : fmtMoney(min), title: "Price per option", expandable: r.length > 0 };
+    }
+    if (item.priceTiers) {
+      const tiers = getActiveTiers(pricingConfig);
+      const r = tiers
+        .map((t) => ({ label: t.label || t.name, price: Number(item.priceTiers[t.name]) }))
+        .filter((x) => x.price > 0);
+      const min = r.length ? Math.min(...r.map((x) => x.price)) : 0;
+      return { rows: r, startLabel: r.length ? `From ${fmtMoney(min)}` : "Tier pricing", title: `Price by ${getMeasurementUnitLabel(pricingConfig)}`, expandable: r.length > 0 };
+    }
+    if (type === "retainers") return { rows: [], startLabel: `${fmtMoney(item.price || 0)}${intervalSuffix}`, title: "", expandable: false };
+    return { rows: [], startLabel: fmtMoney(item.price || 0), title: "", expandable: false };
+  })();
 
+  function place() {
+    const el = triggerRef.current;
+    if (!el) return;
+    const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
+    setMobile(isMobile);
+    if (isMobile) { setPos(null); return; }
+    const r = el.getBoundingClientRect();
+    const W = 300, margin = 8;
+    const estH = 52 + rows.length * 26;
+    let left = align === "right" ? r.right - W : r.left;
+    left = Math.max(margin, Math.min(left, window.innerWidth - W - margin));
+    let top = r.bottom + 6;
+    if (top + estH > window.innerHeight - margin) top = Math.max(margin, r.top - estH - 6);
+    setPos({ top, left, width: W });
+  }
+
+  // Keep the desktop panel glued to its trigger while scrolling/resizing.
+  useEffect(() => {
+    if (!open || mobile) return;
+    const onMove = () => place();
+    window.addEventListener("scroll", onMove, true);
+    window.addEventListener("resize", onMove);
+    return () => { window.removeEventListener("scroll", onMove, true); window.removeEventListener("resize", onMove); };
+  }, [open, mobile]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!expandable) {
+    return <span className={`font-semibold text-[#3486cf] ${className}`}>{startLabel}</span>;
+  }
+
+  const panel = (
+    <div className={title ? "" : ""}>
+      {title && <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-1.5">{title}</p>}
+      {rows.map((b, i) => (
+        <div key={i} className="flex items-center justify-between gap-6 text-xs py-1 border-b border-gray-50 last:border-0">
+          <span className="text-gray-600">{b.label}</span>
+          <span className="font-semibold text-[#0F172A] whitespace-nowrap">{fmtMoney(b.price)}</span>
+        </div>
+      ))}
+    </div>
+  );
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        onMouseEnter={() => { if (typeof window !== "undefined" && window.innerWidth >= 640) { place(); setOpen(true); } }}
+        onMouseLeave={() => { if (!pinned) setOpen(false); }}
+        onClick={(e) => { e.stopPropagation(); place(); const next = !pinned; setPinned(next); setOpen(next); }}
+        className={`font-semibold text-[#3486cf] border-b border-dashed border-[#3486cf]/40 inline-flex items-center gap-0.5 ${className}`}>
+        {startLabel}
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="opacity-60"><path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {open && (
+        <>
+          {(pinned || mobile) && (
+            <div className="fixed inset-0 z-[65]" onClick={(e) => { e.stopPropagation(); setOpen(false); setPinned(false); }} />
+          )}
+          {mobile ? (
+            <div className="fixed inset-x-0 bottom-0 z-[66] bg-white rounded-t-2xl shadow-2xl border-t border-gray-200 p-5 pb-8 text-left"
+              onClick={(e) => e.stopPropagation()}>
+              <div className="w-9 h-1 rounded-full bg-gray-200 mx-auto mb-4" />
+              {panel}
+            </div>
+          ) : (
+            pos && (
+              <div className="fixed z-[66] bg-white border border-gray-200 rounded-xl shadow-xl px-3.5 py-3 text-left"
+                style={{ top: pos.top, left: pos.left, width: pos.width }}
+                onMouseEnter={() => setOpen(true)}
+                onMouseLeave={() => { if (!pinned) setOpen(false); }}
+                onClick={(e) => e.stopPropagation()}>
+                {panel}
+              </div>
+            )
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+// ─── Row overflow menu (secondary actions) ────────────────────────────────────
+// Three-dot menu holding Duplicate + reorder controls. Rendered in a fixed layer
+// so it's never clipped by the table container's overflow.
+function RowMenu({ canMoveUp, canMoveDown, onMoveUp, onMoveDown, onDuplicate }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos]   = useState(null);
+  const btnRef = useRef(null);
+  function place() {
+    const el = btnRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const W = 180, margin = 8, H = 150;
+    let left = Math.max(margin, Math.min(r.right - W, window.innerWidth - W - margin));
+    let top  = r.bottom + 4;
+    if (top + H > window.innerHeight - margin) top = Math.max(margin, r.top - H - 4);
+    setPos({ top, left, width: W });
+  }
+  const itemCls = "w-full text-left px-3.5 py-2.5 text-sm text-[#0F172A] hover:bg-gray-50 disabled:opacity-30 disabled:hover:bg-transparent transition-colors";
+  return (
+    <>
+      <button ref={btnRef} type="button" title="More actions"
+        onClick={(e) => { e.stopPropagation(); if (!open) place(); setOpen((o) => !o); }}
+        className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors flex-shrink-0">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" /></svg>
+      </button>
+      {open && pos && (
+        <>
+          <div className="fixed inset-0 z-[65]" onClick={(e) => { e.stopPropagation(); setOpen(false); }} />
+          <div className="fixed z-[66] bg-white border border-gray-200 rounded-xl shadow-xl py-1 overflow-hidden"
+            style={{ top: pos.top, left: pos.left, width: pos.width }}>
+            <button className={itemCls} onClick={(e) => { e.stopPropagation(); setOpen(false); onDuplicate(); }}>Duplicate</button>
+            <button className={itemCls} disabled={!canMoveUp} onClick={(e) => { e.stopPropagation(); setOpen(false); onMoveUp(); }}>Move up</button>
+            <button className={itemCls} disabled={!canMoveDown} onClick={(e) => { e.stopPropagation(); setOpen(false); onMoveDown(); }}>Move down</button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+// ─── Product row ──────────────────────────────────────────────────────────────
+function ProductRow({ item, type, extraInfo, onEdit, onToggleActive, onDuplicate, selected, onSelectToggle, pricingConfig, reorderable, canMoveUp, canMoveDown, onMoveUp, onMoveDown, dragging, dropTarget, onDragStart, onDragEnterRow, onDropRow, onDragEndRow }) {
   const [hovered, setHovered] = useState(false);
   return (
     <div className="flex items-center gap-3 sm:gap-4 px-3 sm:px-4 py-3 transition-colors"
@@ -1240,11 +1375,10 @@ function ProductRow({ item, type, extraInfo, onEdit, onToggleActive, onDuplicate
       onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
       onDragOver={reorderable ? (e) => { e.preventDefault(); onDragEnterRow?.(); } : undefined}
       onDrop={reorderable ? (e) => { e.preventDefault(); onDropRow?.(); } : undefined}>
-      {/* Bulk-select checkbox */}
-      {selectable && (
-        <input type="checkbox" checked={!!selected} onChange={onSelectToggle}
-          className="rounded border-gray-300 text-[#3486cf] flex-shrink-0 w-4 h-4 cursor-pointer" />
-      )}
+      {/* Bulk-select checkbox — permanently present on the left of every row */}
+      <input type="checkbox" checked={!!selected} onChange={onSelectToggle} aria-label={`Select ${item.name}`}
+        onClick={(e) => e.stopPropagation()}
+        className="rounded border-gray-300 text-[#3486cf] flex-shrink-0 w-[18px] h-[18px] cursor-pointer" />
       {/* Reorder controls — drag handle + up/down arrows */}
       {reorderable && (
         <div className="flex items-center flex-shrink-0 -my-1">
@@ -1269,11 +1403,13 @@ function ProductRow({ item, type, extraInfo, onEdit, onToggleActive, onDuplicate
           </div>
         </div>
       )}
-      {/* Thumb + Name — click anywhere here to edit (or select in bulk mode) */}
-      <button
-        type="button"
-        onClick={() => (selectable ? onSelectToggle?.() : onEdit(item))}
-        title={selectable ? "Select" : "Click to edit"}
+      {/* Thumb + Name — click anywhere here to edit */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => onEdit(item)}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onEdit(item); } }}
+        title="Click to edit"
         className="flex items-center gap-4 flex-1 min-w-0 text-left group cursor-pointer">
         {/* Thumb */}
         <div className="w-12 h-12 rounded-xl bg-gray-100 overflow-hidden flex-shrink-0">
@@ -1286,7 +1422,7 @@ function ProductRow({ item, type, extraInfo, onEdit, onToggleActive, onDuplicate
         {/* Name */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <p className="text-sm font-semibold text-[#0F172A] truncate group-hover:text-[#3486cf] transition-colors">{item.name}</p>
+            <p className="text-sm font-semibold text-[#0F172A] break-words group-hover:text-[#3486cf] transition-colors">{item.name}</p>
             {type === "packages" && item.featured && (
               <span className="text-xs px-1.5 py-0.5 bg-gold/20 text-gold-dark rounded-xl font-medium flex-shrink-0">
                 Featured
@@ -1297,13 +1433,13 @@ function ProductRow({ item, type, extraInfo, onEdit, onToggleActive, onDuplicate
             <p className="text-xs text-gray-400 truncate mt-0.5">{stripMarkdown(item.description)}</p>
           )}
           {/* Mobile-only meta line: price + extra info folded in (desktop shows them as columns) */}
-          <div className="sm:hidden mt-1 flex items-center gap-2 flex-wrap">
-            <span className="text-[13px] font-semibold text-[#3486cf]">{fromPrice}</span>
+          <div className="sm:hidden mt-1 flex items-center gap-2 flex-wrap text-[13px]">
+            <PricePreview item={item} type={type} pricingConfig={pricingConfig} align="left" className="text-[13px]" />
             {extraInfo && <span className="text-[11px] text-gray-400">· {extraInfo}</span>}
             {item.active === false && <span className="text-[11px] text-gray-400">· Hidden</span>}
           </div>
         </div>
-      </button>
+      </div>
 
       {/* Extra info column (desktop) */}
       <div className="hidden sm:block w-32 flex-shrink-0 text-right">
@@ -1312,24 +1448,9 @@ function ProductRow({ item, type, extraInfo, onEdit, onToggleActive, onDuplicate
         )}
       </div>
 
-      {/* Price — hover to see each tier / option price (desktop) */}
-      <div className="relative flex-shrink-0 w-28 text-right group/price hidden sm:block">
-        <p className={`text-sm font-semibold text-[#3486cf] ${priceBreakdown.length > 0 ? "cursor-help border-b border-dashed border-[#3486cf]/30 inline-block" : ""}`}>
-          {fromPrice}
-        </p>
-        {priceBreakdown.length > 0 && (
-          <div className="pointer-events-none absolute right-0 top-full mt-1.5 z-20 hidden group-hover/price:block text-left bg-white border border-gray-200 rounded-xl shadow-lg px-3 py-2 min-w-[10rem]">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-1">
-              {optVals.length > 0 && item.quantityOptions?.length ? "Options" : "Tier pricing"}
-            </p>
-            {priceBreakdown.map((b, i) => (
-              <div key={i} className="flex items-center justify-between gap-4 text-xs py-0.5">
-                <span className="text-gray-600 truncate">{b.label}</span>
-                <span className="font-semibold text-[#0F172A]">{fmtMoney(b.price)}</span>
-              </div>
-            ))}
-          </div>
-        )}
+      {/* Price — interactive tier / option preview (desktop) */}
+      <div className="flex-shrink-0 w-28 text-right text-sm hidden sm:block">
+        <PricePreview item={item} type={type} pricingConfig={pricingConfig} align="right" className="text-sm" />
       </div>
 
       {/* Active toggle */}
@@ -1341,25 +1462,29 @@ function ProductRow({ item, type, extraInfo, onEdit, onToggleActive, onDuplicate
         </span>
       </button>
 
-      {/* Actions */}
-      <div className="flex gap-1.5 flex-shrink-0">
-        <button onClick={() => onDuplicate(item)}
-          title="Duplicate"
-          className="hidden sm:inline-flex text-xs font-medium text-[#0F172A] border border-gray-300 px-2.5 py-1.5 rounded-xl hover:bg-gray-50 hover:border-gray-400 transition-colors">
-          Copy
-        </button>
+      {/* Actions — Edit stays directly accessible; secondary actions in the ••• menu */}
+      <div className="flex items-center gap-1 flex-shrink-0">
         <button onClick={() => onEdit(item)}
           className="text-xs text-[#3486cf] border border-[#3486cf]/20 px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 inline-flex items-center rounded-xl hover:bg-[#3486cf]/5">
           Edit
         </button>
+        <RowMenu
+          canMoveUp={reorderable && canMoveUp}
+          canMoveDown={reorderable && canMoveDown}
+          onMoveUp={() => onMoveUp?.()}
+          onMoveDown={() => onMoveDown?.()}
+          onDuplicate={() => onDuplicate(item)}
+        />
       </div>
     </div>
   );
 }
 
 // ─── Import Pricing Button ────────────────────────────────────────────────────
-function ImportPricingButton({ onImport, activeType, pricingConfig }) {
-  const [open,       setOpen]       = useState(false);
+function ImportPricingButton({ onImport, activeType, pricingConfig, open: openProp, onOpenChange, showTrigger = true }) {
+  const [openState,  setOpenState]  = useState(false);
+  const open    = openProp !== undefined ? openProp : openState;
+  const setOpen = (v) => { if (onOpenChange) onOpenChange(v); else setOpenState(v); };
   const [url,        setUrl]        = useState("");
   const [text,       setText]       = useState("");
   const [csvFile,    setCsvFile]    = useState(null);
@@ -1513,6 +1638,7 @@ function ImportPricingButton({ onImport, activeType, pricingConfig }) {
   function close() { setOpen(false); setMsg(""); setUrl(""); setText(""); setCsvFile(null); setPreview(null); setPreviewContent(""); }
 
   if (!open) {
+    if (!showTrigger) return null;
     return (
       <button onClick={() => setOpen(true)}
         className="btn-outline text-sm px-4 py-2 flex items-center gap-1.5">
@@ -1720,9 +1846,10 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
   const [teamMembers, setTeamMembers] = useState([]);
   const [pricingConfig, setPricingConfig] = useState(null);
   const [tenant, setTenant] = useState(null);
-  const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false); // secondary ••• menu
+  const [importOpen, setImportOpen] = useState(false);
   const [dragId,     setDragId]     = useState(null); // item being dragged
   const [dragOverId, setDragOverId] = useState(null); // row currently under the cursor
 
@@ -1835,8 +1962,8 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
       return next;
     });
   }
-  function exitSelectMode() {
-    setSelectMode(false); setSelectedIds(new Set());
+  function clearSelection() {
+    setSelectedIds(new Set());
     setBulkOpen(false); setBulkPhotogs([]);
     setBulkCatOpen(false); setBulkCats([]);
   }
@@ -1856,7 +1983,7 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
     const deleted = ids.filter((_, i) => results[i].status === "fulfilled" && results[i].value.ok);
     setItems((prev) => ({ ...prev, [activeType]: prev[activeType].filter((i) => !deleted.includes(i.id)) }));
     setBulkDeleting(false);
-    exitSelectMode();
+    clearSelection();
     toast(deleted.length === ids.length
       ? `Deleted ${deleted.length} ${TYPE_META[activeType].label.toLowerCase()}.`
       : `Deleted ${deleted.length} of ${ids.length}. Some couldn't be removed — try again.`,
@@ -2054,99 +2181,107 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
 
   return (
     <div>
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-5">
         <div>
           <h2 style={{ fontSize: 20, fontWeight: 700, lineHeight: 1.2 }}>Product Catalog</h2>
           <p className="page-subtitle" style={{ marginTop: 2 }}>Customize the packages, services, add-ons, and retainers that appear on your booking page</p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          {current.length > 0 && (
-            selectMode ? (
-              <button onClick={exitSelectMode}
-                className="text-sm px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:border-gray-300 transition-colors">
-                Done
-              </button>
-            ) : (
-              <button onClick={() => setSelectMode(true)}
-                className="text-sm px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:border-gray-300 transition-colors">
-                Select
-              </button>
-            )
-          )}
-          {(items.packages.length + items.services.length + items.addons.length + items.retainers.length) > 0 && (
-            <button
-              onClick={() => exportProductsToCsv(items)}
-              title="Download every product (all types) as a CSV"
-              className="text-sm px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:border-gray-300 transition-colors flex items-center gap-2">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              Export
-            </button>
-          )}
-          <ImportPricingButton
-            onImport={(imported) => {
-              setItems((prev) => ({
-                packages:  [...(imported.packages  || []), ...prev.packages],
-                services:  [...(imported.services  || []), ...prev.services],
-                addons:    [...(imported.addons    || []), ...prev.addons],
-                retainers: [...(imported.retainers || []), ...prev.retainers],
-              }));
-            }}
-            activeType={activeType}
-            pricingConfig={pricingConfig}
-          />
+        <div className="flex items-center gap-2 flex-shrink-0">
+          {/* Primary CTA — the only page-level primary action, labelled per tab */}
           <button
             onClick={() => setEditing({ item: null, type: activeType })}
-            className="btn-primary text-sm px-5 py-2 flex items-center gap-2"
+            className="btn-primary text-sm px-5 py-2 flex items-center gap-2 whitespace-nowrap"
           >
             <span className="text-lg leading-none">+</span>
-            New Item
+            New {TYPE_META[activeType].singular}
           </button>
+          {/* Secondary actions menu (Import lives here) */}
+          <div className="relative">
+            <button
+              onClick={() => setActionsOpen((o) => !o)}
+              title="More actions"
+              aria-label="More actions"
+              className="w-10 h-10 inline-flex items-center justify-center rounded-xl border border-gray-200 text-gray-500 hover:text-gray-700 hover:border-gray-300 transition-colors">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" /></svg>
+            </button>
+            {actionsOpen && (
+              <>
+                <div className="fixed inset-0 z-[40]" onClick={() => setActionsOpen(false)} />
+                <div className="absolute right-0 mt-1 w-52 bg-white border border-gray-200 rounded-xl shadow-xl py-1 z-[41] overflow-hidden">
+                  <button
+                    onClick={() => { setActionsOpen(false); setImportOpen(true); }}
+                    className="w-full text-left px-3.5 py-2.5 text-sm text-[#0F172A] hover:bg-gray-50 transition-colors flex items-center gap-2">
+                    <span className="text-base leading-none">↓</span> Import products…
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Type tabs — segmented control; full-width grid on mobile (no horizontal overflow),
-          inline segmented pill on desktop. Active color matches each type's editor accent. */}
-      <div className="grid grid-cols-4 sm:inline-flex gap-1 mb-5 p-1 rounded-xl bg-gray-100/70 max-w-full">
-        {Object.entries(TYPE_META).map(([type, meta]) => {
-          const on = activeType === type;
-          const accent = EDITOR_ACCENTS[type] || "var(--color-primary)";
-          return (
-            <button key={type} onClick={() => { setActiveType(type); setSearch(""); }}
-              className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-0 min-h-[44px] px-1.5 sm:px-4 py-1.5 sm:py-2 text-[12px] sm:text-[13px] font-semibold rounded-lg transition-colors text-center leading-tight"
-              style={on
-                ? { background: "#fff", color: accent, boxShadow: "0 1px 2px rgb(15 23 42 / 0.08)" }
-                : { color: "#64748b" }}>
-              {meta.label}
-              <span className="sm:ml-1.5 text-[11px] sm:text-xs" style={{ opacity: 0.55 }}>{items[type].length}</span>
-            </button>
-          );
-        })}
+      {/* Consolidated toolbar — type pills (with live counts, active = tenant primary
+          color) + search in one compact bar. Two-row grid on mobile, no overflow. */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
+        <div className="grid grid-cols-2 sm:inline-flex gap-1 p-1 rounded-xl bg-gray-100/70 sm:flex-shrink-0">
+          {Object.entries(TYPE_META).map(([type, meta]) => {
+            const on = activeType === type;
+            return (
+              <button key={type} onClick={() => { setActiveType(type); setSearch(""); clearSelection(); }}
+                className="flex items-center justify-center gap-1.5 min-h-[40px] px-3 sm:px-4 py-1.5 text-[13px] font-semibold rounded-lg transition-colors text-center"
+                style={on
+                  ? { background: "#fff", color: "var(--color-primary, #3486cf)", boxShadow: "0 1px 2px rgb(15 23 42 / 0.08)" }
+                  : { color: "#64748b" }}>
+                {meta.label}
+                <span className="text-[11px] px-1.5 py-0.5 rounded-full"
+                  style={on
+                    ? { background: "var(--color-primary, #3486cf)", color: "#fff" }
+                    : { background: "rgb(15 23 42 / 0.06)", color: "#64748b" }}>
+                  {items[type].length}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {/* Search */}
+        <div className="relative sm:ml-auto w-full sm:w-64">
+          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <input
+            type="text"
+            placeholder={`Search ${TYPE_META[activeType].label.toLowerCase()}…`}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="input-field pl-9 text-sm w-full"
+          />
+        </div>
       </div>
 
-      {/* Search */}
-      <div className="relative mb-4 max-w-sm">
-        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"
-          className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-        </svg>
-        <input
-          type="text"
-          placeholder={`Search ${TYPE_META[activeType].label.toLowerCase()}…`}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="input-field pl-9 text-sm w-full"
-        />
-      </div>
+      {/* Hidden import modal, opened from the ••• actions menu */}
+      <ImportPricingButton
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        showTrigger={false}
+        onImport={(imported) => {
+          setItems((prev) => ({
+            packages:  [...(imported.packages  || []), ...prev.packages],
+            services:  [...(imported.services  || []), ...prev.services],
+            addons:    [...(imported.addons    || []), ...prev.addons],
+            retainers: [...(imported.retainers || []), ...prev.retainers],
+          }));
+        }}
+        activeType={activeType}
+        pricingConfig={pricingConfig}
+      />
 
-      {/* Bulk selection bar — one place to act on checked items:
-          assign photographers, set categories, or delete. */}
-      {selectMode && (() => {
+      {/* Bulk selection bar — contextual; appears only when products are selected.
+          Acts only on the current tab's selected items (no cross-tab actions). */}
+      {selectedIds.size > 0 && (() => {
         const n = selectedIds.size;
         const none = n === 0;
+        const scopeNote = search.trim() ? ` matching “${search.trim()}”` : "";
         const canPhotog = activeType !== "retainers" && assignablePhotographers.length > 0;
         const canCats = Array.isArray(tenant?.productCategories) && tenant.productCategories.length > 0;
         const actionBtn = (active) =>
@@ -2155,14 +2290,10 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
         return (
         <div className="mb-3 rounded-xl bg-[#0F172A] text-white overflow-hidden">
           <div className="flex items-center gap-3 px-4 py-2.5 flex-wrap">
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input type="checkbox"
-                checked={current.length > 0 && current.every((i) => selectedIds.has(i.id))}
-                onChange={(e) => setSelectedIds(e.target.checked ? new Set(current.map((i) => i.id)) : new Set())}
-                className="rounded" />
-              Select all
-            </label>
-            <span className="text-sm text-white/60">{n} selected</span>
+            <span className="text-sm font-semibold">{n} selected{scopeNote}</span>
+            <button onClick={clearSelection} className="text-sm text-white/60 hover:text-white underline underline-offset-2">
+              Clear selection
+            </button>
             <div className="flex-1" />
             {canPhotog && (
               <button onClick={() => { setBulkOpen((v) => !v); setBulkCatOpen(false); }} disabled={none}
@@ -2241,12 +2372,30 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
         );
       })()}
 
+      {/* Mobile select-all (desktop uses the table header checkbox) */}
+      {current.length > 0 && (
+        <label className="sm:hidden flex items-center gap-2 mb-2 px-1 text-sm text-gray-500 cursor-pointer">
+          <input type="checkbox"
+            checked={current.length > 0 && current.every((i) => selectedIds.has(i.id))}
+            ref={(el) => { if (el) el.indeterminate = current.some((i) => selectedIds.has(i.id)) && !current.every((i) => selectedIds.has(i.id)); }}
+            onChange={(e) => setSelectedIds(e.target.checked ? new Set(current.map((i) => i.id)) : new Set())}
+            className="rounded border-gray-300 text-[#3486cf] w-[18px] h-[18px]" />
+          Select all visible{search.trim() ? ` (${current.length})` : ""}
+        </label>
+      )}
+
       {/* Product list */}
       <div className="card-section overflow-hidden">
         {/* Header (desktop columns only — mobile records carry their own inline meta) */}
         <div className="hidden sm:flex items-center gap-4 px-4 py-2 text-xs text-gray-400 uppercase tracking-[0.06em] font-medium"
           style={{ background: "var(--bg-subtle)", borderBottom: "1px solid var(--border-subtle)" }}>
-          <div className="w-12 flex-shrink-0" />
+          <div className="w-[18px] flex-shrink-0 flex items-center justify-center">
+            <input type="checkbox" aria-label="Select all"
+              checked={current.length > 0 && current.every((i) => selectedIds.has(i.id))}
+              ref={(el) => { if (el) el.indeterminate = current.some((i) => selectedIds.has(i.id)) && !current.every((i) => selectedIds.has(i.id)); }}
+              onChange={(e) => setSelectedIds(e.target.checked ? new Set(current.map((i) => i.id)) : new Set())}
+              className="rounded border-gray-300 text-[#3486cf] w-[18px] h-[18px] cursor-pointer" />
+          </div>
           <div className="flex-1">Product</div>
           <div className="w-32 flex-shrink-0 text-right">
             {activeType === "services" ? "In packages" : activeType === "addons" ? "Triggers" : activeType === "retainers" ? "Billing" : "Services"}
@@ -2267,7 +2416,7 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
                 <p className="text-sm mt-1">
                   {activeType === "retainers"
                     ? "Retainers let you offer monthly, quarterly, or annual recurring billing to clients."
-                    : "Click \"+ New Item\" to add one."}
+                    : `Click "+ New ${TYPE_META[activeType].singular}" to add one.`}
                 </p>
               </>
             )}
@@ -2279,10 +2428,10 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
               onEdit={(i) => setEditing({ item: i, type: activeType })}
               onToggleActive={(i) => toggleActive(i, activeType)}
               onDuplicate={(i) => duplicateItem(i, activeType)}
-              selectable={selectMode}
               selected={selectedIds.has(item.id)}
               onSelectToggle={() => toggleSelect(item.id)}
-              reorderable={!search.trim() && !selectMode}
+              pricingConfig={pricingConfig}
+              reorderable={!search.trim()}
               canMoveUp={idx > 0}
               canMoveDown={idx < current.length - 1}
               onMoveUp={() => moveItem(item, -1)}
@@ -2298,9 +2447,24 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
         )}
       </div>
 
-      <p className="text-xs text-gray-400 mt-4">
-        Changes take effect immediately on your booking page. Active products are visible to clients.
-      </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mt-4">
+        <p className="text-xs text-gray-400">
+          Changes take effect immediately on your booking page. Active products are visible to clients.
+        </p>
+        {(items.packages.length + items.services.length + items.addons.length + items.retainers.length) > 0 && (
+          <button
+            onClick={() => exportProductsToCsv(items)}
+            title="Download every product (all types) as a CSV"
+            className="text-xs text-gray-500 hover:text-gray-700 border border-gray-200 hover:border-gray-300 px-3 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1.5 self-start sm:self-auto flex-shrink-0">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            Export CSV
+          </button>
+        )}
+      </div>
 
       {/* Edit / create modal */}
       {editing && (
