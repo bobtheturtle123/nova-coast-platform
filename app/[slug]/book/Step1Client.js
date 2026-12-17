@@ -198,6 +198,33 @@ const BKG_CSS = `
 .bkg .ret .ap{font-size:13.5px;font-weight:800;white-space:nowrap;color:var(--ink);}
 .bkg .seclabel{font-size:19px;font-weight:800;letter-spacing:-0.02em;margin-bottom:4px;}
 .bkg .secsub{font-size:13.5px;color:var(--muted);margin-bottom:18px;}
+/* hybrid "Popular / Enhance" strip under the packages — 3 up · 2 · 1 */
+.bkg .trio{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;align-items:stretch;}
+@media(max-width:980px){ .bkg .trio{grid-template-columns:repeat(2,1fr);} }
+@media(max-width:620px){ .bkg .trio{grid-template-columns:1fr;} }
+.bkg .striphead{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:16px;}
+.bkg .striphead .seclabel,.bkg .striphead .secsub{margin-bottom:0;}
+.bkg .viewall{background:none;border:none;font-size:13px;font-weight:700;color:var(--brand);cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;padding:4px 0;}
+.bkg .viewall:hover{text-decoration:underline;}
+.bkg .viewall svg{width:14px;height:14px;}
+/* "get more for less" package recommendation */
+.bkg .strip{margin-top:34px;padding-top:30px;border-top:1px solid var(--line);}
+.bkg .striphead h3{font-size:16px;font-weight:800;color:var(--ink);margin:0;}
+.bkg .recx{margin:0 0 22px;border:1.5px solid var(--brand);background:var(--brand-soft);border-radius:var(--r);padding:16px 18px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;}
+.bkg .recx .rt{flex:1;min-width:220px;}
+.bkg .recx .rt b{font-size:15px;font-weight:800;color:var(--ink);display:block;}
+.bkg .recx .rt span{font-size:13px;color:var(--muted);display:block;margin-top:3px;line-height:1.45;}
+.bkg .recx button{height:44px;padding:0 20px;border:none;border-radius:11px;background:var(--brand);color:#fff;font-size:13.5px;font-weight:700;white-space:nowrap;cursor:pointer;}
+.bkg .recx button:hover{filter:brightness(.94);}
+/* included-in-package state on a standalone service card */
+.bkg .selbtn.inc{background:var(--sage-soft);border-color:var(--sage-soft);color:var(--sage-dark);cursor:default;}
+.bkg .pkg:hover .selbtn.inc{border-color:var(--sage-soft);}
+/* variant option selector (grouped packages, e.g. Cinema Reel/Film) */
+.bkg .varsel{display:flex;gap:7px;margin:12px 0 2px;flex-wrap:wrap;}
+.bkg .varsel button{flex:1;min-width:0;border:1.5px solid var(--line-2);background:#fff;border-radius:10px;padding:8px 10px;font-size:12px;font-weight:700;color:var(--ink);cursor:pointer;line-height:1.3;transition:all .14s;text-align:center;}
+.bkg .varsel button.on{border-color:var(--brand);background:var(--brand-soft);color:var(--brand);}
+.bkg .varsel button .vp{display:block;font-size:11px;font-weight:600;color:var(--muted);margin-top:2px;}
+.bkg .varsel button.on .vp{color:var(--brand);}
 /* sticky summary bar — replaces the old sidebar, shown on every viewport */
 .bkg .sbar{position:fixed;left:0;right:0;bottom:0;z-index:60;background:#fff;border-top:1px solid var(--line-2);box-shadow:0 -6px 24px -14px rgba(24,27,32,0.22);
   padding:12px max(18px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom));}
@@ -261,6 +288,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   const [lightboxItem, setLightboxItem] = useState(null);
   const [view, setView] = useState("packages");
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [groupChoice, setGroupChoice] = useState({}); // groupKey → chosen variant id
 
   useEffect(() => {
     if (isEntry) {
@@ -481,6 +509,159 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   const depLabel = depositLabel(pricingConfig?.deposit || bookingConfig?.deposit);
   const payInFull = depLabel === "Pay in full";
 
+  // ── Variant grouping (§10): packages sharing a non-empty `group` key collapse
+  // into ONE storefront card with a variant selector. Underlying product IDs are
+  // never merged — selecting a variant selects that exact package id, so bookings,
+  // invoices and fulfillment stay tied to the real record. A group of one behaves
+  // like a normal single card.
+  function buildPackageEntries(list) {
+    const map = new Map();
+    const entries = [];
+    for (const p of list) {
+      const gk = (p.group || "").trim();
+      if (!gk) { entries.push({ group: false, key: p.id, pkg: p }); continue; }
+      if (!map.has(gk)) {
+        const e = { group: true, key: gk, label: p.groupLabel || gk, variants: [] };
+        map.set(gk, e); entries.push(e);
+      }
+      map.get(gk).variants.push(p);
+    }
+    return entries.map((e) =>
+      e.group && e.variants.length === 1 ? { group: false, key: e.variants[0].id, pkg: e.variants[0] } : e
+    );
+  }
+  const packageEntries = buildPackageEntries(packages);
+  // Chosen variant of a group: a selected variant wins, else the user's pick, else first.
+  function variantOf(entry) {
+    const sel = entry.variants.find((v) => packageIds.includes(v.id));
+    if (sel) return sel;
+    return entry.variants.find((v) => v.id === groupChoice[entry.key]) || entry.variants[0];
+  }
+  // Short option label for a variant: explicit optionLabel, else the part of the
+  // name after the shared group label, else the full name.
+  function optLabel(entry, v) {
+    if (v.optionLabel && v.optionLabel.trim()) return v.optionLabel.trim();
+    const base = (entry.label || "").trim();
+    const n = displayName(v);
+    if (base && n.toLowerCase().startsWith(base.toLowerCase())) {
+      const rest = n.slice(base.length).replace(/^[\s\-–—:·|]+/, "").trim();
+      if (rest) return rest;
+    }
+    return n;
+  }
+
+  // Curated services for the hybrid strip under the packages (§5/§16): services
+  // not already included in the selected package, featured first, capped at 3.
+  const curated = (() => {
+    if (!(services.length && packages.length)) return [];
+    const pool = services.filter((s) => !selectedPkgIncludeIds.has(s.id));
+    return [...pool].sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0)).slice(0, 3);
+  })();
+
+  // "Get more for less" recommendation (§14): when à-la-carte services are picked
+  // and no package is selected, suggest the package that includes ALL of them for
+  // less than their combined price. Requiring a full superset guarantees no
+  // requested deliverable is lost. Skipped when prices can't be reliably compared
+  // (no size captured on a size-priced catalog).
+  const recommendation = (() => {
+    if (fromMode || packageIds.length || !serviceIds.length) return null;
+    const sel = services.filter((s) => serviceIds.includes(s.id));
+    let best = null;
+    for (const pk of packages) {
+      const inc = new Set(pk.includes || []);
+      if (!serviceIds.every((id) => inc.has(id))) continue;
+      const saving = sel.reduce((s, x) => s + priceOf(x), 0) - priceOf(pk);
+      if (saving > 0 && (!best || saving > best.saving)) best = { pk, saving };
+    }
+    return best;
+  })();
+  function acceptRecommendation(rec) {
+    const inc = new Set(rec.pk.includes || []);
+    serviceIds.filter((id) => inc.has(id)).forEach((id) => toggleService(id));
+    if (!packageIds.includes(rec.pk.id)) {
+      togglePackage(rec.pk.id);
+      bookingAnalytics.packageSelected({ id: rec.pk.id, amount: priceOf(rec.pk) });
+    }
+  }
+
+  // Standalone service card — reused on the Individual Services tab and the
+  // hybrid strip. Shows an "Included" state (not addable) when the selected
+  // package already covers it (§13).
+  function ServiceCard({ s }) {
+    const on = serviceIds.includes(s.id);
+    const inc = selectedPkgIncludeIds.has(s.id);
+    const images = getImages(s);
+    const hasDetails = s.description || images.length > 0;
+    return (
+      <div className={`pkg${on ? " on" : ""}`}>
+        {anySvcImages && images[0] && <div className="pthumb"><img src={images[0]} alt={displayName(s)} /></div>}
+        <div className="pn">{displayName(s)}</div>
+        {s.description && <div className="tg">{short(s.description, 100)}</div>}
+        <div className="price"><b>{displayPrice(s) || "—"}</b></div>
+        {!inc && <QtyOptionSelect item={s} />}
+        <div className="cardspacer" />
+        {hasDetails && <button className="detlink" onClick={() => openDetails(s)}>{INFO}View details</button>}
+        {inc
+          ? <button className="selbtn inc">{CHECK}Included in package</button>
+          : <button className="selbtn" onClick={() => selectService(s)}>{on ? <>{CHECK}Added</> : "+ Add"}</button>}
+      </div>
+    );
+  }
+
+  // Package card — single product, or a grouped set rendered as one card with a
+  // variant selector.
+  function PackageCard({ entry }) {
+    const isGroup = entry.group;
+    const pk = isGroup ? variantOf(entry) : entry.pkg;
+    const on = packageIds.includes(pk.id);
+    const images = getImages(pk);
+    const names = pk.includeNames?.length ? pk.includeNames
+      : (pk.includes || []).map((sid) => (services.find((s) => s.id === sid) || addons.find((a) => a.id === sid))?.name).filter(Boolean);
+    const hasDetails = pk.description || images.length > 0 || names.length > 3;
+    const heading = isGroup ? entry.label : displayName(pk);
+    return (
+      <div className={`pkg${on ? " on" : ""}`}>
+        {pk.featured && <span className="rec">Recommended</span>}
+        {anyPkgImages && images[0] && <div className="pthumb"><img src={images[0]} alt={heading} /></div>}
+        <div className="pn">{heading}</div>
+        {(pk.tagline || pk.description) && <div className="tg">{pk.tagline || short(pk.description, 90)}</div>}
+        {isGroup && (
+          <div className="varsel" role="tablist">
+            {entry.variants.map((v) => (
+              <button key={v.id} className={v.id === pk.id ? "on" : ""}
+                onClick={() => {
+                  setGroupChoice((g) => ({ ...g, [entry.key]: v.id }));
+                  if (on && !packageIds.includes(v.id)) togglePackage(v.id); // live-swap the selection
+                }}>
+                {optLabel(entry, v)}
+                <span className="vp">{displayPrice(v) || "—"}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="price"><b>{displayPrice(pk) || "—"}</b></div>
+        {showSavings && (() => { const sv = savingsFor(pk); return sv > 0 ? <span className="save">Save {fmt(sv)} vs. à la carte</span> : null; })()}
+        {!isGroup && <QtyOptionSelect item={pk} />}
+        {names.length > 0 && <ul>{names.map((n, i) => <li key={i}>{CHECK}<span>{n}</span></li>)}</ul>}
+        <div className="cardspacer" />
+        {hasDetails && <button className="detlink" onClick={() => openDetails(pk, true)}>{INFO}View full details</button>}
+        <button className="selbtn" onClick={() => selectPackage(pk)}>{on ? <>{CHECK}Selected</> : "Select Package"}</button>
+      </div>
+    );
+  }
+
+  const recBanner = recommendation && (
+    <div className="recx">
+      <div className="rt">
+        <b>Get more for less</b>
+        <span>The {displayName(recommendation.pk)} includes your selected services and more — save {fmt(recommendation.saving)} by switching.</span>
+      </div>
+      <button onClick={() => acceptRecommendation(recommendation)}>
+        Switch to {displayName(recommendation.pk)} · {displayPrice(recommendation.pk)}
+      </button>
+    </div>
+  );
+
   return (
     <div className="bkg">
       <style dangerouslySetInnerHTML={{ __html: BKG_CSS }} />
@@ -536,31 +717,25 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
         {/* PACKAGES */}
         {showPackages && (
           <section className="block first">
+            {recBanner}
             <div className="pkgs">
-              {packages.map((pk) => {
-                const on = packageIds.includes(pk.id);
-                const images = getImages(pk);
-                const names = pk.includeNames?.length ? pk.includeNames : (pk.includes || []).map((sid) => (services.find((s) => s.id === sid) || addons.find((a) => a.id === sid))?.name).filter(Boolean);
-                const hasDetails = pk.description || images.length > 0 || names.length > 3;
-                return (
-                  <div key={pk.id} className={`pkg${on ? " on" : ""}`}>
-                    {pk.featured && <span className="rec">Recommended</span>}
-                    {anyPkgImages && images[0] && <div className="pthumb"><img src={images[0]} alt={displayName(pk)} /></div>}
-                    <div className="pn">{displayName(pk)}</div>
-                    {(pk.tagline || pk.description) && <div className="tg">{pk.tagline || short(pk.description, 90)}</div>}
-                    <div className="price"><b>{displayPrice(pk) || "—"}</b></div>
-                    {showSavings && (() => { const sv = savingsFor(pk); return sv > 0 ? <span className="save">Save {fmt(sv)} vs. à la carte</span> : null; })()}
-                    <QtyOptionSelect item={pk} />
-                    {names.length > 0 && (
-                      <ul>{names.map((n, i) => <li key={i}>{CHECK}<span>{n}</span></li>)}</ul>
-                    )}
-                    <div className="cardspacer" />
-                    {hasDetails && <button className="detlink" onClick={() => openDetails(pk, true)}>{INFO}View full details</button>}
-                    <button className="selbtn" onClick={() => selectPackage(pk)}>{on ? <>{CHECK}Selected</> : "Select Package"}</button>
-                  </div>
-                );
-              })}
+              {packageEntries.map((entry) => <PackageCard key={entry.key} entry={entry} />)}
             </div>
+
+            {/* Hybrid strip — surface a few individual services alongside the packages */}
+            {curated.length > 0 && (
+              <div className="strip">
+                <div className="striphead">
+                  <h3>{packageIds.length ? "Enhance your package" : "Popular individual services"}</h3>
+                  {services.length > curated.length && (
+                    <button className="viewall" onClick={() => setView("services")}>View all individual services →</button>
+                  )}
+                </div>
+                <div className="trio">
+                  {curated.map((s) => <ServiceCard key={s.id} s={s} />)}
+                </div>
+              </div>
+            )}
           </section>
         )}
 
@@ -569,23 +744,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
           <section className="block first">
             {!svcAsCards && <><div className="seclabel">Individual services</div><div className="secsub">Add only what this property needs.</div></>}
             <div className="pkgs">
-              {services.map((s) => {
-                const on = serviceIds.includes(s.id);
-                const images = getImages(s);
-                const hasDetails = s.description || images.length > 0;
-                return (
-                  <div key={s.id} className={`pkg${on ? " on" : ""}`}>
-                    {anySvcImages && images[0] && <div className="pthumb"><img src={images[0]} alt={displayName(s)} /></div>}
-                    <div className="pn">{displayName(s)}</div>
-                    {s.description && <div className="tg">{short(s.description, 100)}</div>}
-                    <div className="price"><b>{displayPrice(s) || "—"}</b></div>
-                    <QtyOptionSelect item={s} />
-                    <div className="cardspacer" />
-                    {hasDetails && <button className="detlink" onClick={() => openDetails(s)}>{INFO}View details</button>}
-                    <button className="selbtn" onClick={() => selectService(s)}>{on ? <>{CHECK}Added</> : "+ Add"}</button>
-                  </div>
-                );
-              })}
+              {services.map((s) => <ServiceCard key={s.id} s={s} />)}
             </div>
           </section>
         )}

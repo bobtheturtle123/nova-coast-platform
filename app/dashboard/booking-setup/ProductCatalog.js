@@ -69,6 +69,12 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
       ? item.quantityOptions.map((o) => ({ label: o.label || "", price: o.price ?? "" }))
       : [{ label: "", price: "" }],
     includes:     item?.includes     || [],
+    // Variant grouping (storefront): packages sharing a non-empty `group` key
+    // collapse into one storefront card with a variant selector. Product IDs,
+    // pricing and records are never merged.
+    group:        item?.group        || "",
+    groupLabel:   item?.groupLabel   || "",
+    optionLabel:  item?.optionLabel  || "",
     showWith:     item?.showWith     || [],
     isTwilight:   item?.isTwilight   || false,
     assignedPhotographers: item?.assignedPhotographers || [],
@@ -232,7 +238,13 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
         ...(form.tiered ? { priceTiers: pruneTiers(form.priceTiers) } : { priceTiers: null }),
         quantityOptions: null,
       }),
-      ...(type === "packages" ? { featured: form.featured, includes: form.includes } : {}),
+      ...(type === "packages" ? {
+        featured: form.featured,
+        includes: form.includes,
+        group:       (form.group || "").trim(),
+        groupLabel:  (form.groupLabel || "").trim(),
+        optionLabel: (form.optionLabel || "").trim(),
+      } : {}),
       ...(type === "addons" ? { showWith: form.showWith } : {}),
       ...((type === "services" || type === "packages") ? { isTwilight: form.isTwilight } : {}),
       ...((type === "services" || type === "packages") ? {
@@ -1079,6 +1091,50 @@ function TypeHeader({ ctx }) {
   );
 }
 
+function VariantGroupingSection({ ctx }) {
+  const { form, field, allPackages } = ctx;
+  const key = (form.group || "").trim();
+  // Other packages already tagged with the same group key (excludes this one).
+  const siblings = (allPackages || []).filter(
+    (p) => p.id !== ctx.item?.id && (p.group || "").trim() && (p.group || "").trim() === key
+  );
+  return (
+    <Block
+      title="Variant grouping"
+      hint="Give two or more packages the same group key to merge them into one storefront card with a variant selector (e.g. a Cinema card offering Reel or Film). Each variant stays a separate product — its price, bookings and records are untouched. Leave blank to show this package on its own."
+    >
+      <div>
+        <label className="label-field">Group key</label>
+        <input type="text" value={form.group} onChange={field("group")} className="input-field w-full"
+          placeholder="e.g. cinema (must match exactly across variants)" />
+        {key && (
+          <p className="text-xs text-gray-400 mt-1">
+            {siblings.length > 0
+              ? `Grouped with: ${siblings.map((p) => p.name).join(", ")}.`
+              : "No other package uses this key yet — add the same key to another package to group them."}
+          </p>
+        )}
+      </div>
+      {key && (
+        <>
+          <div>
+            <label className="label-field">Card title <span className="text-gray-400 font-normal">(optional)</span></label>
+            <input type="text" value={form.groupLabel} onChange={field("groupLabel")} className="input-field w-full"
+              placeholder="Heading for the merged card, e.g. Cinema" />
+            <p className="text-xs text-gray-400 mt-1">Set the same on every variant. Defaults to the group key.</p>
+          </div>
+          <div>
+            <label className="label-field">Option label <span className="text-gray-400 font-normal">(optional)</span></label>
+            <input type="text" value={form.optionLabel} onChange={field("optionLabel")} className="input-field w-full"
+              placeholder="This variant's button label, e.g. Reel" />
+            <p className="text-xs text-gray-400 mt-1">Short label for this variant's selector button. Defaults to the part of the name after the card title.</p>
+          </div>
+        </>
+      )}
+    </Block>
+  );
+}
+
 function PackageEditor({ ctx }) {
   return (
     <EditorWorkspace ctx={ctx} sections={[
@@ -1092,7 +1148,7 @@ function PackageEditor({ ctx }) {
         <><DurationSection ctx={ctx} /><TwilightToggle ctx={ctx} /><PhotographerSection ctx={ctx} /><PayRateSection ctx={ctx} /></>
       ) },
       { key: "media", label: "Media & Visibility", icon: "media", render: () => (
-        <><MediaField ctx={ctx} /><CategoriesField ctx={ctx} /><FeaturedToggle ctx={ctx} /><ActiveToggle ctx={ctx} /></>
+        <><MediaField ctx={ctx} /><CategoriesField ctx={ctx} /><VariantGroupingSection ctx={ctx} /><FeaturedToggle ctx={ctx} /><ActiveToggle ctx={ctx} /></>
       ) },
     ]} />
   );
