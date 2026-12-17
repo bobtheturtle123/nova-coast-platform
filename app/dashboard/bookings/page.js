@@ -736,11 +736,16 @@ export default function BookingsPage() {
       return true;
     })
     .sort((a, b) => {
-      // Sort by appointment date; bookings without a date always sink to the bottom.
+      // Sort by appointment date. Unscheduled bookings (no date yet) need
+      // attention — under the default newest-first sort they surface at the TOP
+      // (newest-created first) so a just-created booking is immediately visible,
+      // rather than being buried at the bottom. Under ascending/upcoming sort
+      // they stay last (undated has no place in a chronological upcoming list).
       const da = apptDateStr(a), db = apptDateStr(b);
-      if (!da && !db) return 0;
-      if (!da) return 1;
-      if (!db) return -1;
+      const createdMs = (x) => new Date(x.createdAt || 0).getTime();
+      if (!da && !db) return createdMs(b) - createdMs(a);
+      if (!da) return sortDir === "asc" ? 1 : -1;
+      if (!db) return sortDir === "asc" ? -1 : 1;
       return sortDir === "asc" ? da.localeCompare(db) : db.localeCompare(da);
     });
 

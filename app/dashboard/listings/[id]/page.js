@@ -1766,7 +1766,12 @@ if (loading) return (
                         ? <span className="text-amber-600 font-semibold">Postponed — awaiting new date</span>
                         : booking.shootDate
                           ? <>{shootDateDisplay}{booking.shootTime ? ` · ${valToLabel(booking.shootTime)}` : ""}</>
-                          : <span className="text-gray-400 font-normal">Not set</span>}
+                          : <>
+                              <span className="text-gray-400 font-normal">Not set</span>
+                              <button type="button"
+                                onClick={() => { setReschedApptIdx(null); setReschedDate(""); setReschedTime(""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
+                                className="text-[11px] text-[#3486cf] font-semibold">Set date</button>
+                            </>}
                   </span>
                 </div>
                 {/* photographer row */}
@@ -1878,9 +1883,9 @@ if (loading) return (
                     </div>
                   ))}
                   <button type="button"
-                    onClick={() => { setReschedApptIdx("add"); setReschedDate(""); setReschedTime(""); setWaiveReschedFee(false); setNotifyResched(false); setShowReschedModal(true); }}
+                    onClick={() => { setReschedApptIdx("add"); setReschedDate(""); setReschedTime(""); setWaiveReschedFee(false); setNotifyResched(!booking.shootDate); setShowReschedModal(true); }}
                     className="w-full text-[12px] text-[#3486cf] border border-dashed border-[#3486cf]/30 px-3 py-2 rounded-lg hover:bg-[#3486cf]/5 transition-colors font-semibold">
-                    + Add appointment
+                    {booking.shootDate ? "+ Add appointment" : "+ Set appointment"}
                   </button>
                 </div>
                 {/* Re-push every appointment to the photographer's Google Calendar. */}
@@ -4064,6 +4069,15 @@ if (loading) return (
       {showReschedModal && (() => {
         const isAdd = reschedApptIdx === "add";
         const isAdditional = reschedApptIdx !== null && !isAdd;
+        // Adding an appointment when the booking has no shoot date yet sets the
+        // PRIMARY appointment (Appt 1 / shoot date) rather than a secondary one —
+        // otherwise the overview keeps reading "Shoot date: Not set" even after
+        // the user picks a time.
+        const isAddPrimary = isAdd && !booking.shootDate;
+        // Any path that sets the primary appointment for the first time (via the
+        // "Set date" row button / "Set new date" action, or "+ Set appointment")
+        // reads as "Set", not "Reschedule" — and has no current date to show.
+        const isSettingPrimary = isAddPrimary || (!isAdd && !isAdditional && !booking.shootDate);
         const cancCfg = catalog?.bookingConfig?.cancellation;
         const reschedEnabled  = cancCfg?.rescheduleEnabled;
         const reschedPct      = cancCfg?.reschedulePercent    || 0;
@@ -4090,11 +4104,11 @@ if (loading) return (
               <div className="modal-card w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-base font-semibold text-[#0F172A]">
-                    {isAdd ? "Add Appointment" : isAdditional ? `Reschedule Appointment ${reschedApptIdx + 2}` : "Reschedule Appointment"}
+                    {isSettingPrimary ? "Set Appointment" : isAdd ? "Add Appointment" : isAdditional ? `Reschedule Appointment ${reschedApptIdx + 2}` : "Reschedule Appointment"}
                   </h3>
                   <button type="button" onClick={() => setShowReschedModal(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
                 </div>
-                {!isAdd && (
+                {!isAdd && !isSettingPrimary && (
                   <div className="mb-3 p-3 bg-gray-50 rounded-xl">
                     <p className="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Current Date & Time</p>
                     <p className="text-sm font-medium text-[#0F172A]">{currentLabel}</p>
@@ -4125,10 +4139,10 @@ if (loading) return (
                     </label>
                   </div>
                 )}
-                {!isAdd && (
+                {(!isAdd || isAddPrimary) && (
                   <label className="flex items-start gap-2 mb-3 cursor-pointer">
                     <input type="checkbox" className="mt-0.5" checked={notifyResched} onChange={(e) => setNotifyResched(e.target.checked)} />
-                    <span className="text-xs text-[#0F172A]">Notify the customer/agent of the new date &amp; time
+                    <span className="text-xs text-[#0F172A]">Notify the customer/agent of the {isSettingPrimary ? "scheduled" : "new"} date &amp; time
                       <span className="block text-[11px] text-gray-400">Sends the email{/* SMS if enabled */} so their calendar stays up to date. Uncheck to reschedule quietly.</span>
                     </span>
                   </label>
@@ -4139,7 +4153,14 @@ if (loading) return (
                   <button type="button"
                     disabled={!reschedDate || saving}
                     onClick={async () => {
-                      if (isAdd) {
+                      if (isAddPrimary) {
+                        // First appointment on this booking → set the primary shoot
+                        // date so the overview reflects it (Appt 1), instead of
+                        // appending a secondary appointment and leaving Appt 1 unset.
+                        const fields = { shootDate: reschedDate, shootTime: reschedTime };
+                        if (booking.workflowStatus === "postponed") fields.workflowStatus = "booked";
+                        await patchBooking(fields);
+                      } else if (isAdd) {
                         const updated = [...(booking.additionalAppointments || []), { date: reschedDate, time: reschedTime }];
                         await patchBooking({ additionalAppointments: updated });
                       } else if (isAdditional) {
@@ -4180,14 +4201,14 @@ if (loading) return (
                           if (r.ok) toast(`Customer notified of the new date & time.${feeMsg}${gcalWarn}`); else toast("Rescheduled (notification could not be sent).", "error");
                         } catch { toast("Rescheduled (notification could not be sent).", "error"); }
                       } else {
-                        toast(`${isAdd ? "Appointment added." : "Rescheduled."}${feeMsg}${gcalWarn}`);
+                        toast(`${isSettingPrimary ? "Appointment set." : isAdd ? "Appointment added." : "Rescheduled."}${feeMsg}${gcalWarn}`);
                       }
                       setShowReschedModal(false);
                       setWaiveReschedFee(false);
                       setNotifyResched(true);
                     }}
                     className="btn-primary flex-1 py-2 text-sm">
-                    {saving ? "Saving…" : isAdd ? "Add Appointment" : "Confirm Reschedule"}
+                    {saving ? "Saving…" : isSettingPrimary ? "Set Appointment" : isAdd ? "Add Appointment" : "Confirm Reschedule"}
                   </button>
                 </div>
               </div>
