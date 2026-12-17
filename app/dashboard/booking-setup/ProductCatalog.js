@@ -259,7 +259,7 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
   // One shared context — all state + handlers stay centralized here (single save
   // path); each purpose-built editor only arranges the shared pieces for its type.
   const ctx = {
-    item, type, setType, form, setForm, field, pricingConfig, tenant, categories,
+    item, type, originalType: initialType, setType, form, setForm, field, pricingConfig, tenant, categories,
     allServices, allPackages, allAddons, teamMembers,
     fileInputRef, uploading, uploadError, handleMediaUpload, removeMedia, moveMedia, setCover,
     setPriceMode, setOption, addOption, removeOption,
@@ -310,7 +310,7 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
             <button onClick={handleSave} disabled={saving || !form.name.trim()}
               className="inline-flex items-center justify-center font-medium px-5 sm:px-6 py-2 min-h-[44px] text-sm rounded-lg text-white transition-all active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
               style={{ background: accent }}>
-              {saving ? "Saving…" : item ? "Save changes" : <span><span className="hidden sm:inline">Create {TYPE_META[type].singular.toLowerCase()}</span><span className="sm:hidden">Create</span></span>}
+              {saving ? "Saving…" : item ? (type !== initialType ? "Move & save" : "Save changes") : <span><span className="hidden sm:inline">Create {TYPE_META[type].singular.toLowerCase()}</span><span className="sm:hidden">Create</span></span>}
             </button>
           </div>
         </div>
@@ -1064,7 +1064,19 @@ function ActiveToggle({ ctx }) {
 // EditorWorkspace shell. The TypePicker only appears while creating a new item.
 
 function TypeHeader({ ctx }) {
-  return !ctx.item ? <TypePicker type={ctx.type} setType={ctx.setType} accent={ctx.accent} /> : null;
+  const moving = ctx.item && ctx.type !== ctx.originalType;
+  return (
+    <div className="space-y-2">
+      <TypePicker type={ctx.type} setType={ctx.setType} accent={ctx.accent} />
+      {ctx.item && (
+        <p className="text-[11px] leading-snug" style={{ color: moving ? "#b45309" : "#94a3b8" }}>
+          {moving
+            ? `Saving moves this from ${TYPE_META[ctx.originalType].label} to ${TYPE_META[ctx.type].label}. Its ID is kept, so any booking or package that references it stays linked. Pricing that doesn't apply to ${TYPE_META[ctx.type].singular.toLowerCase()}s may be adjusted.`
+            : "Switch the type to move this product into another group — Packages, Services, Add-ons, or Retainers."}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function PackageEditor({ ctx }) {
@@ -1839,6 +1851,9 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
   const [bulkCats,     setBulkCats]     = useState([]);   // category keys selected
   const [bulkCatMode,  setBulkCatMode]  = useState("add"); // "add" | "remove" | "set"
   const [bulkCatSaving, setBulkCatSaving] = useState(false);
+  const [bulkTypeOpen,   setBulkTypeOpen]   = useState(false);
+  const [bulkTargetType, setBulkTargetType] = useState(null); // target type to move to
+  const [bulkTypeSaving, setBulkTypeSaving] = useState(false);
   const [items,       setItems]       = useState({ packages: [], services: [], addons: [], retainers: [] });
   const [loading,     setLoading]     = useState(true);
   const [editing,     setEditing]     = useState(null);
@@ -1909,6 +1924,39 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
     const { item, type: editingType } = editing;
     const type = formType || editingType;
 
+    // Type switch on an existing product → move it between subcollections.
+    // Create in the new type's collection reusing the SAME id (so bookings /
+    // packages that reference it stay linked), then delete the old doc. POST
+    // handles Stripe setup for retainers; DELETE archives Stripe on the way out.
+    if (item && type !== editingType) {
+      const createRes = await fetch(`/api/dashboard/products?type=${type}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ ...payload, id: item.id }),
+      });
+      if (!createRes.ok) {
+        const err = await createRes.json().catch(() => ({}));
+        toast(err.error || `Couldn't move product (${createRes.status}). Please try again.`, "error");
+        return;
+      }
+      const created = await createRes.json();
+      const delRes = await fetch(`/api/dashboard/products/${item.id}?type=${editingType}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!delRes.ok) {
+        toast("Moved, but the old copy couldn't be removed — please delete it manually.", "error");
+      }
+      setItems((prev) => ({
+        ...prev,
+        [editingType]: prev[editingType].filter((i) => i.id !== item.id),
+        [type]: [...prev[type], created.item],
+      }));
+      setEditing(null);
+      toast(`Moved to ${TYPE_META[type].label}.`);
+      return;
+    }
+
     if (item) {
       const res = await fetch(`/api/dashboard/products/${item.id}?type=${editingType}`, {
         method: "PATCH",
@@ -1966,6 +2014,7 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
     setSelectedIds(new Set());
     setBulkOpen(false); setBulkPhotogs([]);
     setBulkCatOpen(false); setBulkCats([]);
+    setBulkTypeOpen(false); setBulkTargetType(null);
   }
 
   async function bulkDelete() {
@@ -2138,6 +2187,59 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
     finally { setBulkCatSaving(false); }
   }
 
+  // Bulk type switch — move every selected product from the current tab's type
+  // into another type's subcollection, reusing each product's SAME id so any
+  // booking/package references stay linked. Reuses the create (POST) + delete
+  // endpoints per item, so retainer Stripe setup/teardown happens correctly.
+  async function applyBulkType() {
+    const ids = [...selectedIds];
+    const fromType = activeType;
+    const toType = bulkTargetType;
+    if (ids.length === 0 || !toType || toType === fromType) return;
+    if (!window.confirm(
+      `Move ${ids.length} ${TYPE_META[fromType].label.toLowerCase()} to ${TYPE_META[toType].label}? ` +
+      `Pricing that doesn't apply to ${TYPE_META[toType].singular.toLowerCase()}s may be adjusted.`
+    )) return;
+    setBulkTypeSaving(true);
+    const token = await getToken();
+    const byId = Object.fromEntries((items[fromType] || []).map((i) => [i.id, i]));
+    const moved = [];
+    const createdItems = [];
+    for (const id of ids) {
+      const data = byId[id];
+      if (!data) continue;
+      try {
+        const createRes = await fetch(`/api/dashboard/products?type=${toType}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ ...data, id }),
+        });
+        if (!createRes.ok) continue;
+        const created = await createRes.json();
+        const delRes = await fetch(`/api/dashboard/products/${id}?type=${fromType}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!delRes.ok) continue;
+        moved.push(id);
+        createdItems.push(created.item);
+      } catch { /* skip this item */ }
+    }
+    setItems((prev) => ({
+      ...prev,
+      [fromType]: prev[fromType].filter((i) => !moved.includes(i.id)),
+      [toType]:   [...prev[toType], ...createdItems],
+    }));
+    setBulkTypeSaving(false);
+    clearSelection();
+    toast(
+      moved.length === ids.length
+        ? `Moved ${moved.length} to ${TYPE_META[toType].label}.`
+        : `Moved ${moved.length} of ${ids.length}. Some couldn't be moved — try again.`,
+      moved.length === ids.length ? "success" : "error"
+    );
+  }
+
   const current = useMemo(() => {
     const list = [...(items[activeType] || [])].sort((a, b) => (a.sortOrder ?? 1e9) - (b.sortOrder ?? 1e9));
     if (!search.trim()) return list;
@@ -2296,13 +2398,15 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
             </button>
             <div className="flex-1" />
             {canPhotog && (
-              <button onClick={() => { setBulkOpen((v) => !v); setBulkCatOpen(false); }} disabled={none}
+              <button onClick={() => { setBulkOpen((v) => !v); setBulkCatOpen(false); setBulkTypeOpen(false); }} disabled={none}
                 className={actionBtn(bulkOpen)}>Photographers</button>
             )}
             {canCats && (
-              <button onClick={() => { setBulkCatOpen((v) => !v); setBulkOpen(false); }} disabled={none}
+              <button onClick={() => { setBulkCatOpen((v) => !v); setBulkOpen(false); setBulkTypeOpen(false); }} disabled={none}
                 className={actionBtn(bulkCatOpen)}>Categories</button>
             )}
+            <button onClick={() => { setBulkTypeOpen((v) => !v); setBulkOpen(false); setBulkCatOpen(false); }} disabled={none}
+              className={actionBtn(bulkTypeOpen)}>Change type</button>
             <button onClick={bulkDelete} disabled={none || bulkDeleting}
               className="text-sm font-semibold px-3.5 py-1.5 rounded-lg bg-red-500 hover:bg-red-600 transition-colors disabled:opacity-40">
               {bulkDeleting ? "Deleting…" : `Delete${n ? ` (${n})` : ""}`}
@@ -2366,6 +2470,29 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
                   {bulkCatSaving ? "Applying…" : `Apply to ${n} selected`}
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Move the selected items to another product type */}
+          {bulkTypeOpen && (
+            <div className="bg-white text-[#0F172A] px-4 py-3.5 border-t border-white/10">
+              <p className="text-xs text-gray-400 mb-3">Move the <strong>{none ? "selected" : `${n} selected`} {TYPE_META[activeType].label.toLowerCase()}</strong> into another group. Each item keeps its ID, so bookings and packages that reference it stay linked. Pricing that doesn&apos;t apply to the new type may be adjusted.</p>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {Object.entries(TYPE_META).filter(([t]) => t !== activeType).map(([t, meta]) => {
+                  const on = bulkTargetType === t;
+                  return (
+                    <button key={t} type="button"
+                      onClick={() => setBulkTargetType(on ? null : t)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${on ? "bg-[#3486cf] text-white border-[#3486cf]" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"}`}>
+                      {meta.singular}
+                    </button>
+                  );
+                })}
+              </div>
+              <button onClick={applyBulkType} disabled={none || bulkTypeSaving || !bulkTargetType}
+                className="btn-primary text-sm px-5 py-2 disabled:opacity-50">
+                {bulkTypeSaving ? "Moving…" : bulkTargetType ? `Move ${n} to ${TYPE_META[bulkTargetType].label}` : `Move ${n} selected`}
+              </button>
             </div>
           )}
         </div>
