@@ -2,6 +2,7 @@ import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { adminDb } from "@/lib/firebase-admin";
 import { rateLimit } from "@/lib/rateLimit";
+import { deviceLabel } from "@/lib/deviceLabel";
 
 export const dynamic = "force-dynamic";
 
@@ -67,9 +68,11 @@ export async function GET(req) {
       ResponseContentDisposition: `attachment; filename="${encodeURIComponent(name)}"`,
     });
 
-    // Log download activity — respects tenant's viewer tracking preference
+    // Log download activity — respects tenant's viewer tracking preference.
+    // Device + IP (not the booking name) so shared-link downloaders are told apart.
     if (tenantDoc.data()?.gallerySettings?.viewerTracking !== false) {
       const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || null;
+      const device = deviceLabel(req.headers.get("user-agent") || null);
       adminDb
         .collection("tenants").doc(tenantId)
         .collection("galleries").doc(galleryId)
@@ -78,7 +81,7 @@ export async function GET(req) {
           event:     "download_video",
           fileName:  name,
           timestamp: new Date(),
-          ip,
+          ip, device,
         })
         .catch(() => {});
     }

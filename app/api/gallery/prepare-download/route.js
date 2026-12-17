@@ -1,24 +1,23 @@
 import { adminDb } from "@/lib/firebase-admin";
 import { rateLimit } from "@/lib/rateLimit";
 import { fileSetHash, buildGalleryZipBuffer } from "@/lib/galleryZip";
+import { deviceLabel } from "@/lib/deviceLabel";
 
 export const dynamic     = "force-dynamic";
 export const maxDuration = 300;
 
-// Log a "downloaded everything" activity event, stamped with the viewer's email
-// (from the booking) so the dashboard activity log shows WHO downloaded.
-async function logGalleryDownload({ tenantId, galleryId, bookingId, format, fileCount }) {
+// Log a "downloaded everything" activity event. We record device + IP rather
+// than the booking client's name: a single gallery link is shared, so stamping
+// every download as "the client" hides the fact that different people (the
+// client, an assistant, a co-agent) may be downloading. Device/IP tells them
+// apart; name would not.
+async function logGalleryDownload({ tenantId, galleryId, format, fileCount, ip, device }) {
   try {
-    let viewerEmail = null, viewerName = null;
-    if (bookingId) {
-      const b = await adminDb.collection("tenants").doc(tenantId).collection("bookings").doc(bookingId).get();
-      if (b.exists) { viewerEmail = b.data().clientEmail || null; viewerName = b.data().clientName || null; }
-    }
     await adminDb
       .collection("tenants").doc(tenantId)
       .collection("galleries").doc(galleryId)
       .collection("activityLog")
-      .add({ event: "download_zip", format, fileCount: fileCount || 0, viewerEmail, viewerName, timestamp: new Date() });
+      .add({ event: "download_zip", format, fileCount: fileCount || 0, ip: ip || null, device: device || null, timestamp: new Date() });
   } catch { /* non-fatal */ }
 }
 
@@ -100,6 +99,10 @@ export async function POST(req) {
   const { tenantId, galleryId, gallery, slug, autoRename } = resolved;
   const bookingId = gallery.bookingId || null;
 
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+           || req.headers.get("x-real-ip") || null;
+  const device = deviceLabel(req.headers.get("user-agent") || null);
+
   const hash = fileSetHash(gallery, format, autoRename);
   const jobs = adminDb.collection("preparedZips");
 
@@ -117,7 +120,7 @@ export async function POST(req) {
       let downloadUrl = null;
       if (data.status === "ready" && data.key) {
         downloadUrl = await signedUrlFor(data.key, data.fileName);
-        await logGalleryDownload({ tenantId, galleryId, bookingId, format, fileCount: (gallery.media || []).length });
+        await logGalleryDownload({ tenantId, galleryId, format, fileCount: (gallery.media || []).length, ip, device });
       }
       return Response.json({ jobId: doc.id, status: data.status, downloadUrl });
     }
@@ -148,7 +151,7 @@ export async function POST(req) {
 
     await jobRef.update({ status: "ready", key, sizeBytes: buf.length, readyAt: new Date().toISOString() });
     const downloadUrl = await signedUrlFor(key, fileName);
-    await logGalleryDownload({ tenantId, galleryId, bookingId, format, fileCount: (gallery.media || []).length });
+    await logGalleryDownload({ tenantId, galleryId, format, fileCount: (gallery.media || []).length, ip, device });
     return Response.json({ jobId: jobRef.id, status: "ready", downloadUrl });
   } catch (e) {
     console.error("[prepare-download] build failed:", e?.message);

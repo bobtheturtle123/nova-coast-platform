@@ -4,6 +4,7 @@ import { Readable } from "stream";
 import { adminDb } from "@/lib/firebase-admin";
 import { rateLimit } from "@/lib/rateLimit";
 import { buildLinkFiles, seqName } from "@/lib/galleryZip";
+import { deviceLabel } from "@/lib/deviceLabel";
 
 // Top-level folder so the client gets one tidy package.
 const ROOT = "Listing Media Package";
@@ -210,31 +211,25 @@ export async function GET(req) {
     },
   });
 
-  // Log activity (fire-and-forget — don't block the stream)
+  // Log activity (fire-and-forget — don't block the stream). We record device
+  // + IP rather than the booking client's name: one shared link means every
+  // downloader would otherwise show as "the client". Device/IP tells them apart.
   if (tenantDoc.data()?.gallerySettings?.viewerTracking !== false) {
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
              || req.headers.get("x-real-ip") || null;
-    (async () => {
-      let viewerEmail = null, viewerName = null;
-      try {
-        if (gallery.bookingId) {
-          const b = await adminDb.collection("tenants").doc(tenantId).collection("bookings").doc(gallery.bookingId).get();
-          if (b.exists) { viewerEmail = b.data().clientEmail || null; viewerName = b.data().clientName || null; }
-        }
-      } catch {}
-      adminDb
-        .collection("tenants").doc(tenantId)
-        .collection("galleries").doc(galleryId)
-        .collection("activityLog")
-        .add({
-          event:     "download_zip",
-          format:    extras ? "package" : format,
-          fileCount: (gallery.media || []).length,
-          timestamp: new Date(),
-          viewerEmail, viewerName, ip,
-        })
-        .catch(() => {});
-    })();
+    const device = deviceLabel(req.headers.get("user-agent") || null);
+    adminDb
+      .collection("tenants").doc(tenantId)
+      .collection("galleries").doc(galleryId)
+      .collection("activityLog")
+      .add({
+        event:     "download_zip",
+        format:    extras ? "package" : format,
+        fileCount: (gallery.media || []).length,
+        timestamp: new Date(),
+        ip, device,
+      })
+      .catch(() => {});
   }
 
   return new Response(readable, {

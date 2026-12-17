@@ -40,6 +40,7 @@ export async function GET(req, { params }) {
       amount:      data.amount      ?? null,
       ip:          data.ip          || null,
       userAgent:   data.userAgent   || null,
+      device:      data.device      || null,
       actorName:   data.actorName   || null,
       actorRole:   data.actorRole   || null,
       recipients:  Array.isArray(data.recipients) ? data.recipients : null,

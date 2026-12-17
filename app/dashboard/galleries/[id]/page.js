@@ -2474,6 +2474,7 @@ export default function GalleryDetailPage() {
                               {e.viewerName && e.viewerEmail && ` (${e.viewerEmail})`}
                             </span>
                           )}
+                          {e.device && <span className="text-xs text-gray-500">{e.device}</span>}
                           {e.ip && <span className="text-xs text-gray-400">IP: {e.ip}</span>}
                           {ts && (
                             <span className="text-xs text-gray-400">{dateStr} at {timeStr}</span>
