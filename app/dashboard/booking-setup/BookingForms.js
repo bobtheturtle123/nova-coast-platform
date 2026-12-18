@@ -477,6 +477,125 @@ function CategoriesModal({ categories, onSave, onClose }) {
   );
 }
 
+// A compact segmented selector for a single appearance choice.
+function Seg({ value, onChange, options }) {
+  return (
+    <div style={{ display: "inline-flex", background: "#F1EFEA", borderRadius: 10, padding: 3, gap: 3, flexWrap: "wrap" }}>
+      {options.map((o) => {
+        const on = String(value) === String(o.value);
+        return (
+          <button key={String(o.value)} type="button" onClick={() => onChange(o.value)}
+            style={{
+              border: "none", cursor: "pointer", borderRadius: 8, padding: "7px 13px",
+              fontSize: 12.5, fontWeight: 700, transition: "all .14s",
+              background: on ? ACCENT : "transparent", color: on ? "#fff" : "#6B7280",
+              boxShadow: on ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+            }}>{o.label}</button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Storefront appearance editor — writes tenant.bookingConfig.storefront. Every
+// control maps 1:1 to a CSS variable / root class the Services step reads. The
+// defaults shown here ARE the premium rendering defaults, so a tenant that never
+// opens this panel keeps the standard look (nothing is forced on other tenants).
+function AppearanceModal({ storefront, onSave, onClose }) {
+  const sf = storefront || {};
+  const [cfg, setCfg] = useState({
+    contentWidth:     sf.contentWidth     ?? 1200,
+    packageColumns:   sf.packageColumns   ?? 2,
+    serviceColumns:   sf.serviceColumns   ?? 3,
+    imageRatio:       sf.imageRatio        || "16/9",
+    imagePlacement:   sf.imagePlacement    || "edge",
+    grouping:         sf.grouping          !== false,
+    showDescriptions: sf.showDescriptions  !== false,
+    featuredBadges:   sf.featuredBadges     !== false,
+    stickySummary:    sf.stickySummary      !== false,
+    responsiveMobile: sf.responsiveMobile   !== false,
+  });
+  const [saving, setSaving] = useState(false);
+  const set = (k) => (v) => setCfg((c) => ({ ...c, [k]: v }));
+
+  async function handleSave() {
+    setSaving(true);
+    await onSave(cfg);
+    setSaving(false);
+  }
+
+  const choiceRow = (label, hint, node) => (
+    <div style={{ padding: "12px 0", borderBottom: "1px solid #F3F4F6" }}>
+      <div style={{ marginBottom: 8 }}>
+        <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: "#0F172A" }}>{label}</p>
+        {hint && <p style={{ margin: "2px 0 0", fontSize: 12, color: "#9CA3AF" }}>{hint}</p>}
+      </div>
+      {node}
+    </div>
+  );
+
+  return (
+    <div className="fixed inset-0 z-[2100] flex items-end sm:items-center justify-center sm:p-4"
+      style={{ background: "rgba(15,23,42,0.45)", backdropFilter: "blur(2px)" }}>
+      <div className="fixed inset-0" onClick={onClose} />
+      <div className="relative bg-white w-full sm:max-w-[520px] rounded-t-[18px] sm:rounded-[18px] flex flex-col max-h-[90dvh]"
+        style={{ boxShadow: "0 24px 64px rgba(0,0,0,0.24), 0 0 0 1px rgba(0,0,0,0.05)" }}>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+          <div>
+            <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#0F172A" }}>Storefront appearance</h2>
+            <p style={{ margin: "2px 0 0", fontSize: 12, color: "#9CA3AF" }}>Applies to every booking flow for this account.</p>
+          </div>
+          <button onClick={onClose} aria-label="Close" className="w-10 h-10 flex items-center justify-center rounded-lg hover:bg-gray-100 text-xl text-gray-400">×</button>
+        </div>
+
+        <div className="px-5 py-3 overflow-y-auto">
+          {choiceRow("Content width", "Maximum width of the booking content area.",
+            <Seg value={cfg.contentWidth} onChange={set("contentWidth")}
+              options={[{ value: 900, label: "900px" }, { value: 1200, label: "1200px" }, { value: 1440, label: "1440px" }, { value: "full", label: "Full width" }]} />)}
+
+          {choiceRow("Package columns", "How many package cards sit side by side on desktop.",
+            <Seg value={cfg.packageColumns} onChange={set("packageColumns")}
+              options={[{ value: 2, label: "2" }, { value: 3, label: "3" }, { value: 4, label: "4" }]} />)}
+
+          {choiceRow("Individual service columns", "Grid width for the Individual Services tab.",
+            <Seg value={cfg.serviceColumns} onChange={set("serviceColumns")}
+              options={[{ value: 2, label: "2" }, { value: 3, label: "3" }, { value: 4, label: "4" }]} />)}
+
+          {choiceRow("Image aspect ratio", "Shape of package & service cover images.",
+            <Seg value={cfg.imageRatio} onChange={set("imageRatio")}
+              options={[{ value: "16/9", label: "16:9" }, { value: "4/3", label: "4:3" }, { value: "1/1", label: "1:1" }, { value: "21/9", label: "Cinematic" }]} />)}
+
+          {choiceRow("Image placement", "Edge-to-edge covers, or inset with a framed border.",
+            <Seg value={cfg.imagePlacement} onChange={set("imagePlacement")}
+              options={[{ value: "edge", label: "Edge-to-edge" }, { value: "inset", label: "Inset" }]} />)}
+
+          <Row label="Package grouping" hint="Merge packages that share a group key into one card with a variant selector.">
+            <Toggle on={cfg.grouping} onChange={set("grouping")} />
+          </Row>
+          <Row label="Product descriptions" hint="Show the short summary line on each card.">
+            <Toggle on={cfg.showDescriptions} onChange={set("showDescriptions")} />
+          </Row>
+          <Row label="Featured badges" hint="Show the “Recommended” / “Popular” badge on featured items.">
+            <Toggle on={cfg.featuredBadges} onChange={set("featuredBadges")} />
+          </Row>
+          <Row label="Sticky booking summary" hint="Keep the running total & continue bar pinned to the bottom.">
+            <Toggle on={cfg.stickySummary} onChange={set("stickySummary")} />
+          </Row>
+          <Row label="Responsive mobile layouts" hint="Collapse to fewer columns on small screens.">
+            <Toggle on={cfg.responsiveMobile} onChange={set("responsiveMobile")} />
+          </Row>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-gray-100"
+          style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+          <button onClick={onClose} style={{ minHeight: 44, padding: "0 16px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 10, fontSize: 14, fontWeight: 500, cursor: "pointer" }}>Cancel</button>
+          <button onClick={handleSave} disabled={saving} style={{ minHeight: 44, padding: "0 18px", border: "none", background: ACCENT, color: "#fff", borderRadius: 10, fontSize: 14, fontWeight: 600, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.6 : 1 }}>{saving ? "Saving…" : "Save appearance"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Page ────────────────────────────────────────────────────────────────────
 export default function BookingForms() {
   const [forms, setForms] = useState([]);
@@ -484,6 +603,7 @@ export default function BookingForms() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(undefined); // undefined=closed, null=new, obj=edit
   const [catsOpen, setCatsOpen] = useState(false);
+  const [apprOpen, setApprOpen] = useState(false);
   const [msg, setMsg] = useState({ text: "", type: "success" });
   const [copiedId, setCopiedId] = useState(null);
   const msgTimer = useRef(null);
@@ -559,6 +679,19 @@ export default function BookingForms() {
     if (res.ok) { await loadAll(); setCatsOpen(false); flash("Categories saved"); } else { flash("Could not save categories", "error"); }
   }
 
+  // Storefront appearance (bookingConfig.storefront) — tenant-level, applies to
+  // every booking flow for this tenant. Written via a nested dotted-path update
+  // server-side, so other bookingConfig settings are preserved.
+  async function saveStorefront(storefront) {
+    const token = await auth.currentUser.getIdToken();
+    const res = await fetch("/api/dashboard/tenant", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ storefrontAppearance: storefront }),
+    });
+    if (res.ok) { await loadAll(); setApprOpen(false); flash("Appearance saved"); } else { flash("Could not save appearance", "error"); }
+  }
+
   function formUrl(form) { return `${origin}/${tenant?.slug || ""}/book/f/${form.slug}`; }
   function copyLink(form) {
     const url = formUrl(form);
@@ -599,6 +732,7 @@ export default function BookingForms() {
         </div>
         {isOwnerOrAdmin && (
           <div className="flex items-center gap-2 flex-shrink-0">
+            <button onClick={() => setApprOpen(true)} className={outlineBtn}>Appearance</button>
             <button onClick={() => setCatsOpen(true)} className={outlineBtn}>Manage categories</button>
             <button onClick={() => setEditing(null)}
               className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-lg text-white text-[13px] font-semibold"
@@ -689,6 +823,9 @@ export default function BookingForms() {
       )}
       {catsOpen && (
         <CategoriesModal categories={categories} onSave={saveCategories} onClose={() => setCatsOpen(false)} />
+      )}
+      {apprOpen && (
+        <AppearanceModal storefront={tenant?.bookingConfig?.storefront} onSave={saveStorefront} onClose={() => setApprOpen(false)} />
       )}
     </div>
   );

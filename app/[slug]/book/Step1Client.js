@@ -287,6 +287,19 @@ const BKG_CSS = `
   .bkg .segctl{display:flex;width:100%;}
   .bkg .segctl button{flex:1;padding:9px 12px;}
 }
+/* ── Appearance toggles (bookingConfig.storefront) ───────────────────────── */
+/* Image placement: inset = framed image with padding, instead of edge-to-edge */
+.bkg.sf-inset .pthumb{margin:14px 14px 0;border:1px solid var(--line);border-radius:12px;}
+.bkg.sf-inset .pthumb img{border-radius:11px;}
+.bkg.sf-inset .pthumb .rec{top:22px;left:22px;}
+/* Sticky summary off: the bar flows at the end of the page instead of fixing */
+.bkg.sf-nostick .shell{padding-bottom:24px;}
+.bkg.sf-nostick .sbar{position:static;box-shadow:none;border-top:1px solid var(--line);margin-top:30px;}
+.bkg.sf-nostick .sheet{bottom:auto;}
+/* Responsive mobile off: keep the configured column counts at every width */
+.bkg.sf-norespond .shell{overflow-x:auto;}
+@media(max-width:760px){ .bkg.sf-norespond .pkgs{grid-template-columns:repeat(var(--pkgcols,2),minmax(0,1fr));} }
+@media(max-width:1040px){ .bkg.sf-norespond .svcs{grid-template-columns:repeat(var(--svccols,3),minmax(0,1fr));} }
 `;
 
 const CHECK = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>;
@@ -361,13 +374,26 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   // tenant. These drive the CSS custom properties below; NOTHING is hardcoded to a
   // single tenant. Override per form via bookingConfig.storefront.
   const sf = bookingConfig.storefront || {};
+  const isFullWidth    = sf.contentWidth === "full";
   const contentWidth   = Math.max(640, Math.min(1600, Number(sf.contentWidth) || 1200));
   const packageColumns = Math.max(1, Math.min(4, Number(sf.packageColumns) || 2));
   const serviceColumns = Math.max(1, Math.min(4, Number(sf.serviceColumns) || 3));
   const imageRatio     = (sf.imageRatio && String(sf.imageRatio).match(/^\d+\s*\/\s*\d+$/)) ? sf.imageRatio : "16/9";
-  const groupingEnabled = sf.grouping !== false;
+  const groupingEnabled   = sf.grouping !== false;
+  const showDescriptions  = sf.showDescriptions !== false;  // §2 product description display
+  const featuredBadges    = sf.featuredBadges !== false;    // §2 featured badges
+  const stickySummary     = sf.stickySummary !== false;     // §2 sticky booking summary
+  const responsiveMobile  = sf.responsiveMobile !== false;  // §2 responsive mobile layouts
+  const insetImages       = sf.imagePlacement === "inset";  // §2 edge-to-edge vs inset
+  // Root classes gate the behavioural toggles; CSS below keys off them so NOTHING
+  // is hardcoded per tenant — an unset config renders the premium defaults.
+  const sfClasses = [
+    insetImages ? "sf-inset" : "",
+    stickySummary ? "" : "sf-nostick",
+    responsiveMobile ? "" : "sf-norespond",
+  ].filter(Boolean).join(" ");
   const shellStyle = {
-    "--cw": `${contentWidth}px`,
+    "--cw": isFullWidth ? "100%" : `${contentWidth}px`,
     "--pkgcols": packageColumns,
     "--svccols": serviceColumns,
     "--ratio": imageRatio,
@@ -641,7 +667,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
       <div className={`pkg${on ? " on" : ""}`}>
         {anySvcImages && images[0] && (
           <div className="pthumb">
-            {s.featured && <span className="rec">Popular</span>}
+            {featuredBadges && s.featured && <span className="rec">Popular</span>}
             <img src={images[0]} alt={displayName(s)} />
           </div>
         )}
@@ -650,7 +676,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
             <div className="pn">{displayName(s)}</div>
             <div className="pprice">{displayPrice(s) || "—"}</div>
           </div>
-          {summary && <div className="tg">{summary}</div>}
+          {showDescriptions && summary && <div className="tg">{summary}</div>}
           {!inc && <QtyOptionSelect item={s} />}
           <div className="cardspacer" />
           <div className="cardactions">
@@ -683,14 +709,14 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
     return (
       <div className={`pkg${on ? " on" : ""}`}>
         {anyPkgImages && images[0]
-          ? <div className="pthumb">{pk.featured && <span className="rec">Recommended</span>}<img src={images[0]} alt={heading} /></div>
-          : (pk.featured && <span className="rec flat">Recommended</span>)}
+          ? <div className="pthumb">{featuredBadges && pk.featured && <span className="rec">Recommended</span>}<img src={images[0]} alt={heading} /></div>
+          : (featuredBadges && pk.featured && <span className="rec flat">Recommended</span>)}
         <div className="pbody">
           <div className="phead">
             <div className="pn">{heading}</div>
             <div className="pprice">{displayPrice(pk) || "—"}</div>
           </div>
-          {summary && <div className="tg">{summary}</div>}
+          {showDescriptions && summary && <div className="tg">{summary}</div>}
           {isGroup && (
             <div className="varsel" role="tablist">
               {entry.variants.map((v) => (
@@ -731,7 +757,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   );
 
   return (
-    <div className="bkg" style={shellStyle}>
+    <div className={`bkg ${sfClasses}`} style={shellStyle}>
       <style dangerouslySetInnerHTML={{ __html: BKG_CSS }} />
       <StepProgress current="services" />
       <div className="shell">
