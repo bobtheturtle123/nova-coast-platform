@@ -1294,7 +1294,7 @@ export default function BookingForms() {
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-                    <code style={{ fontSize: 12, color: "#475569", background: "#F7F9FB", border: "1px solid #E9ECF0", borderRadius: 8, padding: "6px 10px", maxWidth: "100%", overflowX: "auto", whiteSpace: "nowrap" }}>/{tenant?.slug || "…"}/book/f/{form.slug}</code>
+                    <code style={{ fontSize: 12, color: "#475569", background: "#F7F9FB", border: "1px solid #E9ECF0", borderRadius: 8, padding: "6px 10px", maxWidth: "100%", overflowX: "auto", whiteSpace: "nowrap" }}>{formUrl(form)}</code>
                     <button onClick={() => copyLink(form)} className={outlineBtn} style={{ color: copiedId === form.id ? "#047857" : undefined }}>{copiedId === form.id ? "Copied!" : "Copy link"}</button>
                     <a href={formUrl(form)} target="_blank" rel="noreferrer" className={outlineBtn} style={{ textDecoration: "none" }}>Open ↗</a>
                   </div>

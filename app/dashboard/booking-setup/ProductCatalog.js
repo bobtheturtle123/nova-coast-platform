@@ -736,8 +736,12 @@ function MediaField({ ctx }) {
 }
 
 function IncludedServicesSection({ ctx }) {
-  const { form, allServices, allAddons, toggleService } = ctx;
-  const empty = allServices.length === 0 && (allAddons?.length || 0) === 0;
+  const { form, toggleService } = ctx;
+  // Sort alphabetically so a specific service/add-on is easy to find in the list.
+  const byName = (a, b) => String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" });
+  const allServices = [...(ctx.allServices || [])].sort(byName);
+  const allAddons = [...(ctx.allAddons || [])].sort(byName);
+  const empty = allServices.length === 0 && allAddons.length === 0;
   return (
     <Block title="Included services" hint="Tick what this package bundles (for display only — it doesn't change the price).">
       {empty ? (
@@ -1541,7 +1545,7 @@ function ProductRow({ item, type, extraInfo, onEdit, onToggleActive, onDuplicate
         onClick={() => onToggleActive(item)}
         className="flex-shrink-0 flex items-center justify-center w-11 h-11 sm:w-9 sm:h-11 -mr-1 sm:mr-0">
         <span className={`relative block w-9 h-5 rounded-full transition-colors ${item.active !== false ? "bg-[#3486cf]" : "bg-gray-300"}`}>
-          <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${item.active !== false ? "translate-x-4" : "translate-x-0.5"}`} />
+          <span className="absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-all" style={{ left: item.active !== false ? "18px" : "2px" }} />
         </span>
       </button>
 
@@ -1941,7 +1945,9 @@ export default function ProductCatalog({ activeType: activeTypeProp, onTypeChang
   // When the owner personally shoots, they're an assignable photographer too —
   // same "__owner__" identity used everywhere else (schedule, service areas).
   const assignablePhotographers = (() => {
-    const list = [...(teamMembers || [])];
+    // Only people who actually shoot can be assigned to a product — QC/managers
+    // and other non-photographer roles are excluded.
+    const list = (teamMembers || []).filter((m) => !m.role || m.role === "photographer");
     if (tenant?.ownerShoots !== false && !list.some((m) => m.id === "__owner__")) {
       list.unshift({ id: "__owner__", name: tenant?.ownerName || tenant?.businessName || "You", color: tenant?.branding?.primaryColor || "#3486cf", role: "photographer" });
     }

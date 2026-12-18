@@ -39,10 +39,10 @@ function BenefitsSection({ config }) {
   );
 }
 
-// Short, customer-facing display name. Falls back to the official product name
-// used on invoices/orders — `displayName` NEVER replaces `name` anywhere money
-// or records are involved, only the card heading.
-const displayName = (item) => (item?.displayName && item.displayName.trim()) || item?.name || "";
+// Customer-facing heading for a product: the product's own title (`name`). The
+// separate storefront `displayName` is only used as a last-resort fallback so
+// nothing ever renders blank. Never affects the official `name` on invoices.
+const displayName = (item) => (item?.name && String(item.name).trim()) || item?.title || (item?.displayName && item.displayName.trim()) || "";
 
 // ─── Product details modal ───────────────────────────────────────────────────
 // Opens when a package is selected (or via "View full details"). Shows the full
@@ -809,7 +809,9 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
       const gk = (p.group || "").trim();
       if (!gk) { entries.push({ group: false, key: p.id, pkg: p }); continue; }
       if (!map.has(gk)) {
-        const e = { group: true, key: gk, label: p.groupLabel || gk, variants: [] };
+        // Card heading for the group: explicit groupLabel if set, otherwise the
+        // first variant's product title — never the internal group key.
+        const e = { group: true, key: gk, label: (p.groupLabel && p.groupLabel.trim()) || displayName(p) || gk, variants: [] };
         map.set(gk, e); entries.push(e);
       }
       map.get(gk).variants.push(p);
