@@ -390,14 +390,15 @@ export default function DashboardLayout({ children }) {
         {NAV.map((item) => {
           const isOwner = userRole === "owner" || userRole === "admin";
           const hasTeamPage = isOwner || !!permissions?.canManageTeam;
-          // Restricted QC isolation: only their assigned Listings / Bookings,
-          // their schedule, and Help. Everything else (Overview, Customers,
-          // Team, Reports, Settings, Billing, etc.) is hidden so two QCs can
-          // never see each other or the rest of the business.
+          // Restricted QC isolation: only the Listings page (showing just the
+          // listings assigned to them). Everything else (Overview, Bookings,
+          // Customers, Team, Reports, Settings, Billing, etc.) is hidden so two
+          // QCs can never see each other or the rest of the business.
           if (qcRestricted) {
-            const QC_ALLOWED = ["/dashboard/listings", "/dashboard/bookings", "/dashboard/calendar", "/dashboard/help"];
-            // Force-show only the QC's allowed pages, bypassing role permKeys —
-            // a QC may not carry canViewListings/canCreateBookings as a role perm.
+            const QC_ALLOWED = ["/dashboard/listings"];
+            // Force-show only Listings, bypassing role permKeys — a QC may not
+            // carry canViewListings as a role permission. They see only the
+            // listings assigned to them.
             if (!QC_ALLOWED.includes(item.href)) return null;
           } else {
             if (item.ownerOnly && !isOwner) return null;

@@ -37,12 +37,15 @@ function serialize(data) {
 export async function GET(req) {
   const ctx = await getCtx(req);
   if (!ctx) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (!(await canReadListings(ctx))) {
-    return Response.json({ error: "Forbidden", listings: [] }, { status: 403 });
-  }
 
   // QC isolation: a restricted QC only ever sees listings assigned to them.
   const qc = await resolveQcScope(ctx);
+
+  // A flagged QC always keeps listings access (even a photographer-role QC with
+  // no canViewListings perm) — isolation below limits them to their own.
+  if (!qc.isQc && !(await canReadListings(ctx))) {
+    return Response.json({ error: "Forbidden", listings: [] }, { status: 403 });
+  }
 
   const { searchParams } = new URL(req.url);
   const PAGE_SIZE  = Math.min(parseInt(searchParams.get("limit") || "50", 10), 200);

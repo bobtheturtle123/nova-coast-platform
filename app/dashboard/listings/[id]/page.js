@@ -465,6 +465,8 @@ export default function ListingDetailPage() {
   const [teamMembers,   setTeamMembers]   = useState([]);
   const [agents,        setAgents]        = useState([]); // customer list for additional-agent autofill
   const [showAssignPicker, setShowAssignPicker] = useState(false);
+  const [showQcPicker, setShowQcPicker] = useState(false);
+  const [qcMode, setQcMode] = useState("notify_all");
   const [tab,        setTab]       = useState("overview");
   const [wfExpanded, setWfExpanded] = useState(false); // mobile workflow timeline toggle
   const [showDeliver,  setShowDeliver]  = useState(false);
@@ -694,6 +696,7 @@ const [listingUrl,       setListingUrl]        = useState("");
       } catch { /* name index is best-effort */ }
       setShowWeather(tenant?.availability?.showWeather ?? true);
       setAgreementConfigured(!!tenant?.bookingConfig?.serviceAgreement?.text);
+      setQcMode(tenant?.bookingConfig?.qcMode === "assign" ? "assign" : "notify_all");
     }
 
     if (bRes.ok) {
@@ -1817,6 +1820,49 @@ if (loading) return (
                     </div>
                   )}
                 </div>
+
+                {/* QC reviewer row — only in "assign" mode. The assigned QC is
+                    the only QC who can see this listing. Optional. */}
+                {qcMode === "assign" && (
+                  <div className="py-3.5 border-b border-gray-50">
+                    {showQcPicker ? (
+                      <div className="flex items-center gap-2">
+                        <select
+                          className="input-field flex-1 text-xs"
+                          defaultValue={booking.qcId || ""}
+                          onChange={async (e) => {
+                            const val = e.target.value;
+                            if (val === "") {
+                              await patchBooking({ qcId: "", qcName: "", qcEmail: "" });
+                            } else {
+                              const m = teamMembers.find((x) => x.id === val);
+                              if (m) await patchBooking({ qcId: m.id, qcName: m.name, qcEmail: m.email || "" });
+                            }
+                            setShowQcPicker(false);
+                          }}>
+                          <option value="">Unassigned (no QC)</option>
+                          {teamMembers.filter((m) => m.isQc === true && m.active !== false).map((m) => (
+                            <option key={m.id} value={m.id}>{m.name}</option>
+                          ))}
+                        </select>
+                        <button onClick={() => setShowQcPicker(false)} className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between">
+                        <span className="text-[13.5px] text-gray-500 flex items-center gap-2">
+                          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                          QC Reviewer
+                        </span>
+                        <span className="font-semibold text-[#0F172A] text-[14px] flex items-center gap-2">
+                          {booking.qcName || <span className="text-gray-400 font-normal">Unassigned</span>}
+                          <button type="button" onClick={() => setShowQcPicker(true)} className="text-[11px] text-[#3486cf] font-semibold">
+                            {booking.qcName ? "Reassign" : "Assign"}
+                          </button>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {/* payment status row */}
                 {canViewRevenue && (
                   <div className="flex items-center justify-between py-3.5 border-b border-gray-50">

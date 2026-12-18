@@ -343,6 +343,9 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
         //    (normalizeRole folds legacy titles like "coordinator" into these.)
         //  - Everyone else (photographer + custom shooting roles) appears.
         const shooters = (teamData.members || []).filter((m) => {
+          // QC reviewers are not shooters — never show them in the photographer
+          // picker, whatever role they carry.
+          if (m.isQc === true) return false;
           return !NON_SHOOTING.includes(normalizeRole(m.role));
         });
         // The owner is a selectable photographer too when "I personally shoot"
@@ -784,12 +787,8 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
       setError("This customer isn't in your system yet. Save them as a customer first, then create the booking.");
       return;
     }
-    // QC assignment is required when the account is in "assign" mode and at
-    // least one QC reviewer exists to pick from.
-    if (catalog?.bookingConfig?.qcMode === "assign" && qcMembers.length > 0 && !form.qcId) {
-      setError("Please assign a Quality Control (QC) reviewer to this booking.");
-      return;
-    }
+    // QC assignment is optional — a booking may be left unassigned (then only
+    // owner/admin/managers can see it; no QC does).
     setSaving(true);
     setError("");
     try {
@@ -1560,7 +1559,7 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
               <div className="card">
                 <div className="flex items-center justify-between mb-1">
                   <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Assign Quality Control (QC)</p>
-                  <span className="text-[11px] text-red-500 font-semibold">Required</span>
+                  <span className="text-[11px] text-gray-400 font-semibold">Optional</span>
                 </div>
                 <p className="text-xs text-gray-400 mb-3">
                   The assigned QC is notified of this booking and is the only QC who can see this listing.
