@@ -46,7 +46,7 @@ export async function POST(req, { params }) {
     const {
       packageIds: rawPkgIds, packageId: rawPkgId, serviceIds, addonIds, retainerIds,
       itemOptions: rawItemOptions,
-      address, city, state, zip, squareFootage, propertyType, notes,
+      address, city, state, zip, squareFootage, propertyType, notes, apn,
       preferredDate, preferredTime, preferredTimeSpecific, twilightTime,
       clientName, clientEmail, clientPhone, smsConsent,
       travelFee, tipAmount: rawTip, payFull, customFields,
@@ -219,8 +219,15 @@ export async function POST(req, { params }) {
       depositNow    = Math.min(roundMoney((effectiveTotal * pct) / 100), effectiveTotal);
     } else {
       const depositType = tenant.bookingConfig?.deposit?.type;
-      isFullPayment     = payFull || depositType === "none";
-      depositNow        = effDeposit;
+      if (depositType === "later") {
+        // Explicit "no upfront payment" default — collect nothing now.
+        isFullPayment = false;
+        depositNow    = 0;
+      } else {
+        // "full" (explicit) and legacy "none" both mean pay-in-full at booking.
+        isFullPayment = payFull || depositType === "none" || depositType === "full";
+        depositNow    = effDeposit;
+      }
     }
     const chargeAmount  = isFullPayment
       ? effectiveTotal + tip
@@ -366,6 +373,7 @@ export async function POST(req, { params }) {
         squareFootage: squareFootage ? Number(squareFootage) : null,
         propertyType:  propertyType || "residential",
         notes:         notes || "",
+        apn:           apn || "",
 
         packageId:  packageId  || null,
         packageIds: packageIds || [],

@@ -66,7 +66,7 @@ const SETTINGS_GROUPS = [
     { key: "pricing",  label: "Pricing" },
   ]},
   { label: "Operations", items: [
-    { key: "booking",    label: "Booking & Checkout" },
+    { key: "booking",    label: "Booking Defaults" },
     { key: "scheduling", label: "Scheduling" },
     { key: "travel",     label: "Travel Fees" },
     { key: "teamrates",  label: "Team Rates" },
@@ -84,7 +84,7 @@ const SETTINGS_KEYS = SETTINGS_GROUPS.flatMap((g) => g.items.map((i) => i.key));
 const SETTINGS_META = {
   business:     { title: "Business & Branding",      desc: "Your business details, contact info, brand identity and regional preferences." },
   pricing:      { title: "Pricing",                  desc: "How you price shoots — pricing model, measurement units and tiers." },
-  booking:      { title: "Booking & Checkout",       desc: "Deposits, booking form behavior, service selection and checkout preferences." },
+  booking:      { title: "Booking Defaults",         desc: "Account-wide booking defaults — deposit and payment requirements. Each booking form can inherit or override these." },
   scheduling:   { title: "Scheduling",               desc: "Availability, appointment timing, booking limits and photographer assignment." },
   travel:       { title: "Travel Fees",              desc: "Service-area limits, travel charges and the travel origin used to calculate them." },
   teamrates:    { title: "Team Rates",               desc: "Internal compensation rates used for cost and payout calculations." },
@@ -1303,7 +1303,8 @@ export default function SettingsPage() {
         if (data.tenant.bookingConfig) {
           const bc = data.tenant.bookingConfig;
           if (bc.deposit) {
-            setDepositType(bc.deposit.type || "percent");
+            // Legacy "none" meant pay-in-full; surface it as the explicit "full" option.
+            setDepositType(bc.deposit.type === "none" ? "full" : (bc.deposit.type || "percent"));
             setDepositValue(bc.deposit.value ?? 50);
           } else if (bc.depositPercent !== undefined) {
             setDepositType("percent");
@@ -1961,7 +1962,7 @@ export default function SettingsPage() {
   const fieldDone = {
     identity:     !!(form.businessName && form.phone && form.fromZip),
     pricing:      pricingMode === "flat" || (Array.isArray(tiers) && tiers.length > 0),
-    booking:      depositType === "none" || Number(depositValue) > 0,
+    booking:      depositType === "none" || depositType === "full" || depositType === "later" || Number(depositValue) > 0,
     scheduling:   false,
     team:         false,
     comms:        false,
@@ -2051,22 +2052,8 @@ export default function SettingsPage() {
 
       {/* ─── BUSINESS INFO & BRANDING ─────────────────────────────────────── */}
       <div className="set-cat-wrap">
-        {(show("business") || show("booking") || show("clientportal")) && (
+        {(show("business") || show("clientportal")) && (
         <div className="pt-2 pb-4">
-      {show("booking") && (
-      /* Booking URL — relocated into Booking & Checkout */
-      <div className="bg-gray-50 rounded-xl border border-gray-200 p-4 mb-4">
-        <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Your Booking Page</p>
-        <div className="flex items-center gap-2">
-          <code className="text-sm text-[#3486cf] flex-1 truncate">{bookingUrl}</code>
-          <button onClick={() => { navigator.clipboard.writeText(bookingUrl); showMsg("Copied!"); }}
-            className="text-xs text-[#3486cf] border border-[#3486cf]/20 px-2 py-1 rounded hover:bg-[#3486cf]/5">Copy</button>
-          <a href={bookingUrl} target="_blank" rel="noopener noreferrer"
-            className="text-xs text-[#3486cf] border border-[#3486cf]/20 px-2 py-1 rounded hover:bg-[#3486cf]/5">Open</a>
-        </div>
-      </div>
-      )}
-
       {show("clientportal") && (
       /* Agent Portal Login — relocated into Client Portal & Delivery */
       <div className="bg-gray-50 rounded-xl border border-gray-200 p-4 mb-4">
@@ -2087,25 +2074,6 @@ export default function SettingsPage() {
       {show("clientportal") && (
       /* Client-portal booking form selector — the single home for this preference */
       <ClientPortalBookingFormSelector initialSlug={tenant?.portalBookingFormSlug || ""} showMsg={showMsg} />
-      )}
-
-      {show("booking") && (
-      /* Embed Code — relocated into Booking & Checkout */
-      <div className="mb-6">
-        <SettingsDisclosure summary="Embed booking form on your website — View Code">
-          <p className="set-field-desc" style={{ marginTop: 0, marginBottom: 12 }}>Paste this snippet into any website to embed your booking form directly. The header and navigation chrome are hidden inside the iframe.</p>
-          <pre className="text-[11px] bg-[#F8FAFC] border border-gray-200 rounded p-3 overflow-x-auto text-gray-700 leading-relaxed whitespace-pre-wrap break-all">{embedSnippet}</pre>
-          <div className="mt-3 flex items-center gap-3 flex-wrap">
-            <button
-              type="button"
-              onClick={() => { navigator.clipboard.writeText(embedSnippet); showMsg("Embed code copied!"); }}
-              className="set-btn-primary">
-              Copy Code
-            </button>
-            <span className="text-[11px] text-gray-400">Add this to your website, bio page, or anywhere clients should be able to book directly.</span>
-          </div>
-        </SettingsDisclosure>
-      </div>
       )}
 
       {show("business") && (
@@ -2482,25 +2450,27 @@ export default function SettingsPage() {
       {/* ─── Booking Config ──────────────────────────────────────────────────── */}
       <div id="settings-booking" className="card mt-8 space-y-8 scroll-mt-24">
         <div>
-          <h2 className="font-semibold text-[#0F172A] text-base mb-1">Deposit &amp; booking form</h2>
-          <p className="text-sm text-gray-500">Set what clients pay up front and what you ask them on the form.</p>
+          <h2 className="font-semibold text-[#0F172A] text-base mb-1">Payment defaults</h2>
+          <p className="text-sm text-gray-500">Your account-wide default for what clients pay up front. Individual booking forms inherit this or set their own.</p>
         </div>
 
         {/* Deposit config */}
         <div id="settings-deposits" className="scroll-mt-24">
           <h3 className="text-sm font-semibold text-[#0F172A] mb-1">Money up front</h3>
-          <p className="field-help">Choose how much a client pays to lock in a shoot. The rest is due later. Most studios take a 50% deposit.</p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3">
+          <p className="field-help">Your default for how much a client pays to lock in a shoot. Each booking form can inherit this or set its own. Most studios take a 50% deposit.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-3">
             {[
-              { value: "percent", label: "% of total",  desc: "e.g. 50% deposit" },
-              { value: "fixed",   label: "Fixed amount", desc: "e.g. $200 flat deposit" },
-              { value: "none",    label: "No deposit",   desc: "Clients pay in full" },
+              { value: "percent", label: "% deposit",       desc: "e.g. 50% of total" },
+              { value: "fixed",   label: "Fixed deposit",   desc: "e.g. $200 flat" },
+              { value: "full",    label: "Full payment",    desc: "Pay 100% at booking" },
+              { value: "later",   label: "No upfront payment", desc: "Collect nothing now" },
             ].map((m) => (
               <button key={m.value} type="button" onClick={() => {
                 if (m.value !== depositType) {
                   setDepositType(m.value);
                   if (m.value === "percent") setDepositValue(50);
                   else if (m.value === "fixed") setDepositValue(200);
+                  else setDepositValue(0);
                 }
               }}
                 className={`p-3 border rounded-xl text-left transition-colors ${
@@ -2512,7 +2482,7 @@ export default function SettingsPage() {
             ))}
           </div>
 
-          {depositType !== "none" && (
+          {(depositType === "percent" || depositType === "fixed") && (
             <div className="flex items-center gap-3">
               <span className="text-sm text-gray-500">
                 {depositType === "percent" ? "Percentage:" : "Amount: $"}
@@ -2531,9 +2501,14 @@ export default function SettingsPage() {
               </span>
             </div>
           )}
-          {depositType === "none" && (
+          {depositType === "full" && (
             <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded px-3 py-2">
-              Clients will be required to pay the full amount upfront at booking.
+              Clients pay the full amount upfront at booking.
+            </p>
+          )}
+          {depositType === "later" && (
+            <p className="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded px-3 py-2">
+              Nothing is collected at booking — the booking is a request and the full balance is invoiced later.
             </p>
           )}
         </div>
@@ -2604,103 +2579,20 @@ export default function SettingsPage() {
           )}
         </div>
 
-        {/* Booking trust badges */}
-        <div className="pt-4 border-t border-gray-100 mt-2 adv">
-          <label className="label-field">Booking page reassurance lines<span className="adv-tag">Extra</span></label>
-          <p className="text-xs text-gray-400 mb-3">
-            Short trust lines shown under the deposit on the booking page. Only add ones that are true for your studio
-            (e.g. your real reschedule or balance policy). Leave empty to hide them entirely.
-          </p>
-          <div className="space-y-2">
-            {trustBadges.map((t, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <span className="text-green-600 flex-shrink-0">✓</span>
-                <input type="text" value={t}
-                  onChange={(e) => setTrustBadges((prev) => prev.map((x, n) => n === i ? e.target.value : x))}
-                  className="input-field flex-1 text-sm" placeholder="e.g. Free reschedule up to 24h before" maxLength={90} />
-                <button onClick={() => setTrustBadges((prev) => prev.filter((_, n) => n !== i))}
-                  className="text-gray-300 hover:text-red-500 text-lg leading-none px-1">×</button>
-              </div>
-            ))}
-          </div>
-          {trustBadges.length < 5 && (
-            <button onClick={() => setTrustBadges((prev) => [...prev, ""])}
-              className="text-xs font-semibold text-[#3486cf] hover:text-[#2a6dab] mt-2">+ Add a line</button>
-          )}
-        </div>
-
-        {/* Booking-form behavior toggles (standardized rows) */}
+        {/* Per-form customization shortcut */}
         <div className="pt-4 border-t border-gray-100 mt-2">
-          <SettingsToggleRow
-            label="Show individual services expanded by default"
-            description="When on, the “individual services” list on the package step starts open instead of collapsed."
-            checked={servicesExpanded}
-            onChange={() => setServicesExpanded((v) => !v)}
-          />
-          <SettingsToggleRow
-            label="Show “Save $X vs. à la carte” callout"
-            description="When on, package cards highlight how much a client saves versus buying the services individually. Turn off if you’d rather not draw attention to the discount."
-            checked={showSavings}
-            onChange={() => setShowSavings((v) => !v)}
-          />
-          <SettingsToggleRow
-            label="Show photos on package & service cards"
-            description="When on, package and service cards show any photos you've uploaded for that product. Turn off for a cleaner, text-only layout. (Cards never show a photo unless one is uploaded for the product.)"
-            checked={showPackageImages}
-            onChange={() => setShowPackageImages((v) => !v)}
-          />
-          <SettingsToggleRow
-            label="Show ongoing plans (retainers) on the booking form"
-            description="When on, any active recurring plans appear as an optional section on the services step. Turn off to keep ongoing plans out of the standard booking flow (your plans and subscriptions are not deleted)."
-            checked={showRetainers}
-            onChange={() => setShowRetainers((v) => !v)}
-          />
-          <SettingsToggleRow
-            label="Enable APN / Land Parcel field"
-            description="Shows an optional APN (Assessor Parcel Number) field on the booking form. Useful if you offer land or vacant lot photography."
-            checked={enableApn}
-            onChange={() => setEnableApn((v) => !v)}
-          />
-          <SettingsToggleRow
-            label="Require address to be in a service zone"
-            description={
-              <>
-                If enabled, bookings are blocked for addresses outside your defined service areas. Clients will see your contact info (phone &amp; email) and be asked to reach out. Configure zones in the <a href="/dashboard/service-areas" className="text-[#3486cf] underline">Service Areas</a> page.
-              </>
-            }
-            checked={requireServiceArea}
-            onChange={() => setRequireServiceArea((v) => !v)}
-          />
-          <SettingsToggleRow
-            label="Auto-convert bookings to listing workspaces"
-            description="When ON, every new booking automatically becomes a listing workspace (gallery, property site, deliverables). When OFF, bookings are plain orders — you manually promote them via “Create Listing Workspace” on the booking page."
-            checked={autoConvertToListing}
-            onChange={() => setAutoConvertToListing((v) => !v)}
-          />
-          <SettingsToggleRow
-            label="Allow agent revision requests"
-            description="When ON, agents can submit revision requests from their portal. Requests appear in your Revisions inbox."
-            checked={allowRevisionRequests}
-            onChange={() => setAllowRevisionRequests((v) => !v)}
-          />
-          <SettingsToggleRow
-            label="Require schedule approval"
-            description="When ON, the time an agent selects during booking is a preference, not a confirmed appointment. You review and confirm (or propose a new time) from the booking detail page. The agent is notified by email once the time is confirmed or changed."
-            checked={requireScheduleApproval}
-            onChange={() => setRequireScheduleApproval((v) => !v)}
-          />
-          <SettingsToggleRow
-            label="Offer tipping at checkout"
-            description="When ON, customers can add an optional tip on the checkout screen before the shoot. Turn OFF to remove the tip selector entirely."
-            checked={tipsEnabled}
-            onChange={() => setTipsEnabled((v) => !v)}
-          />
-          <SettingsToggleRow
-            label="Require agent portal signup to download"
-            description="When ON, clients can view their gallery freely but must create a free agent portal account before downloading any files. When OFF, a subtle sign-up callout is shown at the top and bottom of the gallery instead."
-            checked={requireAgentPortal}
-            onChange={() => setRequireAgentPortal((v) => !v)}
-          />
+          <div className="rounded-xl border border-[#3486cf]/20 bg-[#3486cf]/5 p-4 flex items-start gap-3">
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-[#0F172A]">Customize each booking form</p>
+              <p className="text-xs text-gray-500 mt-1">
+                Customize your booking experience, products, questions, scheduling and checkout for each booking form.
+              </p>
+            </div>
+            <a href="/dashboard/booking-setup?tab=forms"
+              className="btn-primary px-4 py-2 text-sm whitespace-nowrap flex-shrink-0">
+              Manage Booking Forms
+            </a>
+          </div>
         </div>
 
         <div className="pt-4 border-t border-gray-100">
@@ -3953,6 +3845,30 @@ export default function SettingsPage() {
 
       {show("clientportal") && (
       <>
+      {/* ─── Portal access ───────────────────────────────────────────────────── */}
+      <div className="card mt-6 scroll-mt-24">
+        <div className="flex items-center justify-between mb-1">
+          <h2 className="font-semibold text-[#0F172A] text-base">Agent portal access</h2>
+          <button onClick={saveBookingConfig} disabled={savingBooking} className="btn-primary px-5 py-2 text-sm">
+            {savingBooking ? "Saving…" : "Save"}
+          </button>
+        </div>
+        <p className="text-sm text-gray-500 mb-5">Account-wide rules for how agents interact with their client portal.</p>
+
+        <SettingsToggleRow
+          label="Allow agent revision requests"
+          description="When ON, agents can submit revision requests from their portal. Requests appear in your Revisions inbox."
+          checked={allowRevisionRequests}
+          onChange={() => setAllowRevisionRequests((v) => !v)}
+        />
+        <SettingsToggleRow
+          label="Require agent portal signup to download"
+          description="When ON, clients can view their gallery freely but must create a free agent portal account before downloading any files. When OFF, a subtle sign-up callout is shown at the top and bottom of the gallery instead."
+          checked={requireAgentPortal}
+          onChange={() => setRequireAgentPortal((v) => !v)}
+        />
+      </div>
+
       {/* ─── Gallery Settings ────────────────────────────────────────────────── */}
       <div className="card mt-6 scroll-mt-24">
         <div className="flex items-center justify-between mb-1">

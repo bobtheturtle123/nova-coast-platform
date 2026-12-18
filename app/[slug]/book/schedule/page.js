@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { useRouter, useParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useBookingStore } from "@/store/bookingStore";
+import { useBookingNav, useBookingPreview } from "@/components/booking/previewContext";
 import StepProgress from "@/components/booking/StepProgress";
 import { bookingAnalytics } from "@/lib/bookingAnalytics";
 
@@ -40,7 +41,9 @@ const A = "var(--color-accent, #c9a96e)";
 
 export default function TenantSchedulePage() {
   const params = useParams();
-  const router = useRouter();
+  const router = useBookingNav();
+  const preview = useBookingPreview();
+  const isPreview = !!preview?.enabled;
   const slug   = params.slug;
 
   const {
@@ -48,7 +51,7 @@ export default function TenantSchedulePage() {
     packageIds, serviceIds,
     lat, lng,
     address, city, state, zip,
-    tenantId,
+    tenantId, formSlug,
     setSchedule, nextStep, prevStep,
   } = useBookingStore();
 
@@ -89,19 +92,26 @@ export default function TenantSchedulePage() {
   const [calMonth, setCalMonth] = useState(today.getMonth());
 
   useEffect(() => {
-    fetch(`/api/tenant-public/${slug}/catalog`)
+    const applyCatalog = (data) => {
+      setCatalog(data);
+      const av = data.bookingConfig?.availability;
+      if (av?.mode) setAvailMode(av.mode);
+      if (av?.businessHours?.days?.length) setWorkingDays(av.businessHours.days);
+      if (data.bookingConfig?.requireScheduleApproval) setRequireScheduleApproval(true);
+      if (av?.maxAdvanceDays != null) setMaxAdvanceDays(Number(av.maxAdvanceDays) || 0);
+      if (av?.minNoticeHours != null) setMinNoticeHours(Number(av.minNoticeHours) || 0);
+    };
+    // Preview: the editor supplies the freshly-resolved (unsaved) catalog — use
+    // it directly and make no network call (§2/§8).
+    if (isPreview) { if (preview.catalog) applyCatalog(preview.catalog); return; }
+    // Pass the active form so the catalog resolves per-form overrides (e.g. a
+    // form that sets "require schedule approval"). No form → tenant defaults.
+    const url = `/api/tenant-public/${slug}/catalog${formSlug ? `?form=${encodeURIComponent(formSlug)}` : ""}`;
+    fetch(url)
       .then((r) => r.json())
-      .then((data) => {
-        setCatalog(data);
-        const av = data.bookingConfig?.availability;
-        if (av?.mode) setAvailMode(av.mode);
-        if (av?.businessHours?.days?.length) setWorkingDays(av.businessHours.days);
-        if (data.bookingConfig?.requireScheduleApproval) setRequireScheduleApproval(true);
-        if (av?.maxAdvanceDays != null) setMaxAdvanceDays(Number(av.maxAdvanceDays) || 0);
-        if (av?.minNoticeHours != null) setMinNoticeHours(Number(av.minNoticeHours) || 0);
-      })
+      .then(applyCatalog)
       .catch(() => {});
-  }, [slug]);
+  }, [slug, formSlug, isPreview, preview?.catalog]);
 
   const isTwilightBooking = useMemo(() => {
     if (!catalog) return false;

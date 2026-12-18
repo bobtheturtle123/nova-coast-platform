@@ -1,17 +1,20 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useRouter, useParams, useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useBookingStore } from "@/store/bookingStore";
 import { formatPrice } from "@/lib/catalogUtils";
+import { useBookingNav, useBookingPreview } from "@/components/booking/previewContext";
 
 function ConfirmationContent() {
   const params       = useParams();
-  const router       = useRouter();
+  const router       = useBookingNav();
+  const preview      = useBookingPreview();
+  const isPreview    = !!preview?.enabled;
   const searchParams = useSearchParams();
 
   const { bookingId, clientName, clientEmail, address, city, state, zip,
-          preferredDate, pricing, packageIds, serviceIds, addonIds, paidInFull, resetBooking } = useBookingStore();
+          preferredDate, pricing, packageIds, serviceIds, addonIds, paidInFull, resetBooking, formSlug } = useBookingStore();
 
   const bId = searchParams.get("bookingId") || bookingId;
 
@@ -19,18 +22,20 @@ function ConfirmationContent() {
   // Real-availability tenants with no manual approval confirm on the spot.
   const [status, setStatus] = useState(null); // "confirmed" | "requested" | null (unknown)
   useEffect(() => {
+    const decide = (data) => {
+      const av = data?.bookingConfig?.availability;
+      const instant = av?.mode === "real" && !data?.bookingConfig?.requireScheduleApproval;
+      setStatus(instant ? "confirmed" : "requested");
+    };
+    if (isPreview) { decide(preview.catalog || {}); return; }
     let active = true;
-    fetch(`/api/tenant-public/${params.slug}/catalog`)
+    const url = `/api/tenant-public/${params.slug}/catalog${formSlug ? `?form=${encodeURIComponent(formSlug)}` : ""}`;
+    fetch(url)
       .then((r) => r.json())
-      .then((data) => {
-        if (!active) return;
-        const av = data?.bookingConfig?.availability;
-        const instant = av?.mode === "real" && !data?.bookingConfig?.requireScheduleApproval;
-        setStatus(instant ? "confirmed" : "requested");
-      })
+      .then((data) => { if (active) decide(data); })
       .catch(() => { if (active) setStatus("requested"); });
     return () => { active = false; };
-  }, [params.slug]);
+  }, [params.slug, formSlug, isPreview, preview?.catalog]);
 
   const formattedDate = preferredDate
     ? new Date(preferredDate + "T12:00:00").toLocaleDateString("en-US", {

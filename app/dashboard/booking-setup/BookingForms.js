@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import { auth } from "@/lib/firebase";
 import { useDashboardPermissions } from "@/lib/dashboardPermissions";
 import BenefitIcon, { BENEFIT_ICONS } from "@/components/booking/BenefitIcon";
@@ -8,12 +8,14 @@ import BenefitIcon, { BENEFIT_ICONS } from "@/components/booking/BenefitIcon";
 /**
  * Booking Forms — tailored public booking flows.
  *
- * Deliberately distinct from the Product Catalog: the catalog is a records list
- * with per-type accents, while Booking Forms use a KyoriaOS-blue "flow" identity
- * and the editor is organized as the real customer booking journey (a vertical
- * timeline: Details → Property → Services → Questions → Schedule → Checkout →
- * Share), not a tabbed record editor. Because the whole journey lives in one
- * scrolling form, unsaved edits persist as the user moves between stages.
+ * The form editor is a full-page, two-panel workspace: a scrollable settings
+ * rail on the left (organized into five collapsible groups) and a persistent,
+ * interactive live preview of the REAL customer-facing booking form on the
+ * right. The preview is the genuine booking components rendered in a guarded
+ * "preview mode" (no bookings, payment intents, invoices, listings, calendar
+ * holds, notifications or CRM writes), fed the server-resolved catalog for the
+ * unsaved form config — so what the owner sees is exactly what a customer would,
+ * with this account's real products, images, pricing and branding.
  *
  * Global/account-wide preferences stay in Settings. The client-portal
  * "Book New Shoot" form selector lives ONLY in Settings → Client Portal &
@@ -62,7 +64,7 @@ function Toggle({ on, onChange, disabled }) {
   );
 }
 
-// A single settings row inside a stage body.
+// A single settings row.
 function Row({ label, hint, children }) {
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, padding: "11px 0", borderBottom: "1px solid #F3F4F6" }}>
@@ -75,44 +77,72 @@ function Row({ label, hint, children }) {
   );
 }
 
-// ── Journey stage shell ───────────────────────────────────────────────────────
-// A numbered step in the booking journey. Optional stages expose a header toggle
-// and collapse their body when switched off.
-function Stage({ n, last, title, desc, badge, optional, enabled = true, onToggle, children }) {
+// Direct on/off control for a boolean that defaults to the account setting.
+// value: null = inherit the account default (the switch reflects it); true/false
+// = explicit per-form override. A single click flips it to an explicit value and
+// updates the preview. When overridden, a subtle "Reset to account default"
+// action clears it back to null. (§4 — no Customize step for simple booleans.)
+function BoolField({ label, hint, value, onChange, globalVal }) {
+  const custom = value != null;
+  const effective = custom ? value === true : !!globalVal;
   return (
-    <div style={{ display: "flex", gap: 14, alignItems: "stretch" }}>
-      {/* Rail */}
-      <div className="hidden sm:flex" style={{ flexDirection: "column", alignItems: "center", width: 30, flexShrink: 0 }}>
-        <div style={{
-          width: 30, height: 30, borderRadius: "50%", flexShrink: 0,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          fontSize: 13, fontWeight: 700,
-          background: enabled ? ACCENT : "#E5E7EB", color: enabled ? "#fff" : "#9CA3AF",
-        }}>{n}</div>
-        {!last && <div style={{ flex: 1, width: 2, background: "#EEF0F4", marginTop: 4 }} />}
-      </div>
-      {/* Card */}
-      <div style={{
-        flex: 1, minWidth: 0, marginBottom: 14,
-        border: "1px solid #E9ECF0", borderRadius: 14, background: "#fff", overflow: "hidden",
-      }}>
-        <div style={{ padding: "14px 16px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, borderBottom: enabled ? "1px solid #F3F4F6" : "none" }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <span className="sm:hidden" style={{
-                width: 22, height: 22, borderRadius: "50%", display: "inline-flex", alignItems: "center", justifyContent: "center",
-                fontSize: 11, fontWeight: 700, background: enabled ? ACCENT : "#E5E7EB", color: enabled ? "#fff" : "#9CA3AF", flexShrink: 0,
-              }}>{n}</span>
-              <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 700, color: "#0F172A" }}>{title}</h3>
-              {badge && <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.03em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 99, background: ACCENT_SOFT, color: ACCENT }}>{badge}</span>}
-              {optional && <span style={{ fontSize: 11, color: "#9CA3AF" }}>{enabled ? "" : "· off"}</span>}
-            </div>
-            {desc && <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "#6B7280", lineHeight: 1.45 }}>{desc}</p>}
-          </div>
-          {optional && <div style={{ flexShrink: 0, paddingTop: 2 }}><Toggle on={enabled} onChange={onToggle} /></div>}
+    <div style={{ padding: "11px 0", borderBottom: "1px solid #F3F4F6" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14 }}>
+        <div style={{ minWidth: 0 }}>
+          <p style={{ margin: 0, fontSize: 13.5, fontWeight: 500, color: "#0F172A" }}>{label}</p>
+          {hint && <p style={{ margin: "2px 0 0", fontSize: 12, color: "#9CA3AF" }}>{hint}</p>}
         </div>
-        {enabled && <div style={{ padding: "14px 16px" }}>{children}</div>}
+        <Toggle on={effective} onChange={(v) => onChange(v)} />
       </div>
+      {custom && (
+        <button type="button" onClick={() => onChange(null)}
+          style={{ marginTop: 7, background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 11.5, color: "#9CA3AF", textDecoration: "underline" }}>
+          Reset to account default ({globalVal ? "On" : "Off"})
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ── Collapsible group (top-level nav section in the left rail) ───────────────
+function Group({ title, caption, open, onToggle, children }) {
+  return (
+    <div style={{ border: "1px solid #E9ECF0", borderRadius: 14, background: "#fff", marginBottom: 12, overflow: "hidden" }}>
+      <button type="button" onClick={onToggle}
+        style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "13px 15px", background: open ? ACCENT_SOFT : "#fff", border: "none", cursor: "pointer", textAlign: "left" }}>
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: "block", fontSize: 12, fontWeight: 800, letterSpacing: "0.05em", textTransform: "uppercase", color: open ? ACCENT : "#0F172A" }}>{title}</span>
+          {caption && <span style={{ display: "block", fontSize: 11.5, color: "#9CA3AF", marginTop: 3 }}>{caption}</span>}
+        </span>
+        <span style={{ color: ACCENT, fontSize: 11, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s", flexShrink: 0 }}>▶</span>
+      </button>
+      {open && <div style={{ padding: "2px 15px 10px" }}>{children}</div>}
+    </div>
+  );
+}
+
+// ── Collapsible subsection inside a group ────────────────────────────────────
+// Expanding a subsection navigates the live preview to its relevant step (§3).
+// `optional` subsections (booking steps) carry an on/off toggle in the header.
+function Section({ title, badge, open, onToggle, optional, enabled = true, onToggleEnabled, children }) {
+  return (
+    <div style={{ borderTop: "1px solid #F3F4F6" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "11px 0" }}>
+        <button type="button" onClick={onToggle}
+          style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", cursor: "pointer", textAlign: "left", padding: 0, minWidth: 0 }}>
+          <span style={{ color: "#9CA3AF", fontSize: 10, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s", flexShrink: 0 }}>▶</span>
+          <span style={{ fontSize: 13, fontWeight: 600, color: "#0F172A" }}>{title}</span>
+          {badge && <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em", color: optional && !enabled ? "#9CA3AF" : ACCENT, background: optional && !enabled ? "#F3F4F6" : ACCENT_SOFT, borderRadius: 99, padding: "2px 7px" }}>{optional ? (enabled ? badge : "Off") : badge}</span>}
+        </button>
+        {optional && <Toggle on={enabled} onChange={onToggleEnabled} />}
+      </div>
+      {open && (
+        <div style={{ padding: "2px 0 14px 18px" }}>
+          {optional && !enabled
+            ? <p style={{ margin: 0, fontSize: 12.5, color: "#9CA3AF" }}>This step is turned off — customers skip it. Turn it on to configure.</p>
+            : children}
+        </div>
+      )}
     </div>
   );
 }
@@ -138,24 +168,113 @@ function ChoiceGroup({ options, value, onChange, cols = 2 }) {
   );
 }
 
+// ── Visual layout selectors (§7) ─────────────────────────────────────────────
+// Package/service columns shown as miniature grid illustrations.
+function VisualColumns({ value, onChange, options }) {
+  return (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {options.map(n => {
+        const on = Number(value) === n;
+        return (
+          <button key={n} type="button" onClick={() => onChange(n)}
+            style={{ padding: 8, border: on ? `1.5px solid ${ACCENT}` : "1.5px solid #E9ECF0", background: on ? ACCENT_SOFT : "#fff", borderRadius: 10, cursor: "pointer", width: 76 }}>
+            <div style={{ display: "grid", gridTemplateColumns: `repeat(${n},1fr)`, gap: 3 }}>
+              {Array.from({ length: n }).map((_, i) => <span key={i} style={{ height: 22, borderRadius: 3, background: on ? ACCENT : "#CBD5E1" }} />)}
+            </div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: on ? ACCENT : "#6B7280", marginTop: 6, textAlign: "center" }}>{n} cols</div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Image ratio shown as a visual aspect-ratio example.
+function VisualRatio({ value, onChange, options }) {
+  return (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {options.map(o => {
+        const on = value === o.v;
+        const [w, h] = o.v.split("/").map(Number);
+        return (
+          <button key={o.v} type="button" onClick={() => onChange(o.v)}
+            style={{ padding: 8, border: on ? `1.5px solid ${ACCENT}` : "1.5px solid #E9ECF0", background: on ? ACCENT_SOFT : "#fff", borderRadius: 10, cursor: "pointer", width: 76, display: "flex", flexDirection: "column", alignItems: "center", gap: 7 }}>
+            <span style={{ width: 52, aspectRatio: `${w}/${h}`, background: on ? ACCENT : "#CBD5E1", borderRadius: 3, display: "block" }} />
+            <span style={{ fontSize: 11, fontWeight: 700, color: on ? ACCENT : "#6B7280" }}>{o.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Content width shown as a miniature storefront.
+function VisualWidth({ value, onChange, options }) {
+  return (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {options.map(o => {
+        const on = String(value) === String(o.v);
+        return (
+          <button key={String(o.v)} type="button" onClick={() => onChange(o.v)}
+            style={{ padding: 8, border: on ? `1.5px solid ${ACCENT}` : "1.5px solid #E9ECF0", background: on ? ACCENT_SOFT : "#fff", borderRadius: 10, cursor: "pointer", width: 88 }}>
+            <div style={{ height: 36, background: "#F1F5F9", borderRadius: 5, display: "flex", justifyContent: "center", alignItems: "stretch", padding: 4 }}>
+              <div style={{ width: `${o.frac * 100}%`, background: on ? ACCENT : "#CBD5E1", borderRadius: 3 }} />
+            </div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: on ? ACCENT : "#6B7280", marginTop: 6, textAlign: "center" }}>{o.label}</div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 // Icon chooser for a benefit row — a current-icon swatch that opens a grid popover.
 function IconPicker({ value, onChange }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState(null);
   const ref = useRef(null);
+  const btnRef = useRef(null);
+  const popRef = useRef(null);
+  // The editor's left rail scrolls (overflow:auto), which would clip an
+  // absolutely-positioned popover. Anchor it to the viewport with position:fixed,
+  // computed from the trigger's rect, so the icon grid is never hidden.
+  const place = () => {
+    const el = btnRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const W = 232, H = 188;
+    let left = r.left;
+    let top = r.bottom + 4;
+    if (left + W > window.innerWidth - 8) left = Math.max(8, window.innerWidth - 8 - W);
+    if (top + H > window.innerHeight - 8) top = Math.max(8, r.top - 4 - H); // flip above if no room below
+    setPos({ left, top });
+  };
   useEffect(() => {
     if (!open) return;
-    function onDoc(e) { if (ref.current && !ref.current.contains(e.target)) setOpen(false); }
+    place();
+    function onDoc(e) {
+      if (ref.current && ref.current.contains(e.target)) return;
+      if (popRef.current && popRef.current.contains(e.target)) return;
+      setOpen(false);
+    }
+    function onScrollResize() { place(); }
     document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    window.addEventListener("resize", onScrollResize);
+    window.addEventListener("scroll", onScrollResize, true);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      window.removeEventListener("resize", onScrollResize);
+      window.removeEventListener("scroll", onScrollResize, true);
+    };
   }, [open]);
   return (
     <div ref={ref} style={{ position: "relative", flexShrink: 0 }}>
-      <button type="button" onClick={() => setOpen(o => !o)} aria-label="Choose icon"
+      <button ref={btnRef} type="button" onClick={() => setOpen(o => !o)} aria-label="Choose icon"
         style={{ width: 44, height: 44, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", color: ACCENT }}>
         <BenefitIcon icon={value} size={22} />
       </button>
-      {open && (
-        <div style={{ position: "absolute", zIndex: 30, top: 48, left: 0, width: 232, padding: 8, background: "#fff", border: "1px solid #E9ECF0", borderRadius: 12, boxShadow: "0 12px 32px rgba(15,23,42,0.16)", display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 4 }}>
+      {open && pos && (
+        <div ref={popRef} style={{ position: "fixed", zIndex: 1000, top: pos.top, left: pos.left, width: 232, padding: 8, background: "#fff", border: "1px solid #E9ECF0", borderRadius: 12, boxShadow: "0 12px 32px rgba(15,23,42,0.16)", display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 4 }}>
           {BENEFIT_ICONS.map(ic => {
             const on = ic.key === value;
             return (
@@ -171,9 +290,39 @@ function IconPicker({ value, onChange }) {
   );
 }
 
-// ── Form editor modal ─────────────────────────────────────────────────────────
-function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
-  const [f, setF] = useState(() => ({
+// A compact segmented selector.
+function Seg({ value, onChange, options }) {
+  return (
+    <div style={{ display: "inline-flex", background: "#F1EFEA", borderRadius: 10, padding: 3, gap: 3, flexWrap: "wrap" }}>
+      {options.map((o) => {
+        const on = String(value) === String(o.value);
+        return (
+          <button key={String(o.value)} type="button" onClick={() => onChange(o.value)}
+            style={{
+              border: "none", cursor: "pointer", borderRadius: 8, padding: "7px 13px",
+              fontSize: 12.5, fontWeight: 700, transition: "all .14s",
+              background: on ? ACCENT : "transparent", color: on ? "#fff" : "#6B7280",
+              boxShadow: on ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+            }}>{o.label}</button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Preview step labels.
+const STEP_LABELS = {
+  property: "Property",
+  services: "Packages & services",
+  schedule: "Scheduling",
+  checkout: "Checkout",
+  confirmation: "Confirmation",
+};
+const DEVICE_WIDTHS = { desktop: null, tablet: 834, mobile: 390 };
+
+// ── Full-page two-panel form editor ─────────────────────────────────────────
+function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasServiceZones, onSave, onClose }) {
+  const initial = useMemo(() => ({
     id:           form?.id || null,
     name:         form?.name || "",
     slug:         form?.slug || "",
@@ -188,8 +337,37 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
     customFields: Array.isArray(form?.customFields) ? form.customFields.map(x => ({ ...x })) : [],
     agreement:    { mode: form?.agreement?.mode || "tenant", text: form?.agreement?.text || "" },
     payment:      { mode: form?.payment?.mode || "default", depositPercent: form?.payment?.depositPercent ?? 50 },
-    // Per-form Complimentary Benefits merchandising. Disabled by default; items
-    // are kept even while disabled so re-enabling needs no re-entry.
+    // Appearance is one object: mode "inherit" uses account storefront defaults;
+    // "custom" applies the values below. The 3 merchandising flags ride along.
+    appearance: (() => {
+      const a = form?.appearance || {};
+      return {
+        mode:             a.mode === "custom" ? "custom" : "inherit",
+        contentWidth:     a.contentWidth     ?? 1200,
+        packageColumns:   a.packageColumns   ?? 2,
+        serviceColumns:   a.serviceColumns   ?? 3,
+        imageRatio:       a.imageRatio        || "16/9",
+        imagePlacement:   a.imagePlacement    || "edge",
+        grouping:         a.grouping          !== false,
+        showDescriptions: a.showDescriptions  !== false,
+        featuredBadges:   a.featuredBadges     !== false,
+        stickySummary:    a.stickySummary      !== false,
+        responsiveMobile: true,
+        showSavings:       a.showSavings        !== false,
+        showPackageImages: a.showPackageImages  !== false,
+        servicesExpanded:  a.servicesExpanded   === true,
+      };
+    })(),
+    // Tri-state: null = inherit account default, true/false = explicit override.
+    enableApn:               form?.enableApn ?? null,
+    requireServiceArea:      form?.requireServiceArea ?? null,
+    requireScheduleApproval: form?.requireScheduleApproval ?? null,
+    autoConvertToListing:    form?.autoConvertToListing ?? null,
+    tipsEnabled:             form?.tipsEnabled ?? null,
+    reassurance: {
+      mode:  form?.reassurance?.mode === "custom" ? "custom" : "inherit",
+      lines: Array.isArray(form?.reassurance?.lines) ? [...form.reassurance.lines] : [],
+    },
     packageBenefits: {
       enabled:  form?.packageBenefits?.enabled === true,
       heading:  form?.packageBenefits?.heading || "",
@@ -203,12 +381,63 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
           }))
         : [],
     },
-  }));
+  }), [form]);
+
+  const [f, setF] = useState(initial);
+
+  // Account-wide defaults shown as the inherited value for BoolFields.
+  const tc = tenantConfig || {};
+  const gEnableApn      = tc.enableApn === true;
+  const gRequireZone    = tc.requireServiceArea === true;
+  const gSchedApproval  = tc.requireScheduleApproval === true;
+  const gAutoConvert    = tc.autoConvertToListing === true;
+  const gTips           = tc.tipsEnabled === true;
+  const gTrustBadges    = Array.isArray(tc.trustBadges) ? tc.trustBadges.filter(Boolean) : [];
+  const setAppr = (patch) => setF(prev => ({ ...prev, appearance: { ...prev.appearance, ...patch } }));
+
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedEmbed, setCopiedEmbed] = useState(false);
   const [benefitPreview, setBenefitPreview] = useState("desktop");
   const [dragBenefit, setDragBenefit] = useState(null);
+
+  // ── Navigation / preview state ────────────────────────────────────────────
+  const firstStep = f.steps.property !== false ? "property" : "services";
+  const availableSteps = ["property", "services", "schedule", "checkout", "confirmation"].filter(s => {
+    if (s === "property") return f.steps.property !== false;
+    if (s === "schedule") return f.steps.schedule !== false;
+    return true;
+  });
+  const [openGroup, setOpenGroup] = useState("general");
+  const [openSection, setOpenSection] = useState("details");
+  const [previewStep, setPreviewStep] = useState(firstStep);
+  const [device, setDevice] = useState("desktop");
+  const [previewFull, setPreviewFull] = useState(false);
+  const [mobileTab, setMobileTab] = useState("edit"); // below lg: edit | preview
+  const [sample, setSample] = useState({ squareFootage: 2500, propertyType: "residential" });
+  const [catalog, setCatalog] = useState(null);
+  const [previewReady, setPreviewReady] = useState(false);
+  const iframeRef = useRef(null);
+
+  // If a disabled step is selected, fall back to the entry step.
+  useEffect(() => {
+    if (!availableSteps.includes(previewStep)) setPreviewStep(firstStep);
+  }, [availableSteps, previewStep, firstStep]);
+
+  function navPreview(step) {
+    const target = availableSteps.includes(step) ? step : firstStep;
+    setPreviewStep(target);
+  }
+  // Open a subsection and point the preview at its relevant step (§3).
+  function openSub(id, step) {
+    setOpenSection(prev => (prev === id ? null : id));
+    if (step && openSection !== id) navPreview(step);
+  }
+  function openGrp(id, step) {
+    const next = openGroup === id ? null : id;
+    setOpenGroup(next);
+    if (next && step) navPreview(step);
+  }
 
   const set = (patch) => setF(prev => ({ ...prev, ...patch }));
   const setShow = (k, v) => setF(prev => ({ ...prev, show: { ...prev.show, [k]: v } }));
@@ -233,7 +462,7 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
     setF(prev => ({ ...prev, customFields: prev.customFields.filter(x => x.id !== id) }));
   }
 
-  // ── Package-benefits editor helpers ───────────────────────────────────────
+  // Package-benefits editor helpers.
   const setBenefits = (patch) => setF(prev => ({ ...prev, packageBenefits: { ...prev.packageBenefits, ...patch } }));
   function addBenefit() {
     setF(prev => ({ ...prev, packageBenefits: { ...prev.packageBenefits, items: [...prev.packageBenefits.items, { id: newId(), icon: "sparkles", title: "", description: "" }] } }));
@@ -253,6 +482,60 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
       return { ...prev, packageBenefits: { ...prev.packageBenefits, items } };
     });
   }
+
+  // Reassurance-line helpers.
+  const setReassurance = (patch) => setF(prev => ({ ...prev, reassurance: { ...prev.reassurance, ...patch } }));
+  function addReassurance() { setReassurance({ lines: [...f.reassurance.lines, ""] }); }
+  function updateReassurance(i, val) { setReassurance({ lines: f.reassurance.lines.map((x, n) => n === i ? val : x) }); }
+  function removeReassurance(i) { setReassurance({ lines: f.reassurance.lines.filter((_, n) => n !== i) }); }
+
+  // ── Unsaved-changes tracking ───────────────────────────────────────────────
+  const fJson = JSON.stringify(f);
+  const savedJson = useRef(JSON.stringify(initial));
+  const dirty = fJson !== savedJson.current;
+
+  // ── Live preview plumbing ──────────────────────────────────────────────────
+  // Debounced: POST the UNSAVED form config to the owner-scoped preview catalog
+  // endpoint, which runs the exact server resolution (normalizeForm →
+  // getTenantCatalog → effectiveBookingConfig). The resolved catalog is then
+  // posted into the iframe. No drift from the real storefront; no writes.
+  useEffect(() => {
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      try {
+        const token = await auth.currentUser?.getIdToken();
+        if (!token || !tenantSlug) return;
+        const res = await fetch(`/api/tenant-public/${tenantSlug}/catalog/preview`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ form: f }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) setCatalog(data);
+      } catch { /* preview is best-effort */ }
+    }, 300);
+    return () => { cancelled = true; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fJson, tenantSlug]);
+
+  // Handshake: the harness posts "ready" on mount; resend config on every change.
+  useEffect(() => {
+    function onMsg(e) {
+      if (e.origin !== window.location.origin) return;
+      if (e.data?.type === "kyoria-preview-ready") setPreviewReady(true);
+    }
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, []);
+
+  useEffect(() => {
+    if (!previewReady || !catalog) return;
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: "kyoria-preview-config", catalog, step: previewStep, sample },
+      window.location.origin
+    );
+  }, [previewReady, catalog, previewStep, sample]);
 
   async function handleSave() {
     if (!f.name.trim()) return;
@@ -283,283 +566,458 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
   function copyEmbed() {
     navigator.clipboard?.writeText(embedSnippet).then(() => { setCopiedEmbed(true); setTimeout(() => setCopiedEmbed(false), 1600); }).catch(() => {});
   }
-
   const shareBtn = { height: 36, padding: "0 12px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 9, fontSize: 12.5, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", textDecoration: "none" };
 
+  const frameW = DEVICE_WIDTHS[device];
+
   return (
-    <div className="fixed inset-0 z-[2000] flex items-stretch sm:items-start justify-center sm:p-4 sm:py-8 overflow-y-auto"
-      style={{ background: "rgba(15,23,42,0.45)", backdropFilter: "blur(2px)" }}>
-      <div className="fixed inset-0" onClick={onClose} />
-      <div className="relative bg-white w-full sm:max-w-[640px] min-h-full sm:min-h-0 sm:rounded-[18px] flex flex-col"
-        style={{ boxShadow: "0 24px 64px rgba(0,0,0,0.24), 0 0 0 1px rgba(0,0,0,0.05)" }}>
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-gray-100 sticky top-0 bg-white z-10 sm:rounded-t-[18px]"
-          style={{ paddingTop: "max(0.875rem, env(safe-area-inset-top))" }}>
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center h-6 px-2.5 rounded-full text-[11px] font-semibold tracking-wide flex-shrink-0"
-              style={{ background: ACCENT_SOFT, color: ACCENT }}>Booking form</span>
-            <h2 className="font-semibold text-[#0F172A] text-[15px] sm:text-[16px] truncate">{form ? (f.name.trim() || "Edit form") : "New booking form"}</h2>
-          </div>
-          <button onClick={onClose} aria-label="Close"
-            className="text-gray-400 hover:text-gray-600 w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg hover:bg-gray-100 text-2xl leading-none flex-shrink-0">×</button>
+    <div className="fixed inset-0 z-[2000] flex flex-col" style={{ background: "#F3F5F8" }}>
+      {/* Persistent editor header */}
+      <div className="flex items-center gap-3 px-3 sm:px-5 border-b border-gray-200 bg-white flex-shrink-0"
+        style={{ height: 60, paddingTop: "env(safe-area-inset-top)" }}>
+        <button onClick={onClose}
+          className="inline-flex items-center gap-1.5 h-10 px-2.5 rounded-lg text-[#475569] hover:bg-gray-100 text-[13px] font-semibold flex-shrink-0">
+          <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
+          <span className="hidden sm:inline">Booking Forms</span>
+        </button>
+        <div className="min-w-0 flex-1 flex items-center gap-2.5">
+          <h2 className="font-semibold text-[#0F172A] text-[15px] truncate">{f.name.trim() || (form ? "Edit form" : "New booking form")}</h2>
+          <span className="inline-flex items-center h-6 px-2.5 rounded-full text-[11px] font-semibold flex-shrink-0"
+            style={{ background: f.active ? "#ECFDF5" : "#F3F4F6", color: f.active ? "#047857" : "#9CA3AF" }}>{f.active ? "Live" : "Draft"}</span>
+          {dirty && (
+            <span className="hidden sm:inline-flex items-center gap-1.5 text-[12px] text-[#B45309] flex-shrink-0">
+              <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#F59E0B", display: "inline-block" }} />
+              Unsaved changes
+            </span>
+          )}
         </div>
+        <button onClick={handleSave} disabled={saving || !f.name.trim() || !dirty}
+          style={{ height: 40, padding: "0 18px", border: "none", background: ACCENT, color: "#fff", borderRadius: 10, fontSize: 14, fontWeight: 600, cursor: saving || !f.name.trim() || !dirty ? "not-allowed" : "pointer", opacity: saving || !f.name.trim() || !dirty ? 0.55 : 1, flexShrink: 0 }}>
+          {saving ? "Saving…" : "Save changes"}
+        </button>
+      </div>
 
-        {/* Journey body */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-5">
-          {/* 1 — Form details */}
-          <Stage n={1} title="Form details" badge={f.active ? "Live" : "Hidden"}
-            desc="Name this flow and set the heading customers see on the first screen.">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label style={labelStyle}>Form name</label>
-                <input type="text" value={f.name} onChange={e => set({ name: e.target.value })} placeholder="e.g. Real Estate" style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
-              </div>
-              <div>
-                <label style={labelStyle}>URL slug <span style={{ color: "#9CA3AF", fontWeight: 400 }}>(optional)</span></label>
-                <input type="text" value={f.slug} onChange={e => set({ slug: e.target.value })} placeholder="auto from name" style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
-              </div>
-            </div>
-            <div style={{ marginTop: 12 }}>
-              <label style={labelStyle}>Headline <span style={{ color: "#9CA3AF", fontWeight: 400 }}>(first-screen heading override)</span></label>
-              <input type="text" value={f.headline} onChange={e => set({ headline: e.target.value })} placeholder="Leave blank for default" style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
-            </div>
-            <div style={{ marginTop: 12 }}>
-              <label style={labelStyle}>Intro <span style={{ color: "#9CA3AF", fontWeight: 400 }}>(first-screen subtext override)</span></label>
-              <textarea value={f.intro} onChange={e => set({ intro: e.target.value })} rows={2} placeholder="Leave blank for default" style={{ ...inputStyle, minHeight: 60, resize: "vertical" }} onFocus={focusIn} onBlur={focusOut} />
-            </div>
-            <Row label="Form is live" hint="Off keeps the link active for you but hidden from clients">
-              <Toggle on={f.active} onChange={v => set({ active: v })} />
-            </Row>
-          </Stage>
+      {/* Mobile panel switcher */}
+      <div className="lg:hidden flex border-b border-gray-200 bg-white flex-shrink-0">
+        {["edit", "preview"].map(t => (
+          <button key={t} onClick={() => setMobileTab(t)}
+            style={{ flex: 1, height: 42, border: "none", background: "transparent", borderBottom: mobileTab === t ? `2px solid ${ACCENT}` : "2px solid transparent", color: mobileTab === t ? ACCENT : "#64748B", fontSize: 13, fontWeight: 700, cursor: "pointer", textTransform: "capitalize" }}>
+            {t === "edit" ? "Editor" : "Live preview"}
+          </button>
+        ))}
+      </div>
 
-          {/* 2 — Property */}
-          <Stage n={2} optional enabled={f.steps.property} onToggle={v => setStep("property", v)}
-            title="Property details" badge="Step"
-            desc="Collect the shoot address and property size before showing services.">
-            <Row label="Require property address" hint="Make the address mandatory to continue">
-              <Toggle on={f.propertyRequired} onChange={v => set({ propertyRequired: v })} />
-            </Row>
-            <Row label="Ask for square footage first" hint="Off = clients see packages right away (as “From $…”); size is still collected on this step">
-              <Toggle on={f.requireSqft} onChange={v => set({ requireSqft: v })} />
-            </Row>
-          </Stage>
+      <div className="flex-1 min-h-0 flex">
+        {/* ── Left settings rail ────────────────────────────────────────────── */}
+        <div className={`${mobileTab === "edit" ? "flex" : "hidden"} lg:${previewFull ? "hidden" : "flex"} flex-col w-full lg:w-[360px] lg:flex-shrink-0 border-r border-gray-200 bg-[#F8FAFC] overflow-y-auto`}>
+          <div style={{ padding: "16px 14px 40px" }}>
 
-          {/* 3 — Services */}
-          <Stage n={3} title="Services" badge="Always on"
-            desc="What this form sells. Choose the product types to show and, optionally, limit to specific categories.">
-            <label style={labelStyle}>Product types</label>
-            <Row label="Packages"><Toggle on={f.show.packages} onChange={v => setShow("packages", v)} /></Row>
-            <Row label="Services"><Toggle on={f.show.services} onChange={v => setShow("services", v)} /></Row>
-            <Row label="Add-ons"><Toggle on={f.show.addons} onChange={v => setShow("addons", v)} /></Row>
-            <Row label="Retainers"><Toggle on={f.show.retainers} onChange={v => setShow("retainers", v)} /></Row>
+            {/* GROUP 1 — GENERAL */}
+            <Group title="General" caption="Form details & publishing" open={openGroup === "general"} onToggle={() => openGrp("general", firstStep)}>
+              <Section title="Form details" open={openSection === "details"} onToggle={() => openSub("details", firstStep)}>
+                <div>
+                  <label style={labelStyle}>Form name</label>
+                  <input type="text" value={f.name} onChange={e => set({ name: e.target.value })} placeholder="e.g. Real Estate" style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
+                </div>
+                <div style={{ marginTop: 12 }}>
+                  <label style={labelStyle}>URL slug <span style={{ color: "#9CA3AF", fontWeight: 400 }}>(optional)</span></label>
+                  <input type="text" value={f.slug} onChange={e => set({ slug: e.target.value })} placeholder="auto from name" style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
+                </div>
+                <div style={{ marginTop: 12 }}>
+                  <label style={labelStyle}>Headline <span style={{ color: "#9CA3AF", fontWeight: 400 }}>(first-screen heading override)</span></label>
+                  <input type="text" value={f.headline} onChange={e => set({ headline: e.target.value })} placeholder="Leave blank for default" style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
+                </div>
+                <div style={{ marginTop: 12 }}>
+                  <label style={labelStyle}>Intro <span style={{ color: "#9CA3AF", fontWeight: 400 }}>(first-screen subtext override)</span></label>
+                  <textarea value={f.intro} onChange={e => set({ intro: e.target.value })} rows={2} placeholder="Leave blank for default" style={{ ...inputStyle, minHeight: 60, resize: "vertical" }} onFocus={focusIn} onBlur={focusOut} />
+                </div>
+              </Section>
+              <Section title="Publishing" badge={f.active ? "Live" : "Draft"} open={openSection === "publishing"} onToggle={() => openSub("publishing", firstStep)}>
+                <Row label="Form is live" hint="Off keeps the link active for you but hidden from clients">
+                  <Toggle on={f.active} onChange={v => set({ active: v })} />
+                </Row>
+              </Section>
+            </Group>
 
-            <label style={{ ...labelStyle, marginTop: 16 }}>Category filtering</label>
-            <p style={{ fontSize: 12, color: "#9CA3AF", margin: "0 0 10px" }}>Leave all off to show the whole catalog. Pick one or more and only products tagged with those categories appear (untagged products are hidden).</p>
-            {categories.length === 0 ? (
-              <p style={{ fontSize: 12.5, color: "#9CA3AF", fontStyle: "italic" }}>No categories yet — add them with “Manage categories”, then tag products in the Product Catalog.</p>
-            ) : (
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {categories.map(c => {
-                  const on = f.categoryKeys.includes(c.key);
-                  return (
-                    <button key={c.key} type="button" onClick={() => toggleCategory(c.key)}
-                      style={{ minHeight: 38, padding: "0 14px", borderRadius: 99, border: "1px solid", borderColor: on ? ACCENT : "#E9ECF0", background: on ? ACCENT : "#fff", color: on ? "#fff" : "#4B5261", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
-                      {c.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </Stage>
-
-          {/* 4 — Package benefits (complimentary merchandising strip) */}
-          <Stage n={4} optional enabled={f.packageBenefits.enabled} onToggle={v => setBenefits({ enabled: v })}
-            title="Package benefits" badge="Merchandising"
-            desc="Show a “complimentary with every package” strip on the packages screen — below the package grid, above recommended services. Only list perks that genuinely apply to every package on this form. Informational only; it never adds charges, cart items or scheduling.">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label style={labelStyle}>Section heading</label>
-                <input type="text" value={f.packageBenefits.heading} onChange={e => setBenefits({ heading: e.target.value })} placeholder="Complimentary with every package" style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
-              </div>
-              <div>
-                <label style={labelStyle}>Subtitle <span style={{ color: "#9CA3AF", fontWeight: 400 }}>(optional)</span></label>
-                <input type="text" value={f.packageBenefits.subtitle} onChange={e => setBenefits({ subtitle: e.target.value })} placeholder="More value. Every listing. At no additional cost." style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
-              </div>
-            </div>
-
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "16px 0 10px", gap: 10 }}>
-              <span style={{ fontSize: 12.5, color: "#6B7280" }}>{f.packageBenefits.items.length === 0 ? "No benefits yet." : `${f.packageBenefits.items.length} benefit${f.packageBenefits.items.length === 1 ? "" : "s"}`}</span>
-              <button type="button" onClick={addBenefit} disabled={f.packageBenefits.items.length >= 12}
-                style={{ minHeight: 40, padding: "0 12px", fontSize: 13, fontWeight: 600, color: ACCENT, background: ACCENT_SOFT, border: "none", borderRadius: 9, cursor: f.packageBenefits.items.length >= 12 ? "not-allowed" : "pointer", opacity: f.packageBenefits.items.length >= 12 ? 0.5 : 1 }}>+ Add benefit</button>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {f.packageBenefits.items.map((b, i) => (
-                <div key={b.id}
-                  draggable
-                  onDragStart={() => setDragBenefit(i)}
-                  onDragOver={e => e.preventDefault()}
-                  onDrop={() => { if (dragBenefit !== null) moveBenefit(dragBenefit, i); setDragBenefit(null); }}
-                  onDragEnd={() => setDragBenefit(null)}
-                  style={{ border: "1px solid #E9ECF0", borderRadius: 11, padding: 12, background: dragBenefit === i ? "#F1F5F9" : "#FAFBFC" }}>
-                  <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
-                    <span title="Drag to reorder" style={{ cursor: "grab", color: "#9CA3AF", fontSize: 18, lineHeight: "44px", userSelect: "none", padding: "0 2px" }}>⋮⋮</span>
-                    <IconPicker value={b.icon} onChange={v => updateBenefit(b.id, { icon: v })} />
-                    <input type="text" value={b.title} onChange={e => updateBenefit(b.id, { title: e.target.value })} placeholder="Benefit title" style={{ ...inputStyle, flex: "1 1 160px", minWidth: 0 }} onFocus={focusIn} onBlur={focusOut} />
-                    <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                      <button type="button" onClick={() => moveBenefit(i, i - 1)} disabled={i === 0} aria-label="Move up" style={{ width: 36, height: 44, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: i === 0 ? "not-allowed" : "pointer", color: "#64748B", opacity: i === 0 ? 0.4 : 1 }}>↑</button>
-                      <button type="button" onClick={() => moveBenefit(i, i + 1)} disabled={i === f.packageBenefits.items.length - 1} aria-label="Move down" style={{ width: 36, height: 44, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: i === f.packageBenefits.items.length - 1 ? "not-allowed" : "pointer", color: "#64748B", opacity: i === f.packageBenefits.items.length - 1 ? 0.4 : 1 }}>↓</button>
-                      <button type="button" onClick={() => removeBenefit(b.id)} aria-label="Remove benefit" style={{ width: 44, height: 44, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: "pointer", color: "#DC2626", fontSize: 18 }}>×</button>
+            {/* GROUP 2 — PRODUCTS & APPEARANCE */}
+            <Group title="Products & appearance" caption="What this form sells and how it looks" open={openGroup === "products"} onToggle={() => openGrp("products", "services")}>
+              <Section title="Product selection" open={openSection === "productsel"} onToggle={() => openSub("productsel", "services")}>
+                <Row label="Packages"><Toggle on={f.show.packages} onChange={v => setShow("packages", v)} /></Row>
+                <Row label="Services"><Toggle on={f.show.services} onChange={v => setShow("services", v)} /></Row>
+                <Row label="Add-ons"><Toggle on={f.show.addons} onChange={v => setShow("addons", v)} /></Row>
+                <Row label="Retainers" hint="This form’s Retainers toggle is the single source of truth for whether retainers appear."><Toggle on={f.show.retainers} onChange={v => setShow("retainers", v)} /></Row>
+              </Section>
+              <Section title="Categories" open={openSection === "categories"} onToggle={() => openSub("categories", "services")}>
+                <p style={{ fontSize: 12, color: "#9CA3AF", margin: "0 0 10px" }}>Leave all off to show the whole catalog. Pick one or more and only products tagged with those categories appear (untagged products are hidden).</p>
+                {categories.length === 0 ? (
+                  <p style={{ fontSize: 12.5, color: "#9CA3AF", fontStyle: "italic" }}>No categories yet — add them with “Manage categories”, then tag products in the Product Catalog.</p>
+                ) : (
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {categories.map(c => {
+                      const on = f.categoryKeys.includes(c.key);
+                      return (
+                        <button key={c.key} type="button" onClick={() => toggleCategory(c.key)}
+                          style={{ minHeight: 38, padding: "0 14px", borderRadius: 99, border: "1px solid", borderColor: on ? ACCENT : "#E9ECF0", background: on ? ACCENT : "#fff", color: on ? "#fff" : "#4B5261", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                          {c.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </Section>
+              <Section title="Storefront layout" open={openSection === "layout"} onToggle={() => openSub("layout", "services")}>
+                <Seg value={f.appearance.mode}
+                  onChange={m => setAppr({ mode: m })}
+                  options={[{ value: "inherit", label: "Account default" }, { value: "custom", label: "Customize for this form" }]} />
+                {f.appearance.mode === "inherit" ? (
+                  <p style={{ margin: "12px 0 0", fontSize: 12.5, color: "#9CA3AF" }}>
+                    Using your account storefront defaults. Switch to “Customize” to override layout and merchandising for this form only.
+                  </p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 16 }}>
+                    <div>
+                      <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 600, color: "#0F172A" }}>Content width</p>
+                      <VisualWidth value={f.appearance.contentWidth} onChange={v => setAppr({ contentWidth: v })}
+                        options={[{ v: 900, label: "Narrow", frac: 0.5 }, { v: 1200, label: "Default", frac: 0.72 }, { v: 1440, label: "Wide", frac: 0.88 }, { v: "full", label: "Full", frac: 1 }]} />
+                    </div>
+                    <div>
+                      <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 600, color: "#0F172A" }}>Package columns</p>
+                      <VisualColumns value={f.appearance.packageColumns} onChange={v => setAppr({ packageColumns: v })} options={[2, 3, 4]} />
+                    </div>
+                    <div>
+                      <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 600, color: "#0F172A" }}>Service columns</p>
+                      <VisualColumns value={f.appearance.serviceColumns} onChange={v => setAppr({ serviceColumns: v })} options={[2, 3, 4]} />
+                    </div>
+                    <div>
+                      <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 600, color: "#0F172A" }}>Image ratio</p>
+                      <VisualRatio value={f.appearance.imageRatio} onChange={v => setAppr({ imageRatio: v })}
+                        options={[{ v: "16/9", label: "16:9" }, { v: "4/3", label: "4:3" }, { v: "1/1", label: "1:1" }, { v: "21/9", label: "21:9" }]} />
+                    </div>
+                    <div>
+                      <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 600, color: "#0F172A" }}>Image placement</p>
+                      <Seg value={f.appearance.imagePlacement} onChange={v => setAppr({ imagePlacement: v })}
+                        options={[{ value: "edge", label: "Edge to edge" }, { value: "inset", label: "Inset" }]} />
                     </div>
                   </div>
-                  <input type="text" value={b.description} onChange={e => updateBenefit(b.id, { description: e.target.value })} placeholder="Short description (optional)" style={{ ...inputStyle, marginTop: 8 }} onFocus={focusIn} onBlur={focusOut} />
-                </div>
-              ))}
-            </div>
+                )}
+              </Section>
+              {f.appearance.mode === "custom" && (
+                <Section title="Package & service cards" open={openSection === "cards"} onToggle={() => openSub("cards", "services")}>
+                  <Row label="Group services by category"><Toggle on={f.appearance.grouping} onChange={v => setAppr({ grouping: v })} /></Row>
+                  <Row label="Show product descriptions"><Toggle on={f.appearance.showDescriptions} onChange={v => setAppr({ showDescriptions: v })} /></Row>
+                  <Row label="Show featured badges"><Toggle on={f.appearance.featuredBadges} onChange={v => setAppr({ featuredBadges: v })} /></Row>
+                  <Row label="Sticky order summary"><Toggle on={f.appearance.stickySummary} onChange={v => setAppr({ stickySummary: v })} /></Row>
+                  <Row label="Show “Save $X vs à la carte” callout" hint="Highlights package savings on package cards"><Toggle on={f.appearance.showSavings} onChange={v => setAppr({ showSavings: v })} /></Row>
+                  <Row label="Show photos on product cards"><Toggle on={f.appearance.showPackageImages} onChange={v => setAppr({ showPackageImages: v })} /></Row>
+                  <Row label="Expand services by default" hint="Off = services start collapsed under their categories"><Toggle on={f.appearance.servicesExpanded} onChange={v => setAppr({ servicesExpanded: v })} /></Row>
+                </Section>
+              )}
+              <Section title="Package benefits" badge={f.packageBenefits.enabled ? "On" : undefined} open={openSection === "benefits"} onToggle={() => openSub("benefits", "services")}>
+                <Row label="Show a “complimentary with every package” strip" hint="Shown below the package grid, above recommended services. Only list perks that genuinely apply to every package. Informational only — it never adds charges, cart items or scheduling.">
+                  <Toggle on={f.packageBenefits.enabled} onChange={v => setBenefits({ enabled: v })} />
+                </Row>
+                {f.packageBenefits.enabled && (
+                  <div style={{ marginTop: 12 }}>
+                    <div>
+                      <label style={labelStyle}>Section heading</label>
+                      <input type="text" value={f.packageBenefits.heading} onChange={e => setBenefits({ heading: e.target.value })} placeholder="Complimentary with every package" style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
+                    </div>
+                    <div style={{ marginTop: 12 }}>
+                      <label style={labelStyle}>Subtitle <span style={{ color: "#9CA3AF", fontWeight: 400 }}>(optional)</span></label>
+                      <input type="text" value={f.packageBenefits.subtitle} onChange={e => setBenefits({ subtitle: e.target.value })} placeholder="More value. Every listing. At no additional cost." style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
+                    </div>
 
-            {/* Live preview — desktop + mobile */}
-            {f.packageBenefits.items.some(b => b.title || b.description) && (
-              <div style={{ marginTop: 16 }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 8 }}>
-                  <label style={{ ...labelStyle, margin: 0 }}>Live preview</label>
-                  <div style={{ display: "inline-flex", background: "#F1F5F9", borderRadius: 8, padding: 3, gap: 3 }}>
-                    {["desktop", "mobile"].map(m => (
-                      <button key={m} type="button" onClick={() => setBenefitPreview(m)}
-                        style={{ border: "none", background: benefitPreview === m ? "#fff" : "transparent", color: benefitPreview === m ? "#0F172A" : "#64748B", fontSize: 12, fontWeight: 600, padding: "5px 12px", borderRadius: 6, cursor: "pointer", textTransform: "capitalize", boxShadow: benefitPreview === m ? "0 1px 2px rgba(0,0,0,0.08)" : "none" }}>{m}</button>
-                    ))}
-                  </div>
-                </div>
-                <div style={{ background: "#F8F9FA", borderRadius: 12, padding: 14, display: "flex", justifyContent: "center" }}>
-                  <div style={{ width: benefitPreview === "mobile" ? 340 : "100%", maxWidth: "100%", background: "#fff", border: "1px solid #E5E7EB", borderRadius: 12, padding: benefitPreview === "mobile" ? 18 : 24 }}>
-                    {f.packageBenefits.heading && <div style={{ fontSize: 16, fontWeight: 600, color: "#111827", textAlign: "center" }}>{f.packageBenefits.heading}</div>}
-                    {f.packageBenefits.subtitle && <div style={{ fontSize: 12.5, color: "#6B7280", textAlign: "center", marginTop: 4 }}>{f.packageBenefits.subtitle}</div>}
-                    <div style={{ display: "grid", gridTemplateColumns: benefitPreview === "mobile" ? "repeat(2,1fr)" : "repeat(3,1fr)", gap: 16, marginTop: 16 }}>
-                      {f.packageBenefits.items.filter(b => b.title || b.description).map(b => (
-                        <div key={b.id} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                          <span style={{ color: ACCENT, flexShrink: 0, display: "inline-flex", marginTop: 1 }}><BenefitIcon icon={b.icon} size={24} /></span>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 13.5, fontWeight: 600, color: "#111827", lineHeight: 1.3 }}>{b.title}</div>
-                            {b.description && <div style={{ fontSize: 11.5, color: "#6B7280", marginTop: 2, lineHeight: 1.4 }}>{b.description}</div>}
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "16px 0 10px", gap: 10 }}>
+                      <span style={{ fontSize: 12.5, color: "#6B7280" }}>{f.packageBenefits.items.length === 0 ? "No benefits yet." : `${f.packageBenefits.items.length} benefit${f.packageBenefits.items.length === 1 ? "" : "s"}`}</span>
+                      <button type="button" onClick={addBenefit} disabled={f.packageBenefits.items.length >= 12}
+                        style={{ minHeight: 40, padding: "0 12px", fontSize: 13, fontWeight: 600, color: ACCENT, background: ACCENT_SOFT, border: "none", borderRadius: 9, cursor: f.packageBenefits.items.length >= 12 ? "not-allowed" : "pointer", opacity: f.packageBenefits.items.length >= 12 ? 0.5 : 1 }}>+ Add benefit</button>
+                    </div>
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      {f.packageBenefits.items.map((b, i) => (
+                        <div key={b.id}
+                          draggable
+                          onDragStart={() => setDragBenefit(i)}
+                          onDragOver={e => e.preventDefault()}
+                          onDrop={() => { if (dragBenefit !== null) moveBenefit(dragBenefit, i); setDragBenefit(null); }}
+                          onDragEnd={() => setDragBenefit(null)}
+                          style={{ border: "1px solid #E9ECF0", borderRadius: 11, padding: 12, background: dragBenefit === i ? "#F1F5F9" : "#FAFBFC" }}>
+                          <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
+                            <span title="Drag to reorder" style={{ cursor: "grab", color: "#9CA3AF", fontSize: 18, lineHeight: "44px", userSelect: "none", padding: "0 2px" }}>⋮⋮</span>
+                            <IconPicker value={b.icon} onChange={v => updateBenefit(b.id, { icon: v })} />
+                            <input type="text" value={b.title} onChange={e => updateBenefit(b.id, { title: e.target.value })} placeholder="Benefit title" style={{ ...inputStyle, flex: "1 1 160px", minWidth: 0 }} onFocus={focusIn} onBlur={focusOut} />
+                            <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                              <button type="button" onClick={() => moveBenefit(i, i - 1)} disabled={i === 0} aria-label="Move up" style={{ width: 36, height: 44, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: i === 0 ? "not-allowed" : "pointer", color: "#64748B", opacity: i === 0 ? 0.4 : 1 }}>↑</button>
+                              <button type="button" onClick={() => moveBenefit(i, i + 1)} disabled={i === f.packageBenefits.items.length - 1} aria-label="Move down" style={{ width: 36, height: 44, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: i === f.packageBenefits.items.length - 1 ? "not-allowed" : "pointer", color: "#64748B", opacity: i === f.packageBenefits.items.length - 1 ? 0.4 : 1 }}>↓</button>
+                              <button type="button" onClick={() => removeBenefit(b.id)} aria-label="Remove benefit" style={{ width: 44, height: 44, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: "pointer", color: "#DC2626", fontSize: 18 }}>×</button>
+                            </div>
                           </div>
+                          <input type="text" value={b.description} onChange={e => updateBenefit(b.id, { description: e.target.value })} placeholder="Short description (optional)" style={{ ...inputStyle, marginTop: 8 }} onFocus={focusIn} onBlur={focusOut} />
                         </div>
                       ))}
                     </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </Stage>
 
-          {/* 5 — Questions */}
-          <Stage n={5} title="Questions" badge="Optional"
-            desc="Extra intake questions clients answer during booking.">
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, gap: 10 }}>
-              <span style={{ fontSize: 12.5, color: "#6B7280" }}>{f.customFields.length === 0 ? "No custom questions yet." : `${f.customFields.length} question${f.customFields.length === 1 ? "" : "s"}`}</span>
-              <button type="button" onClick={addField} style={{ minHeight: 40, padding: "0 12px", fontSize: 13, fontWeight: 600, color: ACCENT, background: ACCENT_SOFT, border: "none", borderRadius: 9, cursor: "pointer" }}>+ Add question</button>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {f.customFields.map(field => (
-                <div key={field.id} style={{ border: "1px solid #E9ECF0", borderRadius: 11, padding: 12, background: "#FAFBFC" }}>
-                  <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
-                    <input type="text" value={field.label} onChange={e => updateField(field.id, { label: e.target.value })} placeholder="Question label" style={{ ...inputStyle, flex: "1 1 160px", minWidth: 0 }} onFocus={focusIn} onBlur={focusOut} />
-                    <div style={{ display: "flex", gap: 8, flex: "1 1 160px", minWidth: 0 }}>
-                      <select value={field.type} onChange={e => updateField(field.id, { type: e.target.value })} style={{ ...inputStyle, flex: 1, minWidth: 0 }} onFocus={focusIn} onBlur={focusOut}>
-                        {FIELD_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-                      </select>
-                      <button type="button" onClick={() => removeField(field.id)} aria-label="Remove question" style={{ width: 44, height: 44, flexShrink: 0, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: "pointer", color: "#DC2626", fontSize: 18 }}>×</button>
+                    {f.packageBenefits.items.some(b => b.title || b.description) && (
+                      <div style={{ marginTop: 16 }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 8 }}>
+                          <label style={{ ...labelStyle, margin: 0 }}>Live preview</label>
+                          <div style={{ display: "inline-flex", background: "#F1F5F9", borderRadius: 8, padding: 3, gap: 3 }}>
+                            {["desktop", "mobile"].map(m => (
+                              <button key={m} type="button" onClick={() => setBenefitPreview(m)}
+                                style={{ border: "none", background: benefitPreview === m ? "#fff" : "transparent", color: benefitPreview === m ? "#0F172A" : "#64748B", fontSize: 12, fontWeight: 600, padding: "5px 12px", borderRadius: 6, cursor: "pointer", textTransform: "capitalize", boxShadow: benefitPreview === m ? "0 1px 2px rgba(0,0,0,0.08)" : "none" }}>{m}</button>
+                            ))}
+                          </div>
+                        </div>
+                        <div style={{ background: "#F8F9FA", borderRadius: 12, padding: 14, display: "flex", justifyContent: "center" }}>
+                          <div style={{ width: benefitPreview === "mobile" ? 300 : "100%", maxWidth: "100%", background: "#fff", border: "1px solid #E5E7EB", borderRadius: 12, padding: benefitPreview === "mobile" ? 16 : 20 }}>
+                            {f.packageBenefits.heading && <div style={{ fontSize: 15, fontWeight: 600, color: "#111827", textAlign: "center" }}>{f.packageBenefits.heading}</div>}
+                            {f.packageBenefits.subtitle && <div style={{ fontSize: 12, color: "#6B7280", textAlign: "center", marginTop: 4 }}>{f.packageBenefits.subtitle}</div>}
+                            <div style={{ display: "grid", gridTemplateColumns: benefitPreview === "mobile" ? "repeat(2,1fr)" : "repeat(3,1fr)", gap: 14, marginTop: 14 }}>
+                              {f.packageBenefits.items.filter(b => b.title || b.description).map(b => (
+                                <div key={b.id} style={{ display: "flex", gap: 9, alignItems: "flex-start" }}>
+                                  <span style={{ color: ACCENT, flexShrink: 0, display: "inline-flex", marginTop: 1 }}><BenefitIcon icon={b.icon} size={22} /></span>
+                                  <div style={{ minWidth: 0 }}>
+                                    <div style={{ fontSize: 13, fontWeight: 600, color: "#111827", lineHeight: 1.3 }}>{b.title}</div>
+                                    {b.description && <div style={{ fontSize: 11, color: "#6B7280", marginTop: 2, lineHeight: 1.4 }}>{b.description}</div>}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </Section>
+            </Group>
+
+            {/* GROUP 3 — BOOKING DETAILS */}
+            <Group title="Booking details" caption="Property, questions & scheduling" open={openGroup === "details-g"} onToggle={() => openGrp("details-g", f.steps.property !== false ? "property" : "schedule")}>
+              <Section title="Property info" badge="Step" optional enabled={f.steps.property} onToggleEnabled={v => setStep("property", v)}
+                open={openSection === "property"} onToggle={() => openSub("property", "property")}>
+                <Row label="Require property address" hint="Make the address mandatory to continue">
+                  <Toggle on={f.propertyRequired} onChange={v => set({ propertyRequired: v })} />
+                </Row>
+                <Row label="Ask for square footage first" hint="Off = clients see packages right away (as “From $…”); size is still collected on this step">
+                  <Toggle on={f.requireSqft} onChange={v => set({ requireSqft: v })} />
+                </Row>
+                <BoolField label="Ask for APN / Land Parcel number" hint="Adds an optional Assessor’s Parcel Number field to the property step" value={f.enableApn} onChange={v => set({ enableApn: v })} globalVal={gEnableApn} />
+                <BoolField label="Require address in a service zone" hint="Validates the address against your Service Areas and blocks out-of-zone bookings" value={f.requireServiceArea} onChange={v => set({ requireServiceArea: v })} globalVal={gRequireZone} />
+                {(f.requireServiceArea === true || (f.requireServiceArea == null && gRequireZone)) && !hasServiceZones && (
+                  <div style={{ marginTop: 10, padding: "10px 12px", background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 10 }}>
+                    <p style={{ margin: 0, fontSize: 12.5, color: "#92400E" }}>
+                      Service-zone validation is on, but you haven’t drawn any service areas yet — so no address will be blocked until you add at least one zone.
+                    </p>
+                    <a href="/dashboard/service-areas" style={{ display: "inline-block", marginTop: 6, fontSize: 12.5, fontWeight: 700, color: ACCENT, textDecoration: "none" }}>Manage Service Areas →</a>
+                  </div>
+                )}
+              </Section>
+              <Section title="Custom questions" badge={f.customFields.length ? String(f.customFields.length) : undefined} open={openSection === "questions"} onToggle={() => openSub("questions", "property")}>
+                <p style={{ margin: "0 0 10px", fontSize: 12, color: "#9CA3AF" }}>Extra intake questions clients answer on the property step.</p>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, gap: 10 }}>
+                  <span style={{ fontSize: 12.5, color: "#6B7280" }}>{f.customFields.length === 0 ? "No custom questions yet." : `${f.customFields.length} question${f.customFields.length === 1 ? "" : "s"}`}</span>
+                  <button type="button" onClick={addField} style={{ minHeight: 40, padding: "0 12px", fontSize: 13, fontWeight: 600, color: ACCENT, background: ACCENT_SOFT, border: "none", borderRadius: 9, cursor: "pointer" }}>+ Add question</button>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {f.customFields.map(field => (
+                    <div key={field.id} style={{ border: "1px solid #E9ECF0", borderRadius: 11, padding: 12, background: "#FAFBFC" }}>
+                      <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
+                        <input type="text" value={field.label} onChange={e => updateField(field.id, { label: e.target.value })} placeholder="Question label" style={{ ...inputStyle, flex: "1 1 160px", minWidth: 0 }} onFocus={focusIn} onBlur={focusOut} />
+                        <div style={{ display: "flex", gap: 8, flex: "1 1 160px", minWidth: 0 }}>
+                          <select value={field.type} onChange={e => updateField(field.id, { type: e.target.value })} style={{ ...inputStyle, flex: 1, minWidth: 0 }} onFocus={focusIn} onBlur={focusOut}>
+                            {FIELD_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                          </select>
+                          <button type="button" onClick={() => removeField(field.id)} aria-label="Remove question" style={{ width: 44, height: 44, flexShrink: 0, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: "pointer", color: "#DC2626", fontSize: 18 }}>×</button>
+                        </div>
+                      </div>
+                      {field.type === "select" && (
+                        <input type="text" value={(field.options || []).join(", ")} onChange={e => updateField(field.id, { options: e.target.value.split(",").map(s => s.trim()) })} placeholder="Options, comma-separated" style={{ ...inputStyle, marginTop: 8 }} onFocus={focusIn} onBlur={focusOut} />
+                      )}
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 7, marginTop: 10, fontSize: 13, color: "#4B5261", cursor: "pointer" }}>
+                        <input type="checkbox" checked={!!field.required} onChange={e => updateField(field.id, { required: e.target.checked })} style={{ width: 17, height: 17 }} />
+                        Required
+                      </label>
                     </div>
-                  </div>
-                  {field.type === "select" && (
-                    <input type="text" value={(field.options || []).join(", ")} onChange={e => updateField(field.id, { options: e.target.value.split(",").map(s => s.trim()) })} placeholder="Options, comma-separated" style={{ ...inputStyle, marginTop: 8 }} onFocus={focusIn} onBlur={focusOut} />
-                  )}
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 7, marginTop: 10, fontSize: 13, color: "#4B5261", cursor: "pointer" }}>
-                    <input type="checkbox" checked={!!field.required} onChange={e => updateField(field.id, { required: e.target.checked })} style={{ width: 17, height: 17 }} />
-                    Required
-                  </label>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </Stage>
+              </Section>
+              <Section title="Scheduling" badge="Step" optional enabled={f.steps.schedule} onToggleEnabled={v => setStep("schedule", v)}
+                open={openSection === "scheduling"} onToggle={() => openSub("scheduling", "schedule")}>
+                <p style={{ margin: "0 0 4px", fontSize: 12.5, color: "#9CA3AF" }}>Availability, lead time and working days follow your account scheduling rules in Settings → Scheduling &amp; policies.</p>
+                <BoolField label="Require approval for the chosen time" hint="On = the slot is a request you confirm. Off = instant booking at the selected time." value={f.requireScheduleApproval} onChange={v => set({ requireScheduleApproval: v })} globalVal={gSchedApproval} />
+              </Section>
+            </Group>
 
-          {/* 6 — Schedule */}
-          <Stage n={6} optional enabled={f.steps.schedule} onToggle={v => setStep("schedule", v)}
-            title="Schedule" badge="Step"
-            desc="Let clients pick a date & time. Off = you arrange timing after the request comes in.">
-            <p style={{ margin: 0, fontSize: 12.5, color: "#9CA3AF" }}>Availability, lead time and working days follow your account scheduling rules in Settings → Scheduling &amp; policies.</p>
-          </Stage>
-
-          {/* 7 — Checkout */}
-          <Stage n={7} title="Checkout" badge="Always on"
-            desc="How this form takes payment and which agreement clients accept.">
-            <label style={labelStyle}>Payment requirement</label>
-            <ChoiceGroup
-              value={f.payment.mode}
-              onChange={v => set({ payment: { ...f.payment, mode: v } })}
-              options={[
-                { value: "default", label: "Account default", desc: "Settings → Booking" },
-                { value: "deposit", label: "Deposit", desc: "Pay a % upfront" },
-                { value: "full", label: "Pay in full", desc: "Full amount now" },
-                { value: "none", label: "No payment", desc: "Request only" },
-              ]}
-            />
-            {f.payment.mode === "default" && (
-              <p style={{ margin: "10px 0 0", fontSize: 12, color: "#9CA3AF" }}>
-                Inherits the deposit &amp; payment rules from Settings → Booking &amp; deposit. Change them once and every form on the default follows.
-              </p>
-            )}
-            {f.payment.mode === "deposit" && (
-              <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 10 }}>
-                <input type="number" min={1} max={100} value={f.payment.depositPercent} onChange={e => set({ payment: { ...f.payment, depositPercent: e.target.value } })} style={{ ...inputStyle, width: 110 }} onFocus={focusIn} onBlur={focusOut} />
-                <span style={{ fontSize: 13, color: "#6B7280" }}>% deposit collected at booking</span>
-              </div>
-            )}
-
-            <label style={{ ...labelStyle, marginTop: 18 }}>Service agreement</label>
-            <ChoiceGroup
-              cols={3}
-              value={f.agreement.mode}
-              onChange={v => set({ agreement: { ...f.agreement, mode: v } })}
-              options={[
-                { value: "tenant", label: "Use default", desc: "Account agreement" },
-                { value: "custom", label: "Custom", desc: "This form’s text" },
-                { value: "none", label: "None", desc: "No agreement" },
-              ]}
-            />
-            {f.agreement.mode === "custom" && (
-              <textarea value={f.agreement.text} onChange={e => set({ agreement: { ...f.agreement, text: e.target.value } })} rows={4} placeholder="Agreement text clients must accept" style={{ ...inputStyle, minHeight: 96, marginTop: 10, resize: "vertical" }} onFocus={focusIn} onBlur={focusOut} />
-            )}
-          </Stage>
-
-          {/* 8 — Share & embed */}
-          <Stage n={8} last title="Share &amp; embed" badge="Publish"
-            desc="Where this form lives and how to put it on your site.">
-            {savedSlug ? (
-              <>
-                <label style={labelStyle}>Shareable link</label>
-                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                  <code style={{ flex: "1 1 220px", minWidth: 0, fontSize: 12.5, color: "#475569", background: "#F7F9FB", border: "1px solid #E9ECF0", borderRadius: 8, padding: "9px 11px", overflowX: "auto", whiteSpace: "nowrap" }}>{shareUrl}</code>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button type="button" onClick={copyShare} style={{ ...shareBtn, color: copied ? "#047857" : "#475569" }}>{copied ? "Copied!" : "Copy link"}</button>
-                    <a href={shareUrl} target="_blank" rel="noreferrer" style={shareBtn}>Open ↗</a>
+            {/* GROUP 4 — CHECKOUT & WORKFLOW */}
+            <Group title="Checkout & workflow" caption="Payment, agreements & automation" open={openGroup === "checkout-g"} onToggle={() => openGrp("checkout-g", "checkout")}>
+              <Section title="Payment" open={openSection === "payment"} onToggle={() => openSub("payment", "checkout")}>
+                <ChoiceGroup
+                  value={f.payment.mode}
+                  onChange={v => set({ payment: { ...f.payment, mode: v } })}
+                  options={[
+                    { value: "default", label: "Account default", desc: "Settings → Booking" },
+                    { value: "deposit", label: "Deposit", desc: "Pay a % upfront" },
+                    { value: "full", label: "Pay in full", desc: "Full amount now" },
+                    { value: "none", label: "No payment", desc: "Request only" },
+                  ]}
+                />
+                {f.payment.mode === "default" && (
+                  <p style={{ margin: "10px 0 0", fontSize: 12, color: "#9CA3AF" }}>
+                    Inherits the deposit &amp; payment rules from Settings → Booking &amp; deposit. Change them once and every form on the default follows.
+                  </p>
+                )}
+                {f.payment.mode === "deposit" && (
+                  <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 10 }}>
+                    <input type="number" min={1} max={100} value={f.payment.depositPercent} onChange={e => set({ payment: { ...f.payment, depositPercent: e.target.value } })} style={{ ...inputStyle, width: 110 }} onFocus={focusIn} onBlur={focusOut} />
+                    <span style={{ fontSize: 13, color: "#6B7280" }}>% deposit collected at booking</span>
                   </div>
-                </div>
+                )}
+              </Section>
+              <Section title="Service agreements" open={openSection === "agreement"} onToggle={() => openSub("agreement", "checkout")}>
+                <ChoiceGroup
+                  cols={3}
+                  value={f.agreement.mode}
+                  onChange={v => set({ agreement: { ...f.agreement, mode: v } })}
+                  options={[
+                    { value: "tenant", label: "Use default", desc: "Account agreement" },
+                    { value: "custom", label: "Custom", desc: "This form’s text" },
+                    { value: "none", label: "None", desc: "No agreement" },
+                  ]}
+                />
+                {f.agreement.mode === "custom" && (
+                  <textarea value={f.agreement.text} onChange={e => set({ agreement: { ...f.agreement, text: e.target.value } })} rows={4} placeholder="Agreement text clients must accept" style={{ ...inputStyle, minHeight: 96, marginTop: 10, resize: "vertical" }} onFocus={focusIn} onBlur={focusOut} />
+                )}
+              </Section>
+              <Section title="Tipping" badge={f.tipsEnabled != null ? (f.tipsEnabled ? "On" : "Off") : undefined} open={openSection === "tipping"} onToggle={() => openSub("tipping", "checkout")}>
+                <BoolField label="Offer an optional tip at checkout" hint="Shows a tip selector before payment. Available only when the form collects payment." value={f.tipsEnabled} onChange={v => set({ tipsEnabled: v })} globalVal={gTips} />
+              </Section>
+              <Section title="Reassurance lines" open={openSection === "reassurance"} onToggle={() => openSub("reassurance", "checkout")}>
+                <p style={{ fontSize: 12, color: "#9CA3AF", margin: "0 0 10px" }}>Short trust statements shown near the payment button (e.g. “Secure checkout”, “Licensed &amp; insured”). Empty lines are hidden automatically.</p>
+                <Seg value={f.reassurance.mode}
+                  onChange={m => setReassurance({ mode: m })}
+                  options={[{ value: "inherit", label: "Account default" }, { value: "custom", label: "Customize for this form" }]} />
+                {f.reassurance.mode === "inherit" ? (
+                  gTrustBadges.length ? (
+                    <ul style={{ margin: "10px 0 0", paddingLeft: 18, color: "#6B7280", fontSize: 12.5 }}>
+                      {gTrustBadges.map((t, i) => <li key={i}>{t}</li>)}
+                    </ul>
+                  ) : (
+                    <p style={{ margin: "10px 0 0", fontSize: 12, color: "#9CA3AF" }}>No account reassurance lines set — nothing is shown.</p>
+                  )
+                ) : (
+                  <div style={{ marginTop: 10 }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {f.reassurance.lines.map((line, i) => (
+                        <div key={i} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <input type="text" value={line} onChange={e => updateReassurance(i, e.target.value)} placeholder="e.g. Secure checkout — cancel anytime" style={{ ...inputStyle, flex: 1, minWidth: 0 }} onFocus={focusIn} onBlur={focusOut} />
+                          <button type="button" onClick={() => removeReassurance(i)} aria-label="Remove line" style={{ width: 44, height: 44, flexShrink: 0, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: "pointer", color: "#DC2626", fontSize: 18 }}>×</button>
+                        </div>
+                      ))}
+                    </div>
+                    <button type="button" onClick={addReassurance} style={{ marginTop: 10, minHeight: 40, padding: "0 12px", fontSize: 13, fontWeight: 600, color: ACCENT, background: ACCENT_SOFT, border: "none", borderRadius: 9, cursor: "pointer" }}>+ Add line</button>
+                  </div>
+                )}
+              </Section>
+              <Section title="Confirmation" open={openSection === "confirmation"} onToggle={() => openSub("confirmation", "confirmation")}>
+                <p style={{ margin: 0, fontSize: 12.5, color: "#6B7280", lineHeight: 1.5 }}>
+                  After a successful booking, clients see the confirmation screen with their summary and next steps. Preview it on the right. The messaging follows your account confirmation &amp; notification settings in Settings.
+                </p>
+              </Section>
+              <Section title="Post-booking automation" badge="Advanced" open={openSection === "postbooking"} onToggle={() => openSub("postbooking", "checkout")}>
+                <BoolField label="Create a listing workspace automatically" hint="On = each new booking opens its own listing workspace right away. Off = promote bookings to listings manually. (Existing manual promotion always stays available.)" value={f.autoConvertToListing} onChange={v => set({ autoConvertToListing: v })} globalVal={gAutoConvert} />
+              </Section>
+            </Group>
 
-                <label style={{ ...labelStyle, marginTop: 16 }}>Embed on your website</label>
-                <p style={{ fontSize: 12, color: "#9CA3AF", margin: "0 0 8px" }}>Paste this snippet anywhere. The header and navigation are hidden inside the iframe.</p>
-                <pre style={{ fontSize: 11.5, background: "#F8FAFC", border: "1px solid #E9ECF0", borderRadius: 9, padding: 12, color: "#475569", lineHeight: 1.55, whiteSpace: "pre-wrap", wordBreak: "break-all", margin: 0 }}>{embedSnippet}</pre>
-                <button type="button" onClick={copyEmbed} style={{ marginTop: 10, minHeight: 40, padding: "0 14px", border: "none", background: ACCENT, color: "#fff", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>{copiedEmbed ? "Embed code copied!" : "Copy embed code"}</button>
-              </>
-            ) : (
-              <p style={{ margin: 0, fontSize: 13, color: "#6B7280" }}>Save this form to get its shareable link and embed code.</p>
-            )}
-          </Stage>
+            {/* GROUP 5 — SHARE & EMBED */}
+            <Group title="Share & embed" caption="Booking URL & website embed" open={openGroup === "share"} onToggle={() => openGrp("share")}>
+              {savedSlug ? (
+                <>
+                  <Section title="Booking URL" open={openSection === "url"} onToggle={() => openSub("url")}>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <code style={{ flex: "1 1 220px", minWidth: 0, fontSize: 12.5, color: "#475569", background: "#F7F9FB", border: "1px solid #E9ECF0", borderRadius: 8, padding: "9px 11px", overflowX: "auto", whiteSpace: "nowrap" }}>{shareUrl}</code>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button type="button" onClick={copyShare} style={{ ...shareBtn, color: copied ? "#047857" : "#475569" }}>{copied ? "Copied!" : "Copy link"}</button>
+                        <a href={shareUrl} target="_blank" rel="noreferrer" style={shareBtn}>Open ↗</a>
+                      </div>
+                    </div>
+                  </Section>
+                  <Section title="Embed code" open={openSection === "embed"} onToggle={() => openSub("embed")}>
+                    <p style={{ fontSize: 12, color: "#9CA3AF", margin: "0 0 8px" }}>Paste this snippet anywhere. The header and navigation are hidden inside the iframe.</p>
+                    <pre style={{ fontSize: 11.5, background: "#F8FAFC", border: "1px solid #E9ECF0", borderRadius: 9, padding: 12, color: "#475569", lineHeight: 1.55, whiteSpace: "pre-wrap", wordBreak: "break-all", margin: 0 }}>{embedSnippet}</pre>
+                    <button type="button" onClick={copyEmbed} style={{ marginTop: 10, minHeight: 40, padding: "0 14px", border: "none", background: ACCENT, color: "#fff", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>{copiedEmbed ? "Embed code copied!" : "Copy embed code"}</button>
+                  </Section>
+                </>
+              ) : (
+                <p style={{ margin: "8px 0 0", fontSize: 13, color: "#6B7280" }}>Save this form to get its shareable link and embed code.</p>
+              )}
+            </Group>
+
+          </div>
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-2 sm:gap-3 px-4 sm:px-5 py-3 border-t border-gray-100 sticky bottom-0 bg-white sm:rounded-b-[18px]"
-          style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
-          <button onClick={onClose} style={{ minHeight: 44, padding: "0 16px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 10, fontSize: 14, fontWeight: 500, cursor: "pointer" }}>Cancel</button>
-          <button onClick={handleSave} disabled={saving || !f.name.trim()} style={{ minHeight: 44, padding: "0 20px", border: "none", background: ACCENT, color: "#fff", borderRadius: 10, fontSize: 14, fontWeight: 600, cursor: saving || !f.name.trim() ? "not-allowed" : "pointer", opacity: saving || !f.name.trim() ? 0.6 : 1 }}>{saving ? "Saving…" : "Save form"}</button>
+        {/* ── Right live-preview panel ──────────────────────────────────────── */}
+        <div className={`${mobileTab === "preview" ? "flex" : "hidden"} lg:flex flex-1 min-w-0 flex-col bg-[#EEF1F5]`}>
+          {/* Preview toolbar */}
+          <div className="flex items-center gap-2 px-3 sm:px-4 py-2.5 border-b border-gray-200 bg-white flex-wrap flex-shrink-0">
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "#9CA3AF" }}>Preview</span>
+            {/* Step selector */}
+            <div style={{ display: "inline-flex", background: "#F1F5F9", borderRadius: 8, padding: 3, gap: 2, flexWrap: "wrap" }}>
+              {availableSteps.map(s => (
+                <button key={s} type="button" onClick={() => setPreviewStep(s)}
+                  style={{ border: "none", background: previewStep === s ? ACCENT : "transparent", color: previewStep === s ? "#fff" : "#64748B", fontSize: 12, fontWeight: 600, padding: "5px 10px", borderRadius: 6, cursor: "pointer" }}>{STEP_LABELS[s]}</button>
+              ))}
+            </div>
+            <div className="flex-1" />
+            {/* Sample property inputs (admin-only; never shown to customers) */}
+            <div className="hidden sm:flex items-center gap-1.5">
+              <input type="number" min={0} value={sample.squareFootage}
+                onChange={e => setSample(s => ({ ...s, squareFootage: e.target.value === "" ? "" : Number(e.target.value) }))}
+                title="Sample square footage (for tier-based pricing)"
+                style={{ width: 92, height: 32, padding: "0 8px", fontSize: 12.5, border: "1px solid #E9ECF0", borderRadius: 8, outline: "none", color: "#0F172A" }} />
+              <span style={{ fontSize: 12, color: "#9CA3AF" }}>sqft</span>
+              <select value={sample.propertyType} onChange={e => setSample(s => ({ ...s, propertyType: e.target.value }))}
+                title="Sample property type"
+                style={{ height: 32, padding: "0 8px", fontSize: 12.5, border: "1px solid #E9ECF0", borderRadius: 8, outline: "none", color: "#0F172A", background: "#fff" }}>
+                <option value="residential">Residential</option>
+                <option value="commercial">Commercial</option>
+                <option value="land">Land</option>
+              </select>
+            </div>
+            {/* Device controls */}
+            <div style={{ display: "inline-flex", background: "#F1F5F9", borderRadius: 8, padding: 3, gap: 2 }}>
+              {["desktop", "tablet", "mobile"].map(d => (
+                <button key={d} type="button" onClick={() => setDevice(d)}
+                  style={{ border: "none", background: device === d ? "#fff" : "transparent", color: device === d ? ACCENT : "#64748B", fontSize: 12, fontWeight: 600, padding: "5px 10px", borderRadius: 6, cursor: "pointer", textTransform: "capitalize", boxShadow: device === d ? "0 1px 2px rgba(0,0,0,0.08)" : "none" }}>{d}</button>
+              ))}
+            </div>
+            <button type="button" onClick={() => setPreviewFull(v => !v)} title="Toggle full-width preview"
+              className="hidden lg:inline-flex"
+              style={{ height: 32, padding: "0 10px", border: "1px solid #E9ECF0", background: previewFull ? ACCENT_SOFT : "#fff", color: previewFull ? ACCENT : "#64748B", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
+              {previewFull ? "Show editor" : "Full screen"}
+            </button>
+          </div>
+
+          {/* Guarded-preview banner */}
+          <div style={{ padding: "6px 14px", background: "#FFF7ED", borderBottom: "1px solid #FED7AA", fontSize: 11.5, color: "#9A3412", textAlign: "center", flexShrink: 0 }}>
+            Interactive preview — real products &amp; pricing. Nothing here creates bookings, charges, invoices, listings or notifications.
+          </div>
+
+          {/* The real booking form, in guarded preview mode */}
+          <div className="flex-1 min-h-0 overflow-auto" style={{ padding: frameW ? 20 : 0, display: "flex", justifyContent: "center" }}>
+            <div style={{ width: frameW ? frameW : "100%", maxWidth: "100%", height: "100%", background: "#fff", borderRadius: frameW ? 14 : 0, overflow: "hidden", boxShadow: frameW ? "0 8px 30px rgba(15,23,42,0.12)" : "none", flexShrink: 0 }}>
+              {tenantSlug ? (
+                <iframe
+                  ref={iframeRef}
+                  src={`${origin}/${tenantSlug}/book/preview`}
+                  title="Booking form preview"
+                  style={{ width: "100%", height: "100%", border: "none", display: "block" }}
+                />
+              ) : (
+                <div style={{ padding: 40, textAlign: "center", color: "#9CA3AF", fontSize: 13 }}>Save your account to preview this form.</div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -627,133 +1085,14 @@ function CategoriesModal({ categories, onSave, onClose }) {
   );
 }
 
-// A compact segmented selector for a single appearance choice.
-function Seg({ value, onChange, options }) {
-  return (
-    <div style={{ display: "inline-flex", background: "#F1EFEA", borderRadius: 10, padding: 3, gap: 3, flexWrap: "wrap" }}>
-      {options.map((o) => {
-        const on = String(value) === String(o.value);
-        return (
-          <button key={String(o.value)} type="button" onClick={() => onChange(o.value)}
-            style={{
-              border: "none", cursor: "pointer", borderRadius: 8, padding: "7px 13px",
-              fontSize: 12.5, fontWeight: 700, transition: "all .14s",
-              background: on ? ACCENT : "transparent", color: on ? "#fff" : "#6B7280",
-              boxShadow: on ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
-            }}>{o.label}</button>
-        );
-      })}
-    </div>
-  );
-}
-
-// Storefront appearance editor — writes tenant.bookingConfig.storefront. Every
-// control maps 1:1 to a CSS variable / root class the Services step reads. The
-// defaults shown here ARE the premium rendering defaults, so a tenant that never
-// opens this panel keeps the standard look (nothing is forced on other tenants).
-function AppearanceModal({ storefront, onSave, onClose }) {
-  const sf = storefront || {};
-  const [cfg, setCfg] = useState({
-    contentWidth:     sf.contentWidth     ?? 1200,
-    packageColumns:   sf.packageColumns   ?? 2,
-    serviceColumns:   sf.serviceColumns   ?? 3,
-    imageRatio:       sf.imageRatio        || "16/9",
-    imagePlacement:   sf.imagePlacement    || "edge",
-    grouping:         sf.grouping          !== false,
-    showDescriptions: sf.showDescriptions  !== false,
-    featuredBadges:   sf.featuredBadges     !== false,
-    stickySummary:    sf.stickySummary      !== false,
-    responsiveMobile: sf.responsiveMobile   !== false,
-  });
-  const [saving, setSaving] = useState(false);
-  const set = (k) => (v) => setCfg((c) => ({ ...c, [k]: v }));
-
-  async function handleSave() {
-    setSaving(true);
-    await onSave(cfg);
-    setSaving(false);
-  }
-
-  const choiceRow = (label, hint, node) => (
-    <div style={{ padding: "12px 0", borderBottom: "1px solid #F3F4F6" }}>
-      <div style={{ marginBottom: 8 }}>
-        <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: "#0F172A" }}>{label}</p>
-        {hint && <p style={{ margin: "2px 0 0", fontSize: 12, color: "#9CA3AF" }}>{hint}</p>}
-      </div>
-      {node}
-    </div>
-  );
-
-  return (
-    <div className="fixed inset-0 z-[2100] flex items-end sm:items-center justify-center sm:p-4"
-      style={{ background: "rgba(15,23,42,0.45)", backdropFilter: "blur(2px)" }}>
-      <div className="fixed inset-0" onClick={onClose} />
-      <div className="relative bg-white w-full sm:max-w-[520px] rounded-t-[18px] sm:rounded-[18px] flex flex-col max-h-[90dvh]"
-        style={{ boxShadow: "0 24px 64px rgba(0,0,0,0.24), 0 0 0 1px rgba(0,0,0,0.05)" }}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-          <div>
-            <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#0F172A" }}>Storefront appearance</h2>
-            <p style={{ margin: "2px 0 0", fontSize: 12, color: "#9CA3AF" }}>Applies to every booking flow for this account.</p>
-          </div>
-          <button onClick={onClose} aria-label="Close" className="w-10 h-10 flex items-center justify-center rounded-lg hover:bg-gray-100 text-xl text-gray-400">×</button>
-        </div>
-
-        <div className="px-5 py-3 overflow-y-auto">
-          {choiceRow("Content width", "Maximum width of the booking content area.",
-            <Seg value={cfg.contentWidth} onChange={set("contentWidth")}
-              options={[{ value: 900, label: "900px" }, { value: 1200, label: "1200px" }, { value: 1440, label: "1440px" }, { value: "full", label: "Full width" }]} />)}
-
-          {choiceRow("Package columns", "How many package cards sit side by side on desktop.",
-            <Seg value={cfg.packageColumns} onChange={set("packageColumns")}
-              options={[{ value: 2, label: "2" }, { value: 3, label: "3" }, { value: 4, label: "4" }]} />)}
-
-          {choiceRow("Individual service columns", "Grid width for the Individual Services tab.",
-            <Seg value={cfg.serviceColumns} onChange={set("serviceColumns")}
-              options={[{ value: 2, label: "2" }, { value: 3, label: "3" }, { value: 4, label: "4" }]} />)}
-
-          {choiceRow("Image aspect ratio", "Shape of package & service cover images.",
-            <Seg value={cfg.imageRatio} onChange={set("imageRatio")}
-              options={[{ value: "16/9", label: "16:9" }, { value: "4/3", label: "4:3" }, { value: "1/1", label: "1:1" }, { value: "21/9", label: "Cinematic" }]} />)}
-
-          {choiceRow("Image placement", "Edge-to-edge covers, or inset with a framed border.",
-            <Seg value={cfg.imagePlacement} onChange={set("imagePlacement")}
-              options={[{ value: "edge", label: "Edge-to-edge" }, { value: "inset", label: "Inset" }]} />)}
-
-          <Row label="Package grouping" hint="Merge packages that share a group key into one card with a variant selector.">
-            <Toggle on={cfg.grouping} onChange={set("grouping")} />
-          </Row>
-          <Row label="Product descriptions" hint="Show the short summary line on each card.">
-            <Toggle on={cfg.showDescriptions} onChange={set("showDescriptions")} />
-          </Row>
-          <Row label="Featured badges" hint="Show the “Recommended” / “Popular” badge on featured items.">
-            <Toggle on={cfg.featuredBadges} onChange={set("featuredBadges")} />
-          </Row>
-          <Row label="Sticky booking summary" hint="Keep the running total & continue bar pinned to the bottom.">
-            <Toggle on={cfg.stickySummary} onChange={set("stickySummary")} />
-          </Row>
-          <Row label="Responsive mobile layouts" hint="Collapse to fewer columns on small screens.">
-            <Toggle on={cfg.responsiveMobile} onChange={set("responsiveMobile")} />
-          </Row>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-gray-100"
-          style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
-          <button onClick={onClose} style={{ minHeight: 44, padding: "0 16px", border: "1px solid #E9ECF0", background: "#fff", color: "#475569", borderRadius: 10, fontSize: 14, fontWeight: 500, cursor: "pointer" }}>Cancel</button>
-          <button onClick={handleSave} disabled={saving} style={{ minHeight: 44, padding: "0 18px", border: "none", background: ACCENT, color: "#fff", borderRadius: 10, fontSize: 14, fontWeight: 600, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.6 : 1 }}>{saving ? "Saving…" : "Save appearance"}</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── Page ────────────────────────────────────────────────────────────────────
 export default function BookingForms() {
   const [forms, setForms] = useState([]);
   const [tenant, setTenant] = useState(null);
+  const [hasZones, setHasZones] = useState(false);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(undefined); // undefined=closed, null=new, obj=edit
   const [catsOpen, setCatsOpen] = useState(false);
-  const [apprOpen, setApprOpen] = useState(false);
   const [msg, setMsg] = useState({ text: "", type: "success" });
   const [copiedId, setCopiedId] = useState(null);
   const msgTimer = useRef(null);
@@ -774,12 +1113,14 @@ export default function BookingForms() {
     const token = await auth.currentUser?.getIdToken();
     if (!token) { setLoading(false); return; }
     const h = { Authorization: `Bearer ${token}` };
-    const [formsRes, tenantRes] = await Promise.all([
+    const [formsRes, tenantRes, zonesRes] = await Promise.all([
       fetch("/api/dashboard/forms", { headers: h }),
       fetch("/api/dashboard/tenant", { headers: h }),
+      fetch("/api/dashboard/service-areas", { headers: h }).catch(() => null),
     ]);
     if (formsRes.ok) { const d = await formsRes.json(); setForms(d.forms || []); }
     if (tenantRes.ok) { const d = await tenantRes.json(); setTenant(d.tenant || null); }
+    if (zonesRes && zonesRes.ok) { const d = await zonesRes.json().catch(() => ({})); setHasZones(Array.isArray(d.zones) && d.zones.length > 0); }
     setLoading(false);
   }
 
@@ -829,19 +1170,6 @@ export default function BookingForms() {
     if (res.ok) { await loadAll(); setCatsOpen(false); flash("Categories saved"); } else { flash("Could not save categories", "error"); }
   }
 
-  // Storefront appearance (bookingConfig.storefront) — tenant-level, applies to
-  // every booking flow for this tenant. Written via a nested dotted-path update
-  // server-side, so other bookingConfig settings are preserved.
-  async function saveStorefront(storefront) {
-    const token = await auth.currentUser.getIdToken();
-    const res = await fetch("/api/dashboard/tenant", {
-      method: "PATCH",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ storefrontAppearance: storefront }),
-    });
-    if (res.ok) { await loadAll(); setApprOpen(false); flash("Appearance saved"); } else { flash("Could not save appearance", "error"); }
-  }
-
   function formUrl(form) { return `${origin}/${tenant?.slug || ""}/book/f/${form.slug}`; }
   function copyLink(form) {
     const url = formUrl(form);
@@ -878,11 +1206,10 @@ export default function BookingForms() {
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-5">
         <div>
           <h2 style={{ fontSize: 20, fontWeight: 700, lineHeight: 1.2 }}>Booking Forms</h2>
-          <p style={{ fontSize: 13.5, color: "#6B7280", marginTop: 4, maxWidth: 560 }}>Separate booking flows — each with its own link, products, questions, and payment rules. The editor walks the real customer journey step by step.</p>
+          <p style={{ fontSize: 13.5, color: "#6B7280", marginTop: 4, maxWidth: 560 }}>Separate booking flows — each with its own link, products, questions, and payment rules. Edit any form in a full-page workspace with a live preview of the real customer booking form beside it.</p>
         </div>
         {isOwnerOrAdmin && (
           <div className="flex items-center gap-2 flex-shrink-0">
-            <button onClick={() => setApprOpen(true)} className={outlineBtn}>Appearance</button>
             <button onClick={() => setCatsOpen(true)} className={outlineBtn}>Manage categories</button>
             <button onClick={() => setEditing(null)}
               className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-lg text-white text-[13px] font-semibold"
@@ -969,13 +1296,10 @@ export default function BookingForms() {
       </p>
 
       {editing !== undefined && (
-        <FormModal form={editing} categories={categories} tenantSlug={tenant?.slug} origin={origin} onSave={saveForm} onClose={() => setEditing(undefined)} />
+        <FormEditor form={editing} categories={categories} tenantSlug={tenant?.slug} origin={origin} tenantConfig={tenant?.bookingConfig} hasServiceZones={hasZones} onSave={saveForm} onClose={() => setEditing(undefined)} />
       )}
       {catsOpen && (
         <CategoriesModal categories={categories} onSave={saveCategories} onClose={() => setCatsOpen(false)} />
-      )}
-      {apprOpen && (
-        <AppearanceModal storefront={tenant?.bookingConfig?.storefront} onSave={saveStorefront} onClose={() => setApprOpen(false)} />
       )}
     </div>
   );
