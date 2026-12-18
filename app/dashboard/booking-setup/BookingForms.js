@@ -1258,16 +1258,6 @@ export default function BookingForms() {
         <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 10, fontSize: 13, fontWeight: 500, background: msg.type === "error" ? "#FEE2E2" : "#ECFDF5", color: msg.type === "error" ? "#B91C1C" : "#047857", border: `1px solid ${msg.type === "error" ? "#FCA5A5" : "#A7F3D0"}` }}>{msg.text}</div>
       )}
 
-      {/* Default form card */}
-      <div style={{ border: `1px dashed ${ACCENT}55`, borderRadius: 14, padding: 16, marginBottom: 14, background: ACCENT_SOFT }}
-        className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: "#0F172A" }}>Default booking form <span style={{ fontSize: 11, fontWeight: 600, color: ACCENT }}>· always on</span></p>
-          <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "#6B7280" }}>Shows your full catalog. This is your main booking link.</p>
-        </div>
-        <code style={{ fontSize: 12.5, color: "#475569", background: "#fff", border: "1px solid #E9ECF0", borderRadius: 8, padding: "7px 10px", alignSelf: "flex-start" }}>/{tenant?.slug || "…"}/book</code>
-      </div>
-
       {/* Forms list */}
       {forms.length === 0 ? (
         <div style={{ border: "1px solid #E9ECF0", borderRadius: 14, padding: "40px 20px", textAlign: "center" }}>

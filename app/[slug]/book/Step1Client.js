@@ -49,125 +49,252 @@ const displayName = (item) => (item?.displayName && item.displayName.trim()) || 
 // deliverables list and — for packages — the eligible add-on upgrades inline, so
 // the customer can tack on extras without leaving the panel. `addonList` is the
 // set of upgrades for this item; selection state + toggling are live props.
-function ProductLightbox({ item, images, media, price, services, addonList = [], addonIds = [], onToggleAddon, priceFor, itemKind = null, itemSelected = false, itemIncluded = false, onToggleItem, onClose }) {
+function ProductLightbox({
+  item, media, price, includeNames = [],
+  addonList = [], addonIds = [], onToggleAddon, priceFor,
+  benefits = null, tierLabel = "",
+  variants = null, onSelectVariant,
+  actionLabel = null, actionIncluded = false, onAction,
+  onClose,
+}) {
   const [idx, setIdx] = useState(0);
-  // Gallery = full ordered media (images + videos). Fall back to the plain image
-  // list when a caller hasn't supplied the richer media array.
-  const gallery = (media && media.length)
-    ? media
-    : (images || []).map((u) => ({ url: u, type: "image" }));
+  const [benefitsOpen, setBenefitsOpen] = useState(false);
+  // Gallery = full ordered media (images + videos).
+  const gallery = (media && media.length) ? media : [];
   const count = gallery.length;
   const current = gallery[idx] || gallery[0];
-  const includeNames = item.includeNames?.length
-    ? item.includeNames
-    : (item.includes || []).map((s) => services?.find((sv) => sv.id === s)?.name).filter(Boolean);
+
+  // Reset gallery + collapse benefits when the shown product changes (variant switch).
+  useEffect(() => { setIdx(0); setBenefitsOpen(false); }, [item?.id]);
+
+  // Keyboard nav + Escape, body-scroll lock, and focus restore to the trigger.
   useEffect(() => {
+    const prevActive = typeof document !== "undefined" ? document.activeElement : null;
+    const prevOverflow = typeof document !== "undefined" ? document.body.style.overflow : "";
+    if (typeof document !== "undefined") document.body.style.overflow = "hidden";
     function onKey(e) {
       if (e.key === "Escape") onClose();
       if (e.key === "ArrowRight" && count) setIdx((i) => (i + 1) % count);
       if (e.key === "ArrowLeft" && count)  setIdx((i) => (i - 1 + count) % count);
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (typeof document !== "undefined") document.body.style.overflow = prevOverflow;
+      try { prevActive && prevActive.focus && prevActive.focus(); } catch {}
+    };
   }, [count, onClose]);
 
-  const BRAND = "var(--color-primary, #3486cf)";
-  const addonCount = addonList.filter((a) => addonIds.includes(a.id)).length;
+  const benefitItems = benefits?.enabled
+    ? (benefits.items || []).filter((b) => b && (b.title || b.description))
+    : [];
+  const isRemove = /remove/i.test(actionLabel || "");
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50" onClick={onClose} style={{ backdropFilter: "blur(3px)" }}>
-      <div className="relative bg-white rounded-[20px] shadow-2xl w-full max-w-lg max-h-[88vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        {count > 0 && (
-          <div className="relative">
-            <div className="h-60 overflow-hidden rounded-t-[20px] bg-black flex items-center justify-center">
+    <div className="pdx-overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label={displayName(item)}>
+      <div className="pdx-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="pdx-scroll">
+          {count > 0 ? (
+            <div className="pdx-hero">
               {current.type === "video"
-                ? <video key={current.url} src={current.url} controls playsInline preload="metadata" className="w-full h-full object-contain bg-black" />
-                : <img src={current.url} alt={item.name} className="w-full h-full object-cover" />}
+                ? <video key={current.url} src={current.url} controls playsInline preload="metadata" className="pdx-media pdx-media-video" />
+                : <img src={current.url} alt={displayName(item)} className="pdx-media" />}
+              <button className="pdx-close" aria-label="Close" onClick={onClose}>✕</button>
+              {count > 1 && (
+                <>
+                  <button className="pdx-nav pdx-nav-l" aria-label="Previous" onClick={() => setIdx((i) => (i - 1 + count) % count)}>‹</button>
+                  <button className="pdx-nav pdx-nav-r" aria-label="Next" onClick={() => setIdx((i) => (i + 1) % count)}>›</button>
+                  <div className="pdx-dots">
+                    {gallery.map((m, i) => (
+                      <button key={i} aria-label={`View item ${i + 1}`} onClick={() => setIdx(i)}
+                        className="pdx-dot" style={{ background: i === idx ? "#fff" : "rgba(255,255,255,0.45)" }} />
+                    ))}
+                  </div>
+                  <span className="pdx-count">{idx + 1}/{count}</span>
+                </>
+              )}
             </div>
-            {count > 1 && (
-              <>
-                <button aria-label="Previous" onClick={() => setIdx((i) => (i - 1 + count) % count)}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/40 text-white flex items-center justify-center hover:bg-black/60">‹</button>
-                <button aria-label="Next" onClick={() => setIdx((i) => (i + 1) % count)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/40 text-white flex items-center justify-center hover:bg-black/60">›</button>
-                <div className="absolute bottom-3 left-0 right-0 flex items-center justify-center gap-1.5">
-                  {gallery.map((m, i) => (
-                    <button key={i} aria-label={`View item ${i + 1}`} onClick={() => setIdx(i)}
-                      className="w-2 h-2 rounded-full transition-colors"
-                      style={{ background: i === idx ? "#fff" : "rgba(255,255,255,0.45)" }} />
+          ) : (
+            <button className="pdx-close pdx-close-plain" aria-label="Close" onClick={onClose}>✕</button>
+          )}
+
+          <div className="pdx-body">
+            {variants && variants.length > 1 && (
+              <div className="pdx-variants" role="tablist" aria-label="Choose an option">
+                {variants.map((v) => (
+                  <button key={v.id} role="tab" aria-selected={v.id === item.id}
+                    className={`pdx-variant${v.id === item.id ? " on" : ""}`}
+                    onClick={() => onSelectVariant && onSelectVariant(v.id)}>
+                    <span className="pdx-variant-name">{v.label}</span>
+                    <span className="pdx-variant-price">{v.price || "—"}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="pdx-head">
+              <h2 className="pdx-title">{displayName(item)}</h2>
+              {price && <div className="pdx-price">{price}</div>}
+            </div>
+
+            {item.description && <RichText text={item.description} className="pdx-desc" />}
+
+            {includeNames.length > 0 && (
+              <div className="pdx-sec">
+                <p className="pdx-sec-lbl">What&apos;s included</p>
+                <ul className="pdx-incl">
+                  {includeNames.map((name, i) => (
+                    <li key={i}><span className="pdx-check">{CHECK}</span><span>{name}</span></li>
                   ))}
+                </ul>
+              </div>
+            )}
+
+            {benefitItems.length > 0 && (
+              <div className="pdx-benefits">
+                <button type="button" className="pdx-benefits-head" aria-expanded={benefitsOpen}
+                  onClick={() => setBenefitsOpen((o) => !o)}>
+                  <span className="pdx-benefits-ttl"><span className="pdx-gift">{GIFT}</span>{benefitItems.length} Complimentary Benefit{benefitItems.length > 1 ? "s" : ""}</span>
+                  <span className="pdx-benefits-toggle">{benefitsOpen ? "–" : "+"}</span>
+                </button>
+                {benefitsOpen && (
+                  <div className="pdx-benefits-grid">
+                    {benefitItems.map((b, i) => (
+                      <div className="pdx-benefit" key={b.id || i}>
+                        <span className="pdx-check">{CHECK}</span>
+                        <div className="pdx-benefit-txt">
+                          <div className="pdx-benefit-t">{b.title}</div>
+                          {b.description && <div className="pdx-benefit-d">{b.description}</div>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {addonList.length > 0 && (
+              <div className="pdx-sec pdx-upsell">
+                <p className="pdx-sec-lbl">Optional upgrades</p>
+                <div className="pdx-upsell-list">
+                  {addonList.map((a) => {
+                    const on = addonIds.includes(a.id);
+                    return (
+                      <button key={a.id} type="button" onClick={() => onToggleAddon && onToggleAddon(a)}
+                        className={`pdx-upsell-item${on ? " on" : ""}`}>
+                        <span className={`pdx-upsell-box${on ? " on" : ""}`}>{on ? CHECK : null}</span>
+                        <span className="pdx-upsell-main">
+                          <span className="pdx-upsell-name">{displayName(a)}</span>
+                          {a.description && <span className="pdx-upsell-desc">{a.description}</span>}
+                        </span>
+                        {priceFor && <span className="pdx-upsell-price">+{priceFor(a)}</span>}
+                      </button>
+                    );
+                  })}
                 </div>
-                <span className="absolute top-3 right-3 text-[11px] font-semibold text-white bg-black/45 rounded-full px-2 py-0.5">{idx + 1}/{count}</span>
-              </>
+              </div>
             )}
           </div>
-        )}
-        <div className="p-6">
-          <div className="flex items-start justify-between gap-4 mb-2">
-            <h2 className="text-2xl font-extrabold text-[#181B20]">{displayName(item)}</h2>
-            <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
+        </div>
+
+        {/* Sticky purchasing footer — price + tier left, primary action right. */}
+        <div className="pdx-footer">
+          <div className="pdx-footer-price">
+            <span className="pdx-fp">{price || "—"}</span>
+            {tierLabel && <span className="pdx-ft">{tierLabel}</span>}
           </div>
-          {price && <p className="text-2xl font-extrabold text-[#181B20] mb-3">{price}</p>}
-          {item.description && <RichText text={item.description} className="text-[#3C4046] leading-relaxed mb-4" />}
-          {includeNames.length > 0 && (
-            <div className="mb-2">
-              <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-wider mb-2">What&apos;s included</p>
-              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {includeNames.map((name, i) => (
-                  <li key={i} className="flex items-center gap-2 text-sm text-[#3C4046]">
-                    <span className="font-bold" style={{ color: BRAND }}>✓</span>{name}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Inline add-on upgrades — click to add/remove without leaving. */}
-          {addonList.length > 0 && (
-            <div className="mt-5 pt-5 border-t border-gray-100">
-              <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-wider mb-1">Optional upgrades</p>
-              <p className="text-xs text-gray-500 mb-3">Tap any upgrade to add it to your order.</p>
-              <div className="flex flex-col gap-2">
-                {addonList.map((a) => {
-                  const on = addonIds.includes(a.id);
-                  return (
-                    <button key={a.id} type="button" onClick={() => onToggleAddon && onToggleAddon(a)}
-                      className="flex items-center gap-3 w-full text-left p-3 rounded-xl border transition-colors"
-                      style={on ? { borderColor: BRAND, background: "color-mix(in srgb, var(--color-primary,#3486cf) 7%, #fff)" } : { borderColor: "#E5E7EB" }}>
-                      <span className="w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 text-white text-xs font-bold"
-                        style={on ? { background: BRAND } : { background: "#fff", border: "1.8px solid #D1D5DB", color: "transparent" }}>✓</span>
-                      <span className="flex-1 min-w-0">
-                        <span className="block text-sm font-semibold text-[#181B20]">{displayName(a)}</span>
-                        {a.description && <span className="block text-xs text-gray-500 mt-0.5 line-clamp-2">{a.description}</span>}
-                      </span>
-                      {priceFor && <span className="text-sm font-bold text-[#181B20] flex-shrink-0">+{priceFor(a)}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Primary item action (§13): Add to Booking / Remove, right in the modal. */}
-          {itemKind && itemIncluded ? (
-            <div className="mt-5 w-full h-12 rounded-xl flex items-center justify-center text-sm font-bold"
-              style={{ background: "#ECF1EA", color: "#4A6446" }}>✓ Included in your package</div>
-          ) : itemKind ? (
-            <button
-              onClick={() => { onToggleItem && onToggleItem(); if (itemSelected) onClose(); }}
-              className="mt-5 w-full h-12 rounded-xl text-sm font-bold transition-colors"
-              style={itemSelected
-                ? { background: "#fff", color: BRAND, border: `1.5px solid ${BRAND}` }
-                : { background: BRAND, color: "#fff" }}>
-              {itemSelected ? "Remove from Booking" : "Add to Booking"}
+          {actionIncluded ? (
+            <div className="pdx-included"><span className="pdx-check">{CHECK}</span>Included in Package</div>
+          ) : actionLabel ? (
+            <button className={`pdx-action${isRemove ? " ghost" : ""}`} onClick={() => onAction && onAction()}>
+              {actionLabel}{!isRemove && <span className="pdx-action-arrow">{ARROW}</span>}
             </button>
           ) : (
-            <button onClick={onClose} className="mt-5 w-full h-12 rounded-xl text-white text-sm font-bold" style={{ background: BRAND }}>
-              {addonCount > 0 ? `Done — ${addonCount} upgrade${addonCount > 1 ? "s" : ""} added` : "Done"}
-            </button>
+            <button className="pdx-action" onClick={onClose}>Done</button>
           )}
         </div>
       </div>
+
+      <style>{`
+        .pdx-overlay{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.5);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);}
+        .pdx-modal{position:relative;display:flex;flex-direction:column;width:100%;max-width:780px;max-height:90vh;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 24px 64px -12px rgba(15,23,42,.32),0 8px 24px -8px rgba(15,23,42,.18);}
+        .pdx-scroll{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#d7dbe0 transparent;}
+        .pdx-scroll::-webkit-scrollbar{width:8px;}
+        .pdx-scroll::-webkit-scrollbar-thumb{background:#d7dbe0;border-radius:99px;border:2px solid #fff;}
+        .pdx-scroll::-webkit-scrollbar-track{background:transparent;}
+        .pdx-hero{position:relative;width:100%;height:224px;background:#0b0b0c;overflow:hidden;}
+        .pdx-media{width:100%;height:100%;object-fit:cover;display:block;}
+        .pdx-media-video{object-fit:contain;background:#0b0b0c;}
+        .pdx-close{position:absolute;top:14px;right:14px;width:36px;height:36px;border:none;border-radius:999px;background:#fff;color:#334155;font-size:15px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 10px rgba(15,23,42,.22);transition:transform .12s;}
+        .pdx-close:hover{transform:scale(1.06);}
+        .pdx-close-plain{position:absolute;top:16px;right:16px;background:#F1F5F9;box-shadow:none;}
+        .pdx-nav{position:absolute;top:50%;transform:translateY(-50%);width:38px;height:38px;border:none;border-radius:999px;background:rgba(0,0,0,.4);color:#fff;font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;}
+        .pdx-nav:hover{background:rgba(0,0,0,.6);}
+        .pdx-nav-l{left:12px;} .pdx-nav-r{right:12px;}
+        .pdx-dots{position:absolute;bottom:12px;left:0;right:0;display:flex;align-items:center;justify-content:center;gap:6px;}
+        .pdx-dot{width:8px;height:8px;border:none;border-radius:999px;cursor:pointer;padding:0;}
+        .pdx-count{position:absolute;top:12px;left:12px;font-size:11px;font-weight:600;color:#fff;background:rgba(0,0,0,.45);border-radius:999px;padding:2px 9px;}
+        .pdx-body{padding:32px;}
+        .pdx-variants{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px;}
+        .pdx-variant{display:inline-flex;align-items:center;gap:10px;padding:9px 15px;border-radius:11px;border:1.5px solid #E5E7EB;background:#fff;cursor:pointer;font-size:13.5px;font-weight:600;color:#334155;transition:all .12s;min-height:44px;}
+        .pdx-variant:hover{border-color:var(--color-primary,#3486cf);}
+        .pdx-variant.on{border-color:var(--color-primary,#3486cf);background:color-mix(in srgb, var(--color-primary,#3486cf) 8%, #fff);color:#111827;box-shadow:0 0 0 1px var(--color-primary,#3486cf);}
+        .pdx-variant-price{font-weight:800;color:#111827;}
+        .pdx-head{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;}
+        .pdx-title{margin:0;font-size:28px;line-height:1.15;font-weight:600;color:#181B20;letter-spacing:-0.01em;}
+        .pdx-price{font-size:26px;font-weight:600;color:#181B20;white-space:nowrap;}
+        .pdx-desc{margin-top:12px;font-size:15.5px;line-height:1.7;color:#3C4046;}
+        .pdx-sec{margin-top:24px;}
+        .pdx-sec-lbl{margin:0 0 12px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#9CA3AF;}
+        .pdx-incl{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:12px 28px;}
+        .pdx-incl li{display:flex;align-items:flex-start;gap:9px;font-size:14px;line-height:1.45;color:#3C4046;min-width:0;}
+        .pdx-check{flex-shrink:0;width:16px;height:16px;margin-top:1px;color:var(--color-primary,#3486cf);}
+        .pdx-check svg{width:16px;height:16px;display:block;}
+        .pdx-benefits{margin-top:22px;border:1px solid #ECEEF1;background:#FAFBFC;border-radius:10px;overflow:hidden;}
+        .pdx-benefits-head{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;background:transparent;border:none;cursor:pointer;min-height:44px;}
+        .pdx-benefits-ttl{display:inline-flex;align-items:center;gap:9px;font-size:14px;font-weight:700;color:#1F2937;}
+        .pdx-gift{width:18px;height:18px;color:var(--color-primary,#3486cf);display:inline-flex;}
+        .pdx-gift svg{width:18px;height:18px;}
+        .pdx-benefits-toggle{font-size:22px;line-height:1;color:#9CA3AF;font-weight:400;}
+        .pdx-benefits-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;padding:4px 16px 16px;}
+        .pdx-benefit{display:flex;align-items:flex-start;gap:9px;min-width:0;}
+        .pdx-benefit-t{font-size:13.5px;font-weight:600;color:#1F2937;line-height:1.35;}
+        .pdx-benefit-d{font-size:12.5px;color:#6B7280;line-height:1.45;margin-top:1px;}
+        .pdx-upsell{margin-top:24px;padding-top:22px;border-top:1px solid #F1F2F4;}
+        .pdx-upsell-list{display:flex;flex-direction:column;gap:9px;}
+        .pdx-upsell-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px;border-radius:12px;border:1.5px solid #E5E7EB;background:#fff;cursor:pointer;transition:all .12s;min-height:44px;}
+        .pdx-upsell-item.on{border-color:var(--color-primary,#3486cf);background:color-mix(in srgb, var(--color-primary,#3486cf) 6%, #fff);}
+        .pdx-upsell-box{width:20px;height:20px;border-radius:7px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:#fff;border:1.8px solid #D1D5DB;color:#fff;}
+        .pdx-upsell-box.on{background:var(--color-primary,#3486cf);border-color:var(--color-primary,#3486cf);}
+        .pdx-upsell-box svg{width:13px;height:13px;}
+        .pdx-upsell-main{flex:1;min-width:0;}
+        .pdx-upsell-name{display:block;font-size:14px;font-weight:600;color:#181B20;}
+        .pdx-upsell-desc{display:block;font-size:12.5px;color:#6B7280;margin-top:1px;}
+        .pdx-upsell-price{font-size:14px;font-weight:700;color:#181B20;flex-shrink:0;}
+        .pdx-footer{flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 24px;border-top:1px solid #ECEEF1;background:#fff;}
+        .pdx-footer-price{display:flex;flex-direction:column;line-height:1.2;min-width:0;}
+        .pdx-fp{font-size:22px;font-weight:700;color:#181B20;}
+        .pdx-ft{font-size:12px;color:#8A9099;margin-top:2px;}
+        .pdx-action{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:48px;padding:0 24px;border:1.5px solid var(--color-primary,#3486cf);border-radius:10px;background:var(--color-primary,#3486cf);color:#fff;font-size:14.5px;font-weight:700;cursor:pointer;transition:filter .12s;white-space:nowrap;}
+        .pdx-action:hover{filter:brightness(1.07);}
+        .pdx-action.ghost{background:#fff;color:var(--color-primary,#3486cf);}
+        .pdx-action-arrow{width:16px;height:16px;display:inline-flex;}
+        .pdx-action-arrow svg{width:16px;height:16px;}
+        .pdx-included{display:inline-flex;align-items:center;gap:7px;height:48px;padding:0 20px;border-radius:10px;background:#ECF1EA;color:#4A6446;font-size:14px;font-weight:700;}
+        .pdx-included .pdx-check{color:#4A6446;}
+        @media (max-width:640px){
+          .pdx-overlay{padding:0;align-items:flex-end;}
+          .pdx-modal{max-width:100%;max-height:94dvh;border-radius:16px 16px 0 0;}
+          .pdx-hero{height:168px;}
+          .pdx-body{padding:20px;}
+          .pdx-title{font-size:23px;}
+          .pdx-price{font-size:21px;}
+          .pdx-incl,.pdx-benefits-grid{grid-template-columns:1fr;}
+          .pdx-footer{padding:16px 20px calc(16px + env(safe-area-inset-bottom,0px));}
+          .pdx-fp{font-size:20px;}
+          .pdx-action{padding:0 18px;}
+        }
+      `}</style>
     </div>
   );
 }
@@ -370,6 +497,7 @@ const CHECK = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeW
 const ARROW = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
 const BACK  = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>;
 const INFO  = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 16v-4M12 8h.01" /></svg>;
+const GIFT  = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8M2 7h20v5H2zM12 21V7M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" /></svg>;
 
 export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenantName, catalog: catalogProp = null, form: formProp = null }) {
   const router = useBookingNav();
@@ -1082,26 +1210,77 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
           : kind === "service" ? serviceIds.includes(it.id)
           : kind === "addon" ? addonIds.includes(it.id) : false;
         const included = selectedPkgIncludeIds.has(it.id);
-        const onToggleItem = () => {
+
+        // What's-included names, sorted to the catalog order so they stay stable
+        // across variant switches (shared items never jump around).
+        const inclNames = it.includeNames?.length ? it.includeNames
+          : (it.includes || [])
+              .slice()
+              .sort((a, b) => (includeOrder.get(a) ?? 1e9) - (includeOrder.get(b) ?? 1e9))
+              .map((sid) => (services.find((s) => s.id === sid) || addons.find((a) => a.id === sid))?.name)
+              .filter(Boolean);
+
+        // Variant group this package belongs to (if any), for the in-popup selector.
+        const grpEntry = kind === "package"
+          ? packageEntries.find((e) => e.group && e.variants.some((v) => v.id === it.id))
+          : null;
+        const variants = grpEntry
+          ? grpEntry.variants.map((v) => ({ id: v.id, label: optLabel(grpEntry, v), price: displayPrice(v) }))
+          : null;
+        const siblingSelected = !!grpEntry && grpEntry.variants.some((v) => v.id !== it.id && packageIds.includes(v.id));
+
+        // Re-point the popup at another variant WITHOUT touching the cart (preview
+        // only). Keeps the storefront card in sync via groupChoice.
+        const rebuild = (nextItem) => setLightboxItem({
+          item: nextItem,
+          images: getImages(nextItem),
+          media: getMedia(nextItem),
+          price: displayPrice(nextItem),
+          addonList: lightboxItem.addonList?.length ? addonsForPackage(nextItem) : [],
+        });
+        const onSelectVariant = (vid) => {
+          const nv = grpEntry?.variants.find((v) => v.id === vid);
+          if (!nv) return;
+          setGroupChoice((g) => ({ ...g, [grpEntry.key]: vid }));
+          rebuild(nv);
+        };
+
+        const actionIncluded = included && kind !== "package";
+        let actionLabel = "Add to Booking";
+        if (selected) actionLabel = "Remove from Booking";
+        else if (siblingSelected) actionLabel = "Switch Package";
+
+        const onAction = () => {
+          if (siblingSelected && !selected && grpEntry) {
+            // Swap the group's cart selection to this variant — never a duplicate.
+            grpEntry.variants.forEach((v) => { if (v.id !== it.id && packageIds.includes(v.id)) togglePackage(v.id); });
+            selectPackage(it);
+            setLightboxItem(null);
+            return;
+          }
           if (kind === "package") selectPackage(it);
           else if (kind === "service") selectService(it);
           else if (kind === "addon") selectAddon(it);
+          if (!selected) setLightboxItem(null); // close after adding; stay open after removing
         };
+
         return (
           <ProductLightbox
             item={it}
-            images={lightboxItem.images}
             media={lightboxItem.media}
             price={lightboxItem.price}
-            services={[...services, ...addons]}
+            includeNames={inclNames}
             addonList={lightboxItem.addonList || []}
             addonIds={addonIds}
             onToggleAddon={selectAddon}
             priceFor={displayPrice}
-            itemKind={kind}
-            itemSelected={selected}
-            itemIncluded={included}
-            onToggleItem={onToggleItem}
+            benefits={kind === "package" ? packageBenefits : null}
+            tierLabel={tierLabel}
+            variants={variants}
+            onSelectVariant={onSelectVariant}
+            actionLabel={actionLabel}
+            actionIncluded={actionIncluded}
+            onAction={onAction}
             onClose={() => setLightboxItem(null)}
           />
         );
