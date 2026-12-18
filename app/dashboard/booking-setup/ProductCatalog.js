@@ -54,6 +54,8 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
   const [type, setType] = useState(initialType);
   const [form, setForm] = useState(() => ({
     name:         item?.name         || "",
+    displayName:  item?.displayName  || "",
+    summary:      item?.summary      || "",
     description:  item?.description  || "",
     mediaUrls:    item?.mediaUrls    || (item?.thumbnailUrl ? [item.thumbnailUrl] : []),
     price:        item?.price        || 0,
@@ -210,6 +212,8 @@ function ProductForm({ item, type: initialType, allServices, allPackages, allAdd
     setSaving(true);
     const payload = {
       name:        form.name,
+      displayName: (form.displayName || "").trim(),
+      summary:     (form.summary || "").trim(),
       description: form.description,
       mediaUrls:   form.mediaUrls,
       thumbnailUrl: form.mediaUrls[0] || "",
@@ -600,6 +604,17 @@ function CoreFields({ ctx }) {
       <div>
         <label className="label-field">Title</label>
         <input type="text" value={form.name} onChange={field("name")} className="input-field w-full" placeholder="Product name" />
+        <p className="text-xs text-gray-400 mt-1">Internal name. Used on bookings, invoices and reports.</p>
+      </div>
+      <div>
+        <label className="label-field">Storefront name <span className="text-gray-400 font-normal">(optional)</span></label>
+        <input type="text" value={form.displayName || ""} onChange={field("displayName")} className="input-field w-full" placeholder="Short name shown to clients, e.g. “Essentials”" />
+        <p className="text-xs text-gray-400 mt-1">Shown on the booking storefront. Leave blank to use the title.</p>
+      </div>
+      <div>
+        <label className="label-field">Storefront summary <span className="text-gray-400 font-normal">(optional)</span></label>
+        <input type="text" value={form.summary || ""} onChange={field("summary")} className="input-field w-full" maxLength={200} placeholder="One concise marketing line shown on the card" />
+        <p className="text-xs text-gray-400 mt-1">A short selling line for the card. Falls back to the description if blank.</p>
       </div>
       <div>
         <label className="label-field">Description</label>
@@ -608,7 +623,7 @@ function CoreFields({ ctx }) {
           onChange={(md) => setForm((f) => ({ ...f, description: md }))}
           placeholder="Describe what this includes…"
         />
-        <p className="text-xs text-gray-400 mt-1">Shown to clients exactly as formatted.</p>
+        <p className="text-xs text-gray-400 mt-1">Full details shown in the View Details panel.</p>
       </div>
     </>
   );

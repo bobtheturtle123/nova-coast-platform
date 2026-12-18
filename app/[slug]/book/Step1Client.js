@@ -21,7 +21,7 @@ const displayName = (item) => (item?.displayName && item.displayName.trim()) || 
 // deliverables list and — for packages — the eligible add-on upgrades inline, so
 // the customer can tack on extras without leaving the panel. `addonList` is the
 // set of upgrades for this item; selection state + toggling are live props.
-function ProductLightbox({ item, images, price, services, addonList = [], addonIds = [], onToggleAddon, priceFor, onClose }) {
+function ProductLightbox({ item, images, price, services, addonList = [], addonIds = [], onToggleAddon, priceFor, itemKind = null, itemSelected = false, itemIncluded = false, onToggleItem, onClose }) {
   const [idx, setIdx] = useState(0);
   const includeNames = item.includeNames?.length
     ? item.includeNames
@@ -103,9 +103,24 @@ function ProductLightbox({ item, images, price, services, addonList = [], addonI
             </div>
           )}
 
-          <button onClick={onClose} className="mt-5 w-full h-12 rounded-xl text-white text-sm font-bold" style={{ background: BRAND }}>
-            {addonCount > 0 ? `Done — ${addonCount} upgrade${addonCount > 1 ? "s" : ""} added` : "Done"}
-          </button>
+          {/* Primary item action (§13): Add to Booking / Remove, right in the modal. */}
+          {itemKind && itemIncluded ? (
+            <div className="mt-5 w-full h-12 rounded-xl flex items-center justify-center text-sm font-bold"
+              style={{ background: "#ECF1EA", color: "#4A6446" }}>✓ Included in your package</div>
+          ) : itemKind ? (
+            <button
+              onClick={() => { onToggleItem && onToggleItem(); if (itemSelected) onClose(); }}
+              className="mt-5 w-full h-12 rounded-xl text-sm font-bold transition-colors"
+              style={itemSelected
+                ? { background: "#fff", color: BRAND, border: `1.5px solid ${BRAND}` }
+                : { background: BRAND, color: "#fff" }}>
+              {itemSelected ? "Remove from Booking" : "Add to Booking"}
+            </button>
+          ) : (
+            <button onClick={onClose} className="mt-5 w-full h-12 rounded-xl text-white text-sm font-bold" style={{ background: BRAND }}>
+              {addonCount > 0 ? `Done — ${addonCount} upgrade${addonCount > 1 ? "s" : ""} added` : "Done"}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -127,45 +142,54 @@ const BKG_CSS = `
   --shadow-lg:0 20px 48px -22px rgba(24,27,32,0.20);
   color:var(--ink); }
 .bkg *{box-sizing:border-box;}
-.bkg .shell{max-width:1100px;margin:0 auto;padding:12px 28px 140px;}
-.bkg .head h1{font-size:32px;font-weight:800;line-height:1.08;letter-spacing:-0.03em;max-width:620px;color:var(--ink);}
-.bkg .head p{color:var(--muted);font-size:16px;margin-top:10px;max-width:600px;line-height:1.55;}
+.bkg .shell{max-width:var(--cw,1200px);margin:0 auto;padding:16px 24px 150px;}
+.bkg .head h1{font-size:30px;font-weight:800;line-height:1.08;letter-spacing:-0.03em;max-width:720px;color:var(--ink);}
+.bkg .head p{color:var(--muted);font-size:15px;margin-top:10px;max-width:640px;line-height:1.55;}
 .bkg .backbtn{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--muted);background:none;border:none;cursor:pointer;padding:4px 0;margin-bottom:12px;}
 .bkg .backbtn:hover{color:var(--ink);}
 .bkg .backbtn svg{width:15px;height:15px;}
-.bkg .sqftchip{font-size:12.5px;color:var(--muted);border:1px solid var(--line-2);background:#fff;border-radius:99px;padding:7px 14px;cursor:pointer;white-space:nowrap;}
-.bkg .sqftchip:hover{border-color:var(--ink);color:var(--ink);}
+/* property summary — READ-ONLY on the Services step (§10); edits happen on the Property step */
+.bkg .sqftchip{font-size:12.5px;color:var(--muted);border:1px solid var(--line-2);background:#fff;border-radius:99px;padding:7px 14px;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;}
+.bkg .sqftchip svg{width:13px;height:13px;color:var(--muted-2);}
 /* segmented control — active tab in brand color */
 .bkg .segctl{display:inline-flex;background:#F1EFEA;border-radius:12px;padding:4px;margin-top:22px;gap:4px;}
 .bkg .segctl button{border:none;background:none;font-size:13.5px;font-weight:700;color:var(--muted);padding:9px 20px;border-radius:9px;cursor:pointer;transition:all .14s;}
 .bkg .segctl button.on{background:var(--brand);color:#fff;box-shadow:var(--shadow);}
 .bkg .block{margin-top:30px;}
 .bkg .block.first{margin-top:26px;}
-/* packages / services — full-width grid: 4 desktop · 2 tablet · 1 mobile */
-.bkg .pkgs{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;align-items:stretch;}
-@media(max-width:1119px){ .bkg .pkgs{grid-template-columns:repeat(2,1fr);} }
-@media(max-width:620px){ .bkg .pkgs{grid-template-columns:1fr;} }
-.bkg .pkg{position:relative;border:1.5px solid var(--line-2);background:#fff;border-radius:var(--r);padding:22px 20px;display:flex;flex-direction:column;transition:border-color .16s, box-shadow .16s;box-shadow:var(--shadow);}
+/* PACKAGES — balanced 2×2 grid (config-driven column count, NOT product count) */
+.bkg .pkgs{display:grid;grid-template-columns:repeat(var(--pkgcols,2),minmax(0,1fr));gap:24px;align-items:stretch;}
+@media(max-width:760px){ .bkg .pkgs{grid-template-columns:1fr;} }
+/* INDIVIDUAL SERVICES — config-driven 3 desktop · 2 tablet · 1 mobile */
+.bkg .svcs{display:grid;grid-template-columns:repeat(var(--svccols,3),minmax(0,1fr));gap:24px;align-items:stretch;}
+@media(max-width:1040px){ .bkg .svcs{grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media(max-width:680px){ .bkg .svcs{grid-template-columns:1fr;} }
+/* premium card — large edge-to-edge cover image, generous body padding */
+.bkg .pkg{position:relative;border:1px solid var(--line-2);background:#fff;border-radius:var(--r);padding:0;display:flex;flex-direction:column;overflow:hidden;transition:border-color .16s, box-shadow .16s;box-shadow:var(--shadow);}
 .bkg .pkg:hover{border-color:var(--brand);}
-.bkg .pkg.on{border-color:var(--brand);border-width:2px;box-shadow:var(--shadow-lg);padding:21.5px 19.5px;}
-.bkg .pkg .rec{display:inline-flex;align-self:flex-start;font-size:10.5px;font-weight:700;letter-spacing:0.03em;text-transform:uppercase;color:var(--brand);background:var(--brand-soft);padding:4px 10px;border-radius:99px;margin-bottom:11px;}
-.bkg .pthumb{border-radius:11px;aspect-ratio:16/10;margin-bottom:14px;overflow:hidden;background:#EFEBE4;}
+.bkg .pkg.on{border-color:var(--brand);box-shadow:0 0 0 1.5px var(--brand),var(--shadow-lg);}
+.bkg .pthumb{position:relative;aspect-ratio:var(--ratio,16/9);overflow:hidden;background:#EFEBE4;border-bottom:1px solid var(--line);}
 .bkg .pthumb img{width:100%;height:100%;object-fit:cover;display:block;}
-.bkg .pkg .pn{font-size:18px;font-weight:800;line-height:1.2;letter-spacing:-0.01em;}
-.bkg .pkg .tg{font-size:13px;color:var(--muted);line-height:1.5;margin-top:5px;}
-.bkg .pkg .price{display:flex;align-items:baseline;gap:7px;margin:14px 0 2px;}
-.bkg .pkg .price b{font-size:25px;font-weight:800;letter-spacing:-0.03em;color:var(--ink);}
-.bkg .pkg .price s{text-decoration:none;font-size:12px;font-weight:600;color:var(--muted);}
-.bkg .save{display:inline-flex;font-size:11px;font-weight:700;color:var(--sage-dark);background:var(--sage-soft);padding:3px 9px;border-radius:99px;align-self:flex-start;margin:8px 0 0;}
-.bkg .pkg ul{list-style:none;padding:0;margin:15px 0 14px;display:flex;flex-direction:column;gap:8px;}
-.bkg .pkg li{font-size:13px;display:flex;gap:9px;color:#3C4046;line-height:1.4;}
+/* featured label floats OVER the image so it never shifts card height (§7) */
+.bkg .pthumb .rec{position:absolute;top:12px;left:12px;display:inline-flex;font-size:10.5px;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;color:#fff;background:var(--brand);padding:5px 11px;border-radius:99px;box-shadow:0 2px 8px -2px rgba(0,0,0,.35);z-index:2;}
+.bkg .pkg .rec.flat{align-self:flex-start;margin:0 0 12px;color:var(--brand);background:var(--brand-soft);}
+.bkg .pbody{display:flex;flex-direction:column;flex:1;padding:22px 22px 20px;}
+.bkg .phead{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;}
+.bkg .pkg .pn{font-size:22px;font-weight:800;line-height:1.14;letter-spacing:-0.02em;color:var(--ink);}
+.bkg .pkg .pprice{font-size:24px;font-weight:800;letter-spacing:-0.03em;color:var(--ink);white-space:nowrap;line-height:1.1;text-align:right;}
+.bkg .pkg .pprice .ps{display:block;font-size:11px;font-weight:600;color:var(--muted-2);letter-spacing:0;margin-top:2px;}
+.bkg .pkg .tg{font-size:14.5px;color:var(--muted);line-height:1.5;margin-top:9px;}
+.bkg .save{display:inline-flex;font-size:11.5px;font-weight:700;color:var(--sage-dark);background:var(--sage-soft);padding:4px 10px;border-radius:99px;align-self:flex-start;margin:12px 0 0;}
+.bkg .pkg ul{list-style:none;padding:0;margin:16px 0 4px;display:flex;flex-direction:column;gap:9px;}
+.bkg .pkg li{font-size:13.5px;display:flex;gap:9px;color:#3C4046;line-height:1.4;}
 .bkg .pkg li svg{width:15px;height:15px;flex-shrink:0;margin-top:1px;color:var(--brand);}
-.bkg .pkg .cardspacer{flex:1;min-height:6px;}
-.bkg .detlink{background:none;border:none;font-size:12.5px;font-weight:600;color:var(--brand);display:inline-flex;align-items:center;gap:5px;padding:4px 0;margin-bottom:12px;align-self:flex-start;cursor:pointer;}
-.bkg .detlink:hover{text-decoration:underline;}
-.bkg .detlink svg{width:13px;height:13px;}
-.bkg .selbtn{height:44px;border-radius:11px;border:1.5px solid var(--line-2);background:#fff;font-size:13.5px;font-weight:700;color:var(--ink);display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;transition:all .14s;}
-.bkg .pkg:hover .selbtn{border-color:var(--brand);}
+.bkg .pkg .cardspacer{flex:1;min-height:10px;}
+.bkg .cardactions{display:flex;align-items:center;gap:12px;margin-top:16px;}
+.bkg .detlink{background:none;border:none;font-size:13.5px;font-weight:700;color:var(--muted);display:inline-flex;align-items:center;gap:6px;padding:0;cursor:pointer;white-space:nowrap;}
+.bkg .detlink:hover{color:var(--ink);}
+.bkg .detlink svg{width:14px;height:14px;}
+.bkg .selbtn{flex:1;height:46px;border-radius:12px;border:1.5px solid var(--brand);background:#fff;font-size:14px;font-weight:700;color:var(--brand);display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;transition:all .14s;}
+.bkg .selbtn:hover{background:var(--brand-soft);}
 .bkg .pkg.on .selbtn{background:var(--brand);border-color:var(--brand);color:#fff;}
 .bkg .selbtn svg{width:15px;height:15px;}
 /* upgrades (add-ons) */
@@ -218,7 +242,7 @@ const BKG_CSS = `
 .bkg .recx button:hover{filter:brightness(.94);}
 /* included-in-package state on a standalone service card */
 .bkg .selbtn.inc{background:var(--sage-soft);border-color:var(--sage-soft);color:var(--sage-dark);cursor:default;}
-.bkg .pkg:hover .selbtn.inc{border-color:var(--sage-soft);}
+.bkg .selbtn.inc:hover{background:var(--sage-soft);}
 /* variant option selector (grouped packages, e.g. Cinema Reel/Film) */
 .bkg .varsel{display:flex;gap:7px;margin:12px 0 2px;flex-wrap:wrap;}
 .bkg .varsel button{flex:1;min-width:0;border:1.5px solid var(--line-2);background:#fff;border-radius:10px;padding:8px 10px;font-size:12px;font-weight:700;color:var(--ink);cursor:pointer;line-height:1.3;transition:all .14s;text-align:center;}
@@ -228,7 +252,7 @@ const BKG_CSS = `
 /* sticky summary bar — replaces the old sidebar, shown on every viewport */
 .bkg .sbar{position:fixed;left:0;right:0;bottom:0;z-index:60;background:#fff;border-top:1px solid var(--line-2);box-shadow:0 -6px 24px -14px rgba(24,27,32,0.22);
   padding:12px max(18px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom));}
-.bkg .sbar .inner{max-width:1100px;margin:0 auto;display:flex;align-items:center;gap:18px;}
+.bkg .sbar .inner{max-width:var(--cw,1200px);margin:0 auto;display:flex;align-items:center;gap:18px;}
 .bkg .sbar .ml{flex:1;min-width:0;}
 .bkg .sbar .ml.empty b{font-size:15px;font-weight:800;color:var(--ink);display:block;}
 .bkg .sbar .ml.empty s{text-decoration:none;font-size:12.5px;color:var(--muted);display:block;margin-top:2px;}
@@ -242,7 +266,7 @@ const BKG_CSS = `
 .bkg .sbar .mcta:disabled{opacity:.4;cursor:not-allowed;filter:none;}
 .bkg .sbar .mcta svg{width:16px;height:16px;}
 .bkg .sheet{position:fixed;left:0;right:0;bottom:0;z-index:59;background:#fff;border-top:1px solid var(--line-2);box-shadow:0 -14px 40px -20px rgba(24,27,32,0.3);
-  padding:20px max(18px,env(safe-area-inset-left)) 92px;max-width:1100px;margin:0 auto;border-radius:16px 16px 0 0;}
+  padding:20px max(18px,env(safe-area-inset-left)) 92px;max-width:var(--cw,1200px);margin:0 auto;border-radius:16px 16px 0 0;}
 .bkg .sheet h4{font-size:14px;font-weight:800;margin-bottom:12px;}
 .bkg .sline{display:flex;justify-content:space-between;gap:12px;font-size:13.5px;padding:6px 0;color:#3C4046;}
 .bkg .sline em{font-style:normal;font-size:10px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:var(--muted-2);display:block;}
@@ -251,8 +275,10 @@ const BKG_CSS = `
 .bkg .sheet .dep{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-top:4px;}
 .bkg .scrim{position:fixed;inset:0;z-index:58;background:rgba(24,27,32,0.28);}
 @media(max-width:620px){
-  .bkg .shell{padding:10px 18px 150px;}
-  .bkg .head h1{font-size:26px;}
+  .bkg .shell{padding:12px 16px 160px;}
+  .bkg .head h1{font-size:25px;}
+  .bkg .pkg .pn{font-size:20px;}
+  .bkg .pkg .pprice{font-size:22px;}
   .bkg .sbar .ml .tot b{font-size:19px;}
   .bkg .sbar .mcta{padding:0 18px;font-size:14px;}
   /* size-prompt input fills the row instead of leaving a 190px gap */
@@ -330,6 +356,22 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   //  • showRetainers: default TRUE (set false to hide ongoing plans on this form).
   const showPackageImages = bookingConfig.showPackageImages !== false;
   const showRetainers     = bookingConfig.showRetainers !== false;
+
+  // Storefront appearance (§1/§2/§15) — config-driven, premium defaults for every
+  // tenant. These drive the CSS custom properties below; NOTHING is hardcoded to a
+  // single tenant. Override per form via bookingConfig.storefront.
+  const sf = bookingConfig.storefront || {};
+  const contentWidth   = Math.max(640, Math.min(1600, Number(sf.contentWidth) || 1200));
+  const packageColumns = Math.max(1, Math.min(4, Number(sf.packageColumns) || 2));
+  const serviceColumns = Math.max(1, Math.min(4, Number(sf.serviceColumns) || 3));
+  const imageRatio     = (sf.imageRatio && String(sf.imageRatio).match(/^\d+\s*\/\s*\d+$/)) ? sf.imageRatio : "16/9";
+  const groupingEnabled = sf.grouping !== false;
+  const shellStyle = {
+    "--cw": `${contentWidth}px`,
+    "--pkgcols": packageColumns,
+    "--svccols": serviceColumns,
+    "--ratio": imageRatio,
+  };
 
   const sqft    = squareFootage;
   const hasSqft = needsSize && String(sqft ?? "").trim() !== "";
@@ -530,7 +572,9 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
       e.group && e.variants.length === 1 ? { group: false, key: e.variants[0].id, pkg: e.variants[0] } : e
     );
   }
-  const packageEntries = buildPackageEntries(packages);
+  const packageEntries = groupingEnabled
+    ? buildPackageEntries(packages)
+    : packages.map((p) => ({ group: false, key: p.id, pkg: p }));
   // Chosen variant of a group: a selected variant wins, else the user's pick, else first.
   function variantOf(entry) {
     const sel = entry.variants.find((v) => packageIds.includes(v.id));
@@ -592,18 +636,30 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
     const inc = selectedPkgIncludeIds.has(s.id);
     const images = getImages(s);
     const hasDetails = s.description || images.length > 0;
+    const summary = s.summary || s.tagline || (s.description ? short(s.description, 110) : "");
     return (
       <div className={`pkg${on ? " on" : ""}`}>
-        {anySvcImages && images[0] && <div className="pthumb"><img src={images[0]} alt={displayName(s)} /></div>}
-        <div className="pn">{displayName(s)}</div>
-        {s.description && <div className="tg">{short(s.description, 100)}</div>}
-        <div className="price"><b>{displayPrice(s) || "—"}</b></div>
-        {!inc && <QtyOptionSelect item={s} />}
-        <div className="cardspacer" />
-        {hasDetails && <button className="detlink" onClick={() => openDetails(s)}>{INFO}View details</button>}
-        {inc
-          ? <button className="selbtn inc">{CHECK}Included in package</button>
-          : <button className="selbtn" onClick={() => selectService(s)}>{on ? <>{CHECK}Added</> : "+ Add"}</button>}
+        {anySvcImages && images[0] && (
+          <div className="pthumb">
+            {s.featured && <span className="rec">Popular</span>}
+            <img src={images[0]} alt={displayName(s)} />
+          </div>
+        )}
+        <div className="pbody">
+          <div className="phead">
+            <div className="pn">{displayName(s)}</div>
+            <div className="pprice">{displayPrice(s) || "—"}</div>
+          </div>
+          {summary && <div className="tg">{summary}</div>}
+          {!inc && <QtyOptionSelect item={s} />}
+          <div className="cardspacer" />
+          <div className="cardactions">
+            {hasDetails && <button className="detlink" onClick={() => openDetails(s)}>{INFO}Details</button>}
+            {inc
+              ? <button className="selbtn inc">{CHECK}Included</button>
+              : <button className="selbtn" onClick={() => selectService(s)}>{on ? <>{CHECK}Added</> : "Add to Booking"}</button>}
+          </div>
+        </div>
       </div>
     );
   }
@@ -619,33 +675,45 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
       : (pk.includes || []).map((sid) => (services.find((s) => s.id === sid) || addons.find((a) => a.id === sid))?.name).filter(Boolean);
     const hasDetails = pk.description || images.length > 0 || names.length > 3;
     const heading = isGroup ? entry.label : displayName(pk);
+    const summary = pk.summary || pk.tagline || (pk.description ? short(pk.description, 120) : "");
+    // Unified "Add to Booking" model (§9): single-select packages — if another
+    // package is already chosen, this card offers to switch to it.
+    const anotherPkg = packageIds.length > 0 && !on;
+    const addLabel = on ? <>{CHECK}Added</> : anotherPkg ? "Switch Package" : "Add to Booking";
     return (
       <div className={`pkg${on ? " on" : ""}`}>
-        {pk.featured && <span className="rec">Recommended</span>}
-        {anyPkgImages && images[0] && <div className="pthumb"><img src={images[0]} alt={heading} /></div>}
-        <div className="pn">{heading}</div>
-        {(pk.tagline || pk.description) && <div className="tg">{pk.tagline || short(pk.description, 90)}</div>}
-        {isGroup && (
-          <div className="varsel" role="tablist">
-            {entry.variants.map((v) => (
-              <button key={v.id} className={v.id === pk.id ? "on" : ""}
-                onClick={() => {
-                  setGroupChoice((g) => ({ ...g, [entry.key]: v.id }));
-                  if (on && !packageIds.includes(v.id)) togglePackage(v.id); // live-swap the selection
-                }}>
-                {optLabel(entry, v)}
-                <span className="vp">{displayPrice(v) || "—"}</span>
-              </button>
-            ))}
+        {anyPkgImages && images[0]
+          ? <div className="pthumb">{pk.featured && <span className="rec">Recommended</span>}<img src={images[0]} alt={heading} /></div>
+          : (pk.featured && <span className="rec flat">Recommended</span>)}
+        <div className="pbody">
+          <div className="phead">
+            <div className="pn">{heading}</div>
+            <div className="pprice">{displayPrice(pk) || "—"}</div>
           </div>
-        )}
-        <div className="price"><b>{displayPrice(pk) || "—"}</b></div>
-        {showSavings && (() => { const sv = savingsFor(pk); return sv > 0 ? <span className="save">Save {fmt(sv)} vs. à la carte</span> : null; })()}
-        {!isGroup && <QtyOptionSelect item={pk} />}
-        {names.length > 0 && <ul>{names.map((n, i) => <li key={i}>{CHECK}<span>{n}</span></li>)}</ul>}
-        <div className="cardspacer" />
-        {hasDetails && <button className="detlink" onClick={() => openDetails(pk, true)}>{INFO}View full details</button>}
-        <button className="selbtn" onClick={() => selectPackage(pk)}>{on ? <>{CHECK}Selected</> : "Select Package"}</button>
+          {summary && <div className="tg">{summary}</div>}
+          {isGroup && (
+            <div className="varsel" role="tablist">
+              {entry.variants.map((v) => (
+                <button key={v.id} className={v.id === pk.id ? "on" : ""}
+                  onClick={() => {
+                    setGroupChoice((g) => ({ ...g, [entry.key]: v.id }));
+                    if (on && !packageIds.includes(v.id)) togglePackage(v.id); // live-swap the selection
+                  }}>
+                  {optLabel(entry, v)}
+                  <span className="vp">{displayPrice(v) || "—"}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {showSavings && (() => { const sv = savingsFor(pk); return sv > 0 ? <span className="save">Save {fmt(sv)} vs. à la carte</span> : null; })()}
+          {!isGroup && <QtyOptionSelect item={pk} />}
+          {names.length > 0 && <ul>{names.map((n, i) => <li key={i}>{CHECK}<span>{n}</span></li>)}</ul>}
+          <div className="cardspacer" />
+          <div className="cardactions">
+            {hasDetails && <button className="detlink" onClick={() => openDetails(pk, true)}>{INFO}Details</button>}
+            <button className="selbtn" onClick={() => selectPackage(pk)}>{addLabel}</button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -663,7 +731,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   );
 
   return (
-    <div className="bkg">
+    <div className="bkg" style={shellStyle}>
       <style dangerouslySetInnerHTML={{ __html: BKG_CSS }} />
       <StepProgress current="services" />
       <div className="shell">
@@ -676,9 +744,10 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
             <p>{form?.intro || "Select a package or build your own."}</p>
           </div>
           {hasSqft && (
-            <button className="sqftchip" onClick={() => router.push(prevStep("services"))}>
-              {Number(sqft).toLocaleString()} {pricingMode === "photos" ? "photos" : pricingMode === "custom" ? customLabel : unitLabel}{tierLabel ? ` · ${tierLabel}` : ""} ✎
-            </button>
+            <span className="sqftchip" title="Set on the Property step">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
+              {Number(sqft).toLocaleString()} {pricingMode === "photos" ? "photos" : pricingMode === "custom" ? customLabel : unitLabel}{tierLabel ? ` · ${tierLabel}` : ""}
+            </span>
           )}
         </div>
 
@@ -743,7 +812,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
         {showServices && services.length > 0 && (
           <section className="block first">
             {!svcAsCards && <><div className="seclabel">Individual services</div><div className="secsub">Add only what this property needs.</div></>}
-            <div className="pkgs">
+            <div className="svcs">
               {services.map((s) => <ServiceCard key={s.id} s={s} />)}
             </div>
           </section>
@@ -854,19 +923,38 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
         </div>
       </div>
 
-      {lightboxItem && (
-        <ProductLightbox
-          item={lightboxItem.item}
-          images={lightboxItem.images}
-          price={lightboxItem.price}
-          services={[...services, ...addons]}
-          addonList={lightboxItem.addonList || []}
-          addonIds={addonIds}
-          onToggleAddon={selectAddon}
-          priceFor={displayPrice}
-          onClose={() => setLightboxItem(null)}
-        />
-      )}
+      {lightboxItem && (() => {
+        const it = lightboxItem.item;
+        const kind = packages.some((p) => p.id === it.id) ? "package"
+          : services.some((s) => s.id === it.id) ? "service"
+          : addons.some((a) => a.id === it.id) ? "addon" : null;
+        const selected = kind === "package" ? packageIds.includes(it.id)
+          : kind === "service" ? serviceIds.includes(it.id)
+          : kind === "addon" ? addonIds.includes(it.id) : false;
+        const included = selectedPkgIncludeIds.has(it.id);
+        const onToggleItem = () => {
+          if (kind === "package") selectPackage(it);
+          else if (kind === "service") selectService(it);
+          else if (kind === "addon") selectAddon(it);
+        };
+        return (
+          <ProductLightbox
+            item={it}
+            images={lightboxItem.images}
+            price={lightboxItem.price}
+            services={[...services, ...addons]}
+            addonList={lightboxItem.addonList || []}
+            addonIds={addonIds}
+            onToggleAddon={selectAddon}
+            priceFor={displayPrice}
+            itemKind={kind}
+            itemSelected={selected}
+            itemIncluded={included}
+            onToggleItem={onToggleItem}
+            onClose={() => setLightboxItem(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

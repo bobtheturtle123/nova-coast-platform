@@ -36,6 +36,10 @@ function sanitizeQuantityOptions(raw) {
 function sanitizeItem(body, type) {
   const base = {
     name:        stripTags(body.name        || "").slice(0, 100),
+    // Short customer-facing storefront name (§4) + marketing summary (§8).
+    // Presentation only; internal `name` and the product id are preserved.
+    displayName: stripTags(body.displayName || "").slice(0, 80),
+    summary:     stripTags(body.summary     || "").slice(0, 300),
     description: stripTags(body.description || "").slice(0, 20000),
     price:       Number(body.price)  || 0,
     active:      body.active !== false,
