@@ -52,6 +52,7 @@ export default function TenantSchedulePage() {
     lat, lng,
     address, city, state, zip,
     tenantId, formSlug,
+    customFields, setCustomFields,
     setSchedule, nextStep, prevStep,
   } = useBookingStore();
 
@@ -63,6 +64,10 @@ export default function TenantSchedulePage() {
   const [sunsetTime,              setSunsetTime]              = useState(null);
   const [sunsetLoading,           setSunsetLoading]           = useState(false);
   const [requireScheduleApproval, setRequireScheduleApproval] = useState(false);
+  // Custom intake questions — collected here (not on the opening Property step) so
+  // leads aren't overwhelmed with questions before they've seen the Services screen.
+  const [configFields, setConfigFields] = useState([]);
+  const [fieldValues,  setFieldValues]  = useState(customFields || {});
   const [maxAdvanceDays,          setMaxAdvanceDays]          = useState(0);   // 0 = no limit
   const [minNoticeHours,          setMinNoticeHours]          = useState(0);
   // Local twilight input — only committed to store on explicit confirm so the panel doesn't
@@ -100,6 +105,15 @@ export default function TenantSchedulePage() {
       if (data.bookingConfig?.requireScheduleApproval) setRequireScheduleApproval(true);
       if (av?.maxAdvanceDays != null) setMaxAdvanceDays(Number(av.maxAdvanceDays) || 0);
       if (av?.minNoticeHours != null) setMinNoticeHours(Number(av.minNoticeHours) || 0);
+      // Custom intake questions: the active form's own fields take priority,
+      // falling back to the tenant's account-default custom fields.
+      if (Array.isArray(data.form?.customFields) && data.form.customFields.length) {
+        setConfigFields(data.form.customFields);
+      } else if (data.bookingConfig?.customFields?.length) {
+        setConfigFields(data.bookingConfig.customFields);
+      } else {
+        setConfigFields([]);
+      }
     };
     // Preview: the editor supplies the freshly-resolved (unsaved) catalog — use
     // it directly and make no network call (§2/§8).
@@ -200,7 +214,16 @@ export default function TenantSchedulePage() {
     ? new Date(preferredDate + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })
     : null;
 
-  const canContinue = preferredDate && preferredTime && (!isTwilightBooking || twilightConfirmed);
+  function handleCustomField(id, value) {
+    const updated = { ...fieldValues, [id]: value };
+    setFieldValues(updated);
+    if (setCustomFields) setCustomFields(updated);
+  }
+
+  const requiredCustom    = configFields.filter((f) => f.required);
+  const allRequiredFilled = requiredCustom.every((f) => String(fieldValues[f.id] ?? "").trim());
+
+  const canContinue = preferredDate && preferredTime && (!isTwilightBooking || twilightConfirmed) && allRequiredFilled;
   const photographers = catalog?.photographers || [];
 
   // Progressive right-panel step
@@ -549,6 +572,51 @@ export default function TenantSchedulePage() {
                           </button>
                         ))}
                       </div>
+                    </div>
+                  )}
+
+                  {/* Custom intake questions — moved here from the Property step */}
+                  {configFields.length > 0 && (
+                    <div className="mb-6 space-y-4 border-t border-gray-100 pt-5">
+                      <p className="text-[11px] font-semibold tracking-widest uppercase text-gray-400">
+                        A Few Quick Questions
+                      </p>
+                      {configFields.map((field) => (
+                        <div key={field.id}>
+                          <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
+                            {field.label}
+                            {field.required
+                              ? <span className="text-red-400 ml-1">*</span>
+                              : <span className="text-gray-400 font-normal ml-1">(optional)</span>}
+                          </label>
+                          {field.type === "textarea" ? (
+                            <textarea value={fieldValues[field.id] || ""} rows={2}
+                              onChange={(e) => handleCustomField(field.id, e.target.value)}
+                              className="input-field resize-none" />
+                          ) : field.type === "select" ? (
+                            <select value={fieldValues[field.id] || ""}
+                              onChange={(e) => handleCustomField(field.id, e.target.value)}
+                              className="input-field">
+                              <option value="">Select…</option>
+                              {(field.options || []).map((o) => (
+                                <option key={o} value={o}>{o}</option>
+                              ))}
+                            </select>
+                          ) : field.type === "checkbox" ? (
+                            <label className="flex items-center gap-2 text-sm text-[#0F172A]">
+                              <input type="checkbox" checked={fieldValues[field.id] === "yes"}
+                                onChange={(e) => handleCustomField(field.id, e.target.checked ? "yes" : "")} />
+                              <span>{field.label}</span>
+                            </label>
+                          ) : (
+                            <input
+                              type={field.type === "phone" ? "tel" : (["number", "email"].includes(field.type) ? field.type : "text")}
+                              value={fieldValues[field.id] || ""}
+                              onChange={(e) => handleCustomField(field.id, e.target.value)}
+                              className="input-field" />
+                          )}
+                        </div>
+                      ))}
                     </div>
                   )}
 

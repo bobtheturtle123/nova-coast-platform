@@ -1821,9 +1821,10 @@ if (loading) return (
                   )}
                 </div>
 
-                {/* QC reviewer row — only in "assign" mode. The assigned QC is
-                    the only QC who can see this listing. Optional. */}
-                {qcMode === "assign" && (
+                {/* QC reviewer row — shown whenever the team has any flagged QC
+                    (or the account is in assign mode). The assigned QC is the
+                    only QC who can see this listing. Optional. */}
+                {(qcMode === "assign" || teamMembers.some((m) => m.isQc === true)) && (
                   <div className="py-3.5 border-b border-gray-50">
                     {showQcPicker ? (
                       <div className="flex items-center gap-2">

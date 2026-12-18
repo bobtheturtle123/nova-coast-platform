@@ -27,7 +27,7 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
   const {
     address, unit, city, state, zip, squareFootage, propertyType, notes, apn,
     lat, lng,
-    setProperty, customFields, setCustomFields, setServiceZone,
+    setProperty, setServiceZone,
     setTenant, setForm, nextStep,
   } = useBookingStore();
 
@@ -35,8 +35,6 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
   // Enabled → show it; disabled → it isn't rendered or collected at all.
   const showApn = !!catalog?.bookingConfig?.enableApn;
 
-  const [configFields,       setConfigFields]       = useState([]);
-  const [fieldValues,        setFieldValues]        = useState(customFields || {});
   const [requireServiceArea, setRequireServiceArea] = useState(false);
   const [checking,           setChecking]           = useState(false);
   const [tenantCountry,      setTenantCountry]      = useState(catalog?.country || "US");
@@ -44,8 +42,9 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
   const [geocodeError,       setGeocodeError]       = useState(false);
   // Step 1 stays minimal by default: address + square footage only. Property
   // type and photographer notes are OFF unless a tenant opts in via
-  // bookingConfig.fields ({ propertyType: true, notes: true }). Custom per-form
-  // fields are controlled entirely by the form's own customFields config.
+  // bookingConfig.fields ({ propertyType: true, notes: true }). Custom intake
+  // questions are collected later, in the Schedule step, so leads aren't
+  // overwhelmed before they reach the Services screen.
   const [shownFields,        setShownFields]        = useState({ propertyType: false, squareFootage: true, notes: false });
   // Progressive disclosure: the detail fields appear after an address is chosen,
   // or when the customer chooses manual entry, or when they already have one
@@ -58,11 +57,6 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
     setForm(form?.slug || null, form || null);
     if (!isPreview) bookingAnalytics.bookingStarted({ tenantId, form: form?.slug || null });
 
-    if (Array.isArray(form?.customFields) && form.customFields.length) {
-      setConfigFields(form.customFields);
-    } else if (catalog?.bookingConfig?.customFields?.length) {
-      setConfigFields(catalog.bookingConfig.customFields);
-    }
     if (catalog?.bookingConfig?.fields) {
       setShownFields((f) => ({ ...f, ...catalog.bookingConfig.fields }));
     }
@@ -88,15 +82,6 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
     }
   }
 
-  function handleCustomField(id, value) {
-    const updated = { ...fieldValues, [id]: value };
-    setFieldValues(updated);
-    if (setCustomFields) setCustomFields(updated);
-  }
-
-  const requiredCustom = configFields.filter((f) => f.required);
-  const allRequiredFilled = requiredCustom.every((f) => String(fieldValues[f.id] ?? "").trim());
-
   // A form can mark the address optional (propertyRequired === false).
   const addressRequired = form ? form.propertyRequired !== false : true;
   const addressValid = addressRequired ? (address.trim() && city.trim() && zip.trim()) : true;
@@ -116,7 +101,7 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
   const showSqft     = formWantsSqft || shownFields.squareFootage !== false;
   const sqftRequired = showSqft && needsSize && form?.requireSqft !== false;
   const sqftValid    = sqftRequired ? String(squareFootage ?? "").trim() !== "" : true;
-  const isValid      = addressValid && allRequiredFilled && sqftValid;
+  const isValid      = addressValid && sqftValid;
 
   const unitLabel = getMeasurementUnitLabel(catalog?.pricingConfig); // "sq ft" | "m²"
   const sizeLabel = catalog?.pricingConfig?.unit === "sqm" ? "Property size" : "Property square footage";
@@ -270,43 +255,6 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
               </select>
             </div>
           )}
-
-          {detailsOpen && configFields.map((field) => (
-            <div key={field.id}>
-              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                {field.label}
-                {field.required
-                  ? <span className="text-red-400 ml-1">*</span>
-                  : <span className="text-gray-400 font-normal ml-1">(optional)</span>}
-              </label>
-              {field.type === "textarea" ? (
-                <textarea value={fieldValues[field.id] || ""} rows={2}
-                  onChange={(e) => handleCustomField(field.id, e.target.value)}
-                  className="input-field resize-none" />
-              ) : field.type === "select" ? (
-                <select value={fieldValues[field.id] || ""}
-                  onChange={(e) => handleCustomField(field.id, e.target.value)}
-                  className="input-field">
-                  <option value="">Select…</option>
-                  {(field.options || []).map((o) => (
-                    <option key={o} value={o}>{o}</option>
-                  ))}
-                </select>
-              ) : field.type === "checkbox" ? (
-                <label className="flex items-center gap-2 text-sm text-[#0F172A]">
-                  <input type="checkbox" checked={fieldValues[field.id] === "yes"}
-                    onChange={(e) => handleCustomField(field.id, e.target.checked ? "yes" : "")} />
-                  <span>{field.label}</span>
-                </label>
-              ) : (
-                <input
-                  type={field.type === "phone" ? "tel" : (["number", "email"].includes(field.type) ? field.type : "text")}
-                  value={fieldValues[field.id] || ""}
-                  onChange={(e) => handleCustomField(field.id, e.target.value)}
-                  className="input-field" />
-              )}
-            </div>
-          ))}
 
           {detailsOpen && showApn && (
             <div>
