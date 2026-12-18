@@ -508,39 +508,72 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
   useEffect(() => {
     let cancelled = false;
     const t = setTimeout(async () => {
+      if (!tenantSlug) return;
+      // Fallback so the preview can never hang: if the owner-scoped preview POST is
+      // unavailable (no token yet, auth hiccup, non-ok), load the public catalog
+      // (the saved form, or tenant default) so SOMETHING renders. Live edits still
+      // flow through the POST path once it succeeds.
+      async function loadFallback() {
+        try {
+          const fs = f.slug ? `?form=${encodeURIComponent(f.slug)}` : "";
+          const r = await fetch(`/api/tenant-public/${tenantSlug}/catalog${fs}`);
+          if (!r.ok) return;
+          const d = await r.json();
+          if (!cancelled) setCatalog((prev) => prev || d);
+        } catch { /* best-effort */ }
+      }
       try {
         const token = await (authUser || auth.currentUser)?.getIdToken();
-        if (!token || !tenantSlug) return;
+        if (!token) { await loadFallback(); return; }
         const res = await fetch(`/api/tenant-public/${tenantSlug}/catalog/preview`, {
           method: "POST",
           headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           body: JSON.stringify({ form: f }),
         });
-        if (!res.ok) return;
+        if (!res.ok) { await loadFallback(); return; }
         const data = await res.json();
         if (!cancelled) setCatalog(data);
-      } catch { /* preview is best-effort */ }
+      } catch { await loadFallback(); }
     }, 300);
     return () => { cancelled = true; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fJson, tenantSlug, authUser]);
 
-  // Handshake: the harness posts "ready" on mount; resend config on every change.
+  // Latest preview payload, read synchronously when answering a "ready" so a
+  // re-announced handshake always gets a fresh config even if React state hasn't
+  // changed since the last post.
+  const previewPayload = useRef({ catalog: null, step: previewStep, sample });
+  previewPayload.current = { catalog, step: previewStep, sample };
+  function postPreviewConfig() {
+    const { catalog: c, step, sample: s } = previewPayload.current;
+    if (!c) return;
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: "kyoria-preview-config", catalog: c, step, sample: s },
+      window.location.origin
+    );
+  }
+
+  // Handshake: the harness re-announces "ready" until it receives a config. We
+  // answer EVERY "ready" by posting the current config directly (not via a state
+  // effect), so no config is ever lost to a mount-order race between the two frames.
   useEffect(() => {
     function onMsg(e) {
       if (e.origin !== window.location.origin) return;
-      if (e.data?.type === "kyoria-preview-ready") setPreviewReady(true);
+      if (e.data?.type === "kyoria-preview-ready") {
+        setPreviewReady(true);
+        postPreviewConfig();
+      }
     }
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Re-post on live edits (catalog re-resolved) and step/sample changes.
   useEffect(() => {
-    if (!previewReady || !catalog) return;
-    iframeRef.current?.contentWindow?.postMessage(
-      { type: "kyoria-preview-config", catalog, step: previewStep, sample },
-      window.location.origin
-    );
+    if (!previewReady) return;
+    postPreviewConfig();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewReady, catalog, previewStep, sample]);
 
   async function handleSave() {

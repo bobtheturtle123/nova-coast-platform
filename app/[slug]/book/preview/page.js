@@ -30,18 +30,25 @@ export default function BookingFormPreviewHarness() {
 
   // Receive config/step/sample from the parent editor (same-origin only).
   useEffect(() => {
+    let got = false;
     function onMessage(e) {
       if (e.origin !== window.location.origin) return;
       const d = e.data;
       if (!d || d.type !== "kyoria-preview-config") return;
+      got = true;
       if (d.catalog !== undefined) setCatalog(d.catalog);
       if (d.step) setStep(d.step);
       if (d.sample) setSample((prev) => ({ ...prev, ...d.sample }));
     }
     window.addEventListener("message", onMessage);
-    // Announce readiness so the editor sends the initial config.
-    try { window.parent?.postMessage({ type: "kyoria-preview-ready" }, window.location.origin); } catch {}
-    return () => window.removeEventListener("message", onMessage);
+    // Re-announce readiness until the editor answers with a config. This defeats
+    // any race where the parent isn't yet listening on our first announce (which
+    // previously left the preview spinning forever).
+    const announce = () => { try { window.parent?.postMessage({ type: "kyoria-preview-ready" }, window.location.origin); } catch {} };
+    announce();
+    const iv = setInterval(() => { if (got) clearInterval(iv); else announce(); }, 400);
+    const stop = setTimeout(() => clearInterval(iv), 8000);
+    return () => { window.removeEventListener("message", onMessage); clearInterval(iv); clearTimeout(stop); };
   }, []);
 
   // Seed the sample property so tier-based pricing resolves in the preview.

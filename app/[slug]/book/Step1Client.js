@@ -239,15 +239,20 @@ const BKG_CSS = `
 .bkg .pkg .pprice .ps{display:block;font-size:11px;font-weight:600;color:var(--muted-2);letter-spacing:0;margin-top:2px;}
 .bkg .pkg .tg{font-size:14.5px;color:var(--muted);line-height:1.5;margin-top:9px;}
 .bkg .save{display:inline-flex;font-size:11.5px;font-weight:700;color:var(--sage-dark);background:var(--sage-soft);padding:4px 10px;border-radius:99px;align-self:flex-start;margin:12px 0 0;}
-.bkg .pkg ul{list-style:none;padding:0;margin:16px 0 4px;display:flex;flex-direction:column;gap:9px;}
-.bkg .pkg li{font-size:14px;display:flex;gap:9px;color:var(--ink-2);line-height:1.45;}
-.bkg .pkg li svg{width:15px;height:15px;flex-shrink:0;margin-top:1px;color:var(--brand);}
+/* Included-services pills — clearly a "what you get" section, visually distinct
+   from the Add-to-Booking buttons below. Shows every included service. */
+.bkg .pkg .incl{margin:16px 0 4px;}
+.bkg .incl-lbl{display:block;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:8px;}
+.bkg .incl-pills{display:flex;flex-wrap:wrap;gap:6px;}
+.bkg .incl-pill{font-size:12.5px;font-weight:600;line-height:1.3;color:var(--ink-2);background:var(--brand-soft);border:1px solid var(--line-2);border-radius:999px;padding:4px 11px;}
+.bkg .pkg.on .incl-pill{border-color:var(--brand);}
 .bkg .pkg .cardspacer{flex:1;min-height:10px;}
-.bkg .cardactions{display:flex;align-items:center;gap:12px;margin-top:16px;}
-.bkg .detlink{background:none;border:none;font-size:13.5px;font-weight:700;color:var(--muted);display:inline-flex;align-items:center;gap:6px;padding:0;cursor:pointer;white-space:nowrap;}
-.bkg .detlink:hover{color:var(--ink);}
-.bkg .detlink svg{width:14px;height:14px;}
-.bkg .selbtn{flex:1;height:46px;border-radius:12px;border:1.5px solid var(--brand);background:#fff;font-size:14px;font-weight:700;color:var(--brand);display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;transition:all .14s;}
+/* Details (secondary) on the left, Add-to-Booking (primary, fixed width) on the right */
+.bkg .cardactions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;}
+.bkg .detlink{background:#fff;border:1.5px solid var(--line-2);border-radius:11px;height:44px;padding:0 16px;font-size:13.5px;font-weight:700;color:var(--ink-2);display:inline-flex;align-items:center;gap:7px;cursor:pointer;white-space:nowrap;transition:all .14s;}
+.bkg .detlink:hover{border-color:var(--ink-2);color:var(--ink);background:#fafafa;}
+.bkg .detlink svg{width:15px;height:15px;}
+.bkg .selbtn{flex:0 0 auto;margin-left:auto;min-width:150px;height:44px;padding:0 22px;border-radius:12px;border:1.5px solid var(--brand);background:#fff;font-size:14px;font-weight:700;color:var(--brand);display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;transition:all .14s;}
 .bkg .selbtn:hover{background:var(--brand-soft);}
 .bkg .pkg.on .selbtn{background:var(--brand);border-color:var(--brand);color:#fff;}
 .bkg .selbtn svg{width:15px;height:15px;}
@@ -387,6 +392,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   // loading return so hook order stays identical before/after the fetch resolves.
   const [lightboxItem, setLightboxItem] = useState(null);
   const [view, setView] = useState("packages");
+  const [stripExpanded, setStripExpanded] = useState(false); // expand the à-la-carte strip inline (no tab switch)
   const [sheetOpen, setSheetOpen] = useState(false);
   const [groupChoice, setGroupChoice] = useState({}); // groupKey → chosen variant id
 
@@ -706,13 +712,15 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
     return n;
   }
 
-  // Curated services for the hybrid strip under the packages (§5/§16): services
-  // not already included in the selected package, featured first, capped at 3.
-  const curated = (() => {
+  // Services for the hybrid strip under the packages (§5/§16): those not already
+  // included in the selected package, featured first. Shows 3 by default and can
+  // be expanded inline to the full list (no tab switch).
+  const curatedPool = (() => {
     if (!(services.length && packages.length)) return [];
     const pool = services.filter((s) => !selectedPkgIncludeIds.has(s.id));
-    return [...pool].sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0)).slice(0, 3);
+    return [...pool].sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0));
   })();
+  const curated = stripExpanded ? curatedPool : curatedPool.slice(0, 3);
 
   // "Get more for less" recommendation (§14): when à-la-carte services are picked
   // and no package is selected, suggest the package that includes ALL of them for
@@ -785,7 +793,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
     const images = getImages(pk);
     const names = pk.includeNames?.length ? pk.includeNames
       : (pk.includes || []).map((sid) => (services.find((s) => s.id === sid) || addons.find((a) => a.id === sid))?.name).filter(Boolean);
-    const hasDetails = pk.description || getMedia(pk).length > 0 || names.length > 3;
+    const hasDetails = pk.description || getMedia(pk).length > 0;
     const heading = isGroup ? entry.label : displayName(pk);
     const summary = pk.summary || pk.tagline || (pk.description ? short(pk.description, 120) : "");
     // Multi-select packages: each card adds/removes independently. Variants within
@@ -821,7 +829,14 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
           )}
           {showSavings && (() => { const sv = savingsFor(pk); return sv > 0 ? <span className="save">Save {fmt(sv)} vs. à la carte</span> : null; })()}
           {!isGroup && <QtyOptionSelect item={pk} />}
-          {names.length > 0 && <ul>{names.map((n, i) => <li key={i}>{CHECK}<span>{n}</span></li>)}</ul>}
+          {names.length > 0 && (
+            <div className="incl">
+              <span className="incl-lbl">{names.length} included</span>
+              <div className="incl-pills">
+                {names.map((n, i) => <span key={i} className="incl-pill">{n}</span>)}
+              </div>
+            </div>
+          )}
           <div className="cardspacer" />
           <div className="cardactions">
             {hasDetails && <button className="detlink" onClick={() => openDetails(pk, true)}>{INFO}Details</button>}
@@ -914,8 +929,10 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
               <div className="strip">
                 <div className="striphead">
                   <h3>{packageIds.length ? "Enhance your package" : "Popular individual services"}</h3>
-                  {services.length > curated.length && (
-                    <button className="viewall" onClick={() => setView("services")}>View all individual services →</button>
+                  {curatedPool.length > 3 && (
+                    <button className="viewall" onClick={() => setStripExpanded((v) => !v)}>
+                      {stripExpanded ? "Show fewer" : `View all ${curatedPool.length} individual services`}
+                    </button>
                   )}
                 </div>
                 <div className="trio">
