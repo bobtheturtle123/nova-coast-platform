@@ -21,20 +21,27 @@ const displayName = (item) => (item?.displayName && item.displayName.trim()) || 
 // deliverables list and — for packages — the eligible add-on upgrades inline, so
 // the customer can tack on extras without leaving the panel. `addonList` is the
 // set of upgrades for this item; selection state + toggling are live props.
-function ProductLightbox({ item, images, price, services, addonList = [], addonIds = [], onToggleAddon, priceFor, itemKind = null, itemSelected = false, itemIncluded = false, onToggleItem, onClose }) {
+function ProductLightbox({ item, images, media, price, services, addonList = [], addonIds = [], onToggleAddon, priceFor, itemKind = null, itemSelected = false, itemIncluded = false, onToggleItem, onClose }) {
   const [idx, setIdx] = useState(0);
+  // Gallery = full ordered media (images + videos). Fall back to the plain image
+  // list when a caller hasn't supplied the richer media array.
+  const gallery = (media && media.length)
+    ? media
+    : (images || []).map((u) => ({ url: u, type: "image" }));
+  const count = gallery.length;
+  const current = gallery[idx] || gallery[0];
   const includeNames = item.includeNames?.length
     ? item.includeNames
     : (item.includes || []).map((s) => services?.find((sv) => sv.id === s)?.name).filter(Boolean);
   useEffect(() => {
     function onKey(e) {
       if (e.key === "Escape") onClose();
-      if (e.key === "ArrowRight" && images.length) setIdx((i) => (i + 1) % images.length);
-      if (e.key === "ArrowLeft" && images.length)  setIdx((i) => (i - 1 + images.length) % images.length);
+      if (e.key === "ArrowRight" && count) setIdx((i) => (i + 1) % count);
+      if (e.key === "ArrowLeft" && count)  setIdx((i) => (i - 1 + count) % count);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [images.length, onClose]);
+  }, [count, onClose]);
 
   const BRAND = "var(--color-primary, #3486cf)";
   const addonCount = addonList.filter((a) => addonIds.includes(a.id)).length;
@@ -42,17 +49,27 @@ function ProductLightbox({ item, images, price, services, addonList = [], addonI
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50" onClick={onClose} style={{ backdropFilter: "blur(3px)" }}>
       <div className="relative bg-white rounded-[20px] shadow-2xl w-full max-w-lg max-h-[88vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        {images.length > 0 && (
+        {count > 0 && (
           <div className="relative">
-            <div className="h-60 overflow-hidden rounded-t-[20px] bg-gray-100">
-              <img src={images[idx]} alt={item.name} className="w-full h-full object-cover" />
+            <div className="h-60 overflow-hidden rounded-t-[20px] bg-black flex items-center justify-center">
+              {current.type === "video"
+                ? <video key={current.url} src={current.url} controls playsInline preload="metadata" className="w-full h-full object-contain bg-black" />
+                : <img src={current.url} alt={item.name} className="w-full h-full object-cover" />}
             </div>
-            {images.length > 1 && (
+            {count > 1 && (
               <>
-                <button onClick={() => setIdx((i) => (i - 1 + images.length) % images.length)}
+                <button aria-label="Previous" onClick={() => setIdx((i) => (i - 1 + count) % count)}
                   className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/40 text-white flex items-center justify-center hover:bg-black/60">‹</button>
-                <button onClick={() => setIdx((i) => (i + 1) % images.length)}
+                <button aria-label="Next" onClick={() => setIdx((i) => (i + 1) % count)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/40 text-white flex items-center justify-center hover:bg-black/60">›</button>
+                <div className="absolute bottom-3 left-0 right-0 flex items-center justify-center gap-1.5">
+                  {gallery.map((m, i) => (
+                    <button key={i} aria-label={`View item ${i + 1}`} onClick={() => setIdx(i)}
+                      className="w-2 h-2 rounded-full transition-colors"
+                      style={{ background: i === idx ? "#fff" : "rgba(255,255,255,0.45)" }} />
+                  ))}
+                </div>
+                <span className="absolute top-3 right-3 text-[11px] font-semibold text-white bg-black/45 rounded-full px-2 py-0.5">{idx + 1}/{count}</span>
               </>
             )}
           </div>
@@ -407,10 +424,19 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   const { packages = [], services = [], addons = [] } = catalog;
 
   // Images come ONLY from real uploaded media, and only when enabled for the form.
+  // Cards use the first still image as the cover (never a video).
   function getImages(item) {
     if (!showPackageImages) return [];
     if (item.mediaUrls?.length) return item.mediaUrls.filter((u) => u && !u.match(/\.(mp4|mov|webm)$/i));
     return [];
+  }
+  // Full ordered media set (images + videos) for the Details gallery. Preserves the
+  // tenant's upload order so an agent can page through everything that was uploaded.
+  function getMedia(item) {
+    if (!showPackageImages || !item.mediaUrls?.length) return [];
+    return item.mediaUrls
+      .filter(Boolean)
+      .map((u) => ({ url: u, type: /\.(mp4|mov|webm)$/i.test(u) ? "video" : "image" }));
   }
   // Add-ons eligible to upsell alongside a specific package: anything the package
   // doesn't already include, honoring an explicit showWith restriction.
@@ -428,6 +454,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
     setLightboxItem({
       item,
       images: getImages(item),
+      media: getMedia(item),
       price: displayPrice(item),
       addonList: withAddons ? addonsForPackage(item) : [],
     });
@@ -661,7 +688,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
     const on = serviceIds.includes(s.id);
     const inc = selectedPkgIncludeIds.has(s.id);
     const images = getImages(s);
-    const hasDetails = s.description || images.length > 0;
+    const hasDetails = s.description || getMedia(s).length > 0;
     const summary = s.summary || s.tagline || (s.description ? short(s.description, 110) : "");
     return (
       <div className={`pkg${on ? " on" : ""}`}>
@@ -699,7 +726,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
     const images = getImages(pk);
     const names = pk.includeNames?.length ? pk.includeNames
       : (pk.includes || []).map((sid) => (services.find((s) => s.id === sid) || addons.find((a) => a.id === sid))?.name).filter(Boolean);
-    const hasDetails = pk.description || images.length > 0 || names.length > 3;
+    const hasDetails = pk.description || getMedia(pk).length > 0 || names.length > 3;
     const heading = isGroup ? entry.label : displayName(pk);
     const summary = pk.summary || pk.tagline || (pk.description ? short(pk.description, 120) : "");
     // Unified "Add to Booking" model (§9): single-select packages — if another
@@ -854,8 +881,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
             <div className="uprows">
               {eligibleAddons.map((a) => {
                 const on = addonIds.includes(a.id);
-                const images = getImages(a);
-                const hasDetails = a.description || images.length > 0;
+                const hasDetails = a.description || getMedia(a).length > 0;
                 return (
                   <div key={a.id} className={`uprow${on ? " on" : ""}`} onClick={() => selectAddon(a)}>
                     <span className="box">{CHECK}</span>
@@ -967,6 +993,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
           <ProductLightbox
             item={it}
             images={lightboxItem.images}
+            media={lightboxItem.media}
             price={lightboxItem.price}
             services={[...services, ...addons]}
             addonList={lightboxItem.addonList || []}
