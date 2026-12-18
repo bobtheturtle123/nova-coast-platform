@@ -1,5 +1,6 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { galleryCoverUrl } from "@/lib/galleryCover";
+import { resolveQcScope } from "@/lib/qcScope";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -7,7 +8,7 @@ async function getCtx(req) {
   try {
     const decoded = await adminAuth.verifyIdToken(auth);
     if (!decoded.tenantId) return null;
-    return { tenantId: decoded.tenantId, role: decoded.role || "owner", memberId: decoded.memberId || null };
+    return { tenantId: decoded.tenantId, role: decoded.role || "owner", memberId: decoded.memberId || null, uid: decoded.uid, email: decoded.email };
   } catch { return null; }
 }
 
@@ -39,6 +40,9 @@ export async function GET(req) {
   if (!(await canReadListings(ctx))) {
     return Response.json({ error: "Forbidden", listings: [] }, { status: 403 });
   }
+
+  // QC isolation: a restricted QC only ever sees listings assigned to them.
+  const qc = await resolveQcScope(ctx);
 
   const { searchParams } = new URL(req.url);
   const PAGE_SIZE  = Math.min(parseInt(searchParams.get("limit") || "50", 10), 200);
@@ -103,6 +107,7 @@ export async function GET(req) {
       if (d.status === "pending_payment") return false;
       if (d.hidden) return false;
       if (d.isListing === false) return false; // excluded when auto-convert is off
+      if (qc.restrict && d.qcId !== qc.memberId) return false; // QC isolation
       return true;
     })
     .map((doc) => {

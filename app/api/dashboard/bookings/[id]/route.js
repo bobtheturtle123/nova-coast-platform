@@ -1,6 +1,7 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { sendBookingApproved } from "@/lib/email";
 import { getTenantById } from "@/lib/tenants";
+import { resolveQcScope } from "@/lib/qcScope";
 import { recomputeBalance } from "@/lib/bookingBalance";
 import { sanitizeAdditionalClients, buildClientEmails } from "@/lib/bookingContacts";
 import { v4 as uuidv4 } from "uuid";
@@ -17,6 +18,8 @@ async function getCtx(req) {
       role: decoded.role || (decoded.memberId ? "photographer" : "owner"),
       actorName: decoded.name || decoded.email || "A team member",
       uid: decoded.uid,
+      email: decoded.email,
+      memberId: decoded.memberId,
     };
   } catch { return null; }
 }
@@ -32,6 +35,13 @@ export async function GET(req, { params }) {
 
   if (!doc.exists) return Response.json({ error: "Not found" }, { status: 404 });
   const data = doc.data();
+
+  // QC isolation: a restricted QC may only view a booking assigned to them.
+  const qc = await resolveQcScope(ctx);
+  if (qc.restrict && data.qcId !== qc.memberId) {
+    return Response.json({ error: "Not found" }, { status: 404 });
+  }
+
   for (const key of [
     "createdAt", "updatedAt", "preferredDate", "shootDate",
     // Contract/agreement timestamps — needed so the client can render a valid
@@ -72,6 +82,8 @@ export async function PATCH(req, { params }) {
     // Photographer assignment
     "photographerId", "photographerEmail", "photographerName", "photographerPhone",
     "additionalPhotographers",
+    // QC assignment
+    "qcId", "qcName", "qcEmail",
     // Listing flag
     "isListing",
     // Dashboard visibility
@@ -117,6 +129,17 @@ export async function PATCH(req, { params }) {
     return Response.json({ error: "Your subscription has ended. Reactivate your membership to modify bookings." }, { status: 403 });
   }
   const prev = prevSnap.data() || {};
+
+  // QC isolation: a restricted QC may only edit a booking assigned to them, and
+  // may never reassign the QC (that would let them hand a listing to another QC
+  // or grab one that isn't theirs).
+  const qcScope = await resolveQcScope(ctx);
+  if (qcScope.restrict) {
+    if (prev.qcId !== qcScope.memberId) {
+      return Response.json({ error: "Not found" }, { status: 404 });
+    }
+    delete update.qcId; delete update.qcName; delete update.qcEmail;
+  }
 
   // Additional agents / primary email changed → sanitize, drop any duplicate of
   // the primary, and recompute the denormalized clientEmails array the agent

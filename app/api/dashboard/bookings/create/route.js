@@ -43,6 +43,7 @@ export async function POST(req) {
       sendAgreementEmail = false,
       zoneId = null,
       promoCode = null, promoId = null,
+      qcId = null, qcName = "", qcEmail = "",
     } = await req.json();
 
     if (!clientName || !clientEmail || !address) {
@@ -59,6 +60,14 @@ export async function POST(req) {
       return Response.json({ error: "Your subscription has ended. Reactivate to create new bookings." }, { status: 403 });
     }
     const autoConvert  = tenantData.bookingConfig?.autoConvertToListing === true;
+
+    // QC assignment: in "assign" mode a QC must be chosen for every booking so
+    // that QC can see (and be notified about) the listing. Owners/admins may
+    // still leave it unassigned; such bookings remain visible only to them.
+    const qcMode = tenantData.bookingConfig?.qcMode === "assign" ? "assign" : "notify_all";
+    const assignedQc = qcId
+      ? { qcId: String(qcId), qcName: String(qcName || "").slice(0, 120), qcEmail: String(qcEmail || "").toLowerCase().slice(0, 160) }
+      : { qcId: null, qcName: null, qcEmail: null };
 
     const fullAddress = [address, unit, city, state, zip].filter(Boolean).join(", ");
 
@@ -163,6 +172,9 @@ export async function POST(req) {
       shootDate:               shootDate               || null,
       shootTime:              shootTime              || null,
       additionalAppointments: additionalAppointments || [],
+      qcId:            assignedQc.qcId,
+      qcName:          assignedQc.qcName,
+      qcEmail:         assignedQc.qcEmail,
       createdAt:       new Date(),
       createdBy:       ctx.uid,
       stripeDepositIntentId:  null,

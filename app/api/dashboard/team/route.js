@@ -2,6 +2,7 @@ import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { v4 as uuidv4 } from "uuid";
 import { getEffectivePlan, getSeatLimit } from "@/lib/plans";
 import { normalizeRole } from "@/lib/roles";
+import { resolveQcScope } from "@/lib/qcScope";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -9,7 +10,7 @@ async function getCtx(req) {
   try {
     const decoded = await adminAuth.verifyIdToken(auth);
     if (!decoded.tenantId) return null;
-    return { tenantId: decoded.tenantId, role: decoded.role || "member" };
+    return { tenantId: decoded.tenantId, role: decoded.role || "member", memberId: decoded.memberId || null, uid: decoded.uid, email: decoded.email };
   } catch { return null; }
 }
 
@@ -30,7 +31,15 @@ export async function GET(req) {
     .limit(200)
     .get();
 
-  const members = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  let members = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  // QC isolation: a restricted QC must never see other team members (so two QCs
+  // can't discover each other). They only see their own record.
+  const qc = await resolveQcScope(ctx);
+  if (qc.restrict) {
+    members = members.filter((m) => m.id === qc.memberId);
+  }
+
   return Response.json({ members });
 }
 
@@ -87,6 +96,11 @@ export async function POST(req) {
     permissions:   body.permissions && typeof body.permissions === "object"
       ? Object.fromEntries(VALID_PERM_KEYS.map((k) => [k, !!body.permissions[k]]))
       : Object.fromEntries(VALID_PERM_KEYS.map((k) => [k, false])),
+    showInScheduling: body.showInScheduling !== undefined ? !!body.showInScheduling : role === "photographer",
+    photoUrl:      typeof body.photoUrl === "string" ? body.photoUrl.slice(0, 500) : "",
+    notifyOnNewBooking: !!body.notifyOnNewBooking,
+    // QC (Quality Control) reviewer flag — drives booking assignment + isolation.
+    isQc:          !!body.isQc,
     calendarToken,
     tenantId:      ctx.tenantId,
   };

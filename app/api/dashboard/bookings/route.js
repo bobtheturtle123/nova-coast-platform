@@ -1,4 +1,5 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
+import { resolveQcScope } from "@/lib/qcScope";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -6,7 +7,7 @@ async function getCtx(req) {
   try {
     const decoded = await adminAuth.verifyIdToken(auth);
     if (!decoded.tenantId) return null;
-    return { tenantId: decoded.tenantId };
+    return { tenantId: decoded.tenantId, role: decoded.role || "owner", memberId: decoded.memberId || null, uid: decoded.uid, email: decoded.email };
   } catch { return null; }
 }
 
@@ -43,9 +44,13 @@ export async function GET(req) {
 
   const showHidden = searchParams.get("showHidden") === "true";
 
+  // QC isolation: a restricted QC only sees bookings assigned to them.
+  const qc = await resolveQcScope(ctx);
+
   const bookings = docs
     .filter((d) => {
       const data = d.data();
+      if (qc.restrict && data.qcId !== qc.memberId) return false;
       if (abandoned) return data.status === "pending_payment";
       if (data.status === "pending_payment") return false;
       if (data.hidden && !showHidden) return false;

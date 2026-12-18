@@ -630,6 +630,9 @@ function MemberForm({ member, products, onSave, onDelete, onClose }) {
     photoUrl:      member?.photoUrl      || "",
     // Email this member whenever a new order comes in (e.g. a QC manager).
     notifyOnNewBooking: member?.notifyOnNewBooking || false,
+    // Flag this member as a Quality Control (QC) reviewer. In "assign at booking"
+    // mode this member only sees the listings/bookings assigned to them.
+    isQc: member?.isQc || false,
   });
   const [saving,   setSaving]   = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -821,6 +824,18 @@ function MemberForm({ member, products, onSave, onDelete, onClose }) {
                 <label htmlFor="member-notify" className="text-sm text-[#0F172A] cursor-pointer">
                   Email on new orders
                   <span className="block text-xs text-gray-400">Notify this member every time a new order comes in — useful for a QC manager.</span>
+                </label>
+              </div>
+
+              <div className="flex items-start gap-2 pt-1">
+                <input type="checkbox" id="member-qc" className="mt-0.5" checked={form.isQc}
+                  onChange={(e) => setForm((f) => ({...f, isQc: e.target.checked}))} />
+                <label htmlFor="member-qc" className="text-sm text-[#0F172A] cursor-pointer">
+                  Quality Control (QC) reviewer
+                  <span className="block text-xs text-gray-400">
+                    Flags this member as a QC. When Booking Defaults is set to “Assign a QC to each booking,”
+                    this member only sees the listings and bookings assigned to them — not the rest of the team’s work.
+                  </span>
                 </label>
               </div>
             </>
