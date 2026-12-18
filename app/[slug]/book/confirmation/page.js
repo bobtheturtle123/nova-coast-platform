@@ -11,7 +11,7 @@ function ConfirmationContent() {
   const searchParams = useSearchParams();
 
   const { bookingId, clientName, clientEmail, address, city, state, zip,
-          preferredDate, pricing, packageIds, serviceIds, addonIds, paidInFull, resetBooking } = useBookingStore();
+          preferredDate, pricing, packageIds, serviceIds, addonIds, paidInFull, resetBooking, formSlug } = useBookingStore();
 
   const bId = searchParams.get("bookingId") || bookingId;
 
@@ -20,7 +20,8 @@ function ConfirmationContent() {
   const [status, setStatus] = useState(null); // "confirmed" | "requested" | null (unknown)
   useEffect(() => {
     let active = true;
-    fetch(`/api/tenant-public/${params.slug}/catalog`)
+    const url = `/api/tenant-public/${params.slug}/catalog${formSlug ? `?form=${encodeURIComponent(formSlug)}` : ""}`;
+    fetch(url)
       .then((r) => r.json())
       .then((data) => {
         if (!active) return;
@@ -30,7 +31,7 @@ function ConfirmationContent() {
       })
       .catch(() => { if (active) setStatus("requested"); });
     return () => { active = false; };
-  }, [params.slug]);
+  }, [params.slug, formSlug]);
 
   const formattedDate = preferredDate
     ? new Date(preferredDate + "T12:00:00").toLocaleDateString("en-US", {

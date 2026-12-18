@@ -52,6 +52,44 @@ function sanitizePackageBenefits(raw) {
   };
 }
 
+// Inherit-aware boolean: null/undefined → null (inherit the tenant default);
+// anything else → strict boolean override. Mirrors inheritBool in lib/tenants.
+function triBool(v) {
+  return v == null ? null : v === true;
+}
+
+// Per-form storefront appearance. Clamps every value; "inherit" is the default so
+// an untouched form keeps the account-level look.
+function sanitizeAppearance(raw) {
+  const a = raw && typeof raw === "object" ? raw : {};
+  const cw = a.contentWidth === "full" ? "full" : Math.max(640, Math.min(1600, Number(a.contentWidth) || 1200));
+  return {
+    mode:             a.mode === "custom" ? "custom" : "inherit",
+    contentWidth:     cw,
+    packageColumns:   Math.max(1, Math.min(4, Math.round(Number(a.packageColumns) || 2))),
+    serviceColumns:   Math.max(1, Math.min(4, Math.round(Number(a.serviceColumns) || 3))),
+    imageRatio:       (typeof a.imageRatio === "string" && a.imageRatio.match(/^\d+\s*\/\s*\d+$/)) ? a.imageRatio : "16/9",
+    imagePlacement:   a.imagePlacement === "inset" ? "inset" : "edge",
+    grouping:         a.grouping         !== false,
+    showDescriptions: a.showDescriptions !== false,
+    featuredBadges:   a.featuredBadges   !== false,
+    stickySummary:    a.stickySummary    !== false,
+    responsiveMobile: a.responsiveMobile !== false,
+    showSavings:      a.showSavings       !== false,
+    showPackageImages:a.showPackageImages !== false,
+    servicesExpanded: a.servicesExpanded  === true,
+  };
+}
+
+// Per-form checkout reassurance lines.
+function sanitizeReassurance(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const lines = Array.isArray(r.lines)
+    ? r.lines.map((x) => stripTags(String(x || "")).slice(0, 90).trim()).filter(Boolean).slice(0, 5)
+    : [];
+  return { mode: r.mode === "custom" ? "custom" : "inherit", lines };
+}
+
 // Build a stored form doc from a request body. Mirrors normalizeForm's shape but
 // strips/clamps every field so nothing untrusted lands in Firestore.
 function sanitizeForm(body) {
@@ -90,6 +128,15 @@ function sanitizeForm(body) {
       depositPercent: Math.min(100, Math.max(0, Math.round(Number(body.payment?.depositPercent) || 50))),
     },
     packageBenefits: sanitizePackageBenefits(body.packageBenefits),
+    // Per-form overrides migrated out of Global Settings (see lib/tenants
+    // effectiveBookingConfig). Inherit-aware so intentional false survives.
+    appearance:              sanitizeAppearance(body.appearance),
+    enableApn:               triBool(body.enableApn),
+    requireServiceArea:      triBool(body.requireServiceArea),
+    requireScheduleApproval: triBool(body.requireScheduleApproval),
+    autoConvertToListing:    triBool(body.autoConvertToListing),
+    tipsEnabled:             triBool(body.tipsEnabled),
+    reassurance:             sanitizeReassurance(body.reassurance),
   };
 }
 

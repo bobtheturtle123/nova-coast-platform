@@ -48,7 +48,7 @@ export default function TenantSchedulePage() {
     packageIds, serviceIds,
     lat, lng,
     address, city, state, zip,
-    tenantId,
+    tenantId, formSlug,
     setSchedule, nextStep, prevStep,
   } = useBookingStore();
 
@@ -89,7 +89,10 @@ export default function TenantSchedulePage() {
   const [calMonth, setCalMonth] = useState(today.getMonth());
 
   useEffect(() => {
-    fetch(`/api/tenant-public/${slug}/catalog`)
+    // Pass the active form so the catalog resolves per-form overrides (e.g. a
+    // form that sets "require schedule approval"). No form → tenant defaults.
+    const url = `/api/tenant-public/${slug}/catalog${formSlug ? `?form=${encodeURIComponent(formSlug)}` : ""}`;
+    fetch(url)
       .then((r) => r.json())
       .then((data) => {
         setCatalog(data);
@@ -101,7 +104,7 @@ export default function TenantSchedulePage() {
         if (av?.minNoticeHours != null) setMinNoticeHours(Number(av.minNoticeHours) || 0);
       })
       .catch(() => {});
-  }, [slug]);
+  }, [slug, formSlug]);
 
   const isTwilightBooking = useMemo(() => {
     if (!catalog) return false;

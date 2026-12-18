@@ -75,6 +75,30 @@ function Row({ label, hint, children }) {
   );
 }
 
+// Inherit-vs-override control for a single boolean that defaults to the account
+// setting. value: null = inherit (show the account default inline), true/false =
+// explicit per-form override. Switching back to "Account default" clears to null
+// so the form always tracks the account value until deliberately customized.
+function InheritField({ label, hint, value, onChange, globalVal }) {
+  const custom = value != null;
+  return (
+    <div style={{ padding: "11px 0", borderBottom: "1px solid #F3F4F6" }}>
+      <div style={{ minWidth: 0 }}>
+        <p style={{ margin: 0, fontSize: 13.5, fontWeight: 500, color: "#0F172A" }}>{label}</p>
+        {hint && <p style={{ margin: "2px 0 0", fontSize: 12, color: "#9CA3AF" }}>{hint}</p>}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 9, flexWrap: "wrap" }}>
+        <Seg value={custom ? "custom" : "inherit"}
+          onChange={(m) => onChange(m === "inherit" ? null : !!globalVal)}
+          options={[{ value: "inherit", label: "Account default" }, { value: "custom", label: "Customize" }]} />
+        {custom
+          ? <Toggle on={value === true} onChange={(v) => onChange(v)} />
+          : <span style={{ fontSize: 12, color: "#9CA3AF" }}>Inherited: <strong style={{ color: "#6B7280" }}>{globalVal ? "On" : "Off"}</strong></span>}
+      </div>
+    </div>
+  );
+}
+
 // ── Journey stage shell ───────────────────────────────────────────────────────
 // A numbered step in the booking journey. Optional stages expose a header toggle
 // and collapse their body when switched off.
@@ -172,7 +196,7 @@ function IconPicker({ value, onChange }) {
 }
 
 // ── Form editor modal ─────────────────────────────────────────────────────────
-function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
+function FormModal({ form, categories, tenantSlug, tenantConfig, origin, onSave, onClose }) {
   const [f, setF] = useState(() => ({
     id:           form?.id || null,
     name:         form?.name || "",
@@ -188,6 +212,38 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
     customFields: Array.isArray(form?.customFields) ? form.customFields.map(x => ({ ...x })) : [],
     agreement:    { mode: form?.agreement?.mode || "tenant", text: form?.agreement?.text || "" },
     payment:      { mode: form?.payment?.mode || "default", depositPercent: form?.payment?.depositPercent ?? 50 },
+    // ── Per-form overrides (moved out of Global Settings) ───────────────────
+    // Appearance is one object: mode "inherit" uses account storefront defaults;
+    // "custom" applies the values below. The 3 merchandising flags ride along.
+    appearance: (() => {
+      const a = form?.appearance || {};
+      return {
+        mode:             a.mode === "custom" ? "custom" : "inherit",
+        contentWidth:     a.contentWidth     ?? 1200,
+        packageColumns:   a.packageColumns   ?? 2,
+        serviceColumns:   a.serviceColumns   ?? 3,
+        imageRatio:       a.imageRatio        || "16/9",
+        imagePlacement:   a.imagePlacement    || "edge",
+        grouping:         a.grouping          !== false,
+        showDescriptions: a.showDescriptions  !== false,
+        featuredBadges:   a.featuredBadges     !== false,
+        stickySummary:    a.stickySummary      !== false,
+        responsiveMobile: a.responsiveMobile   !== false,
+        showSavings:       a.showSavings        !== false,
+        showPackageImages: a.showPackageImages  !== false,
+        servicesExpanded:  a.servicesExpanded   === true,
+      };
+    })(),
+    // Tri-state: null = inherit account default, true/false = explicit override.
+    enableApn:               form?.enableApn ?? null,
+    requireServiceArea:      form?.requireServiceArea ?? null,
+    requireScheduleApproval: form?.requireScheduleApproval ?? null,
+    autoConvertToListing:    form?.autoConvertToListing ?? null,
+    tipsEnabled:             form?.tipsEnabled ?? null,
+    reassurance: {
+      mode:  form?.reassurance?.mode === "custom" ? "custom" : "inherit",
+      lines: Array.isArray(form?.reassurance?.lines) ? [...form.reassurance.lines] : [],
+    },
     // Per-form Complimentary Benefits merchandising. Disabled by default; items
     // are kept even while disabled so re-enabling needs no re-entry.
     packageBenefits: {
@@ -204,6 +260,17 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
         : [],
     },
   }));
+
+  // Account-wide defaults shown inline as the inherited value.
+  const tc = tenantConfig || {};
+  const gSf = tc.storefront || {};
+  const gEnableApn      = tc.enableApn === true;
+  const gRequireZone    = tc.requireServiceArea === true;
+  const gSchedApproval  = tc.requireScheduleApproval === true;
+  const gAutoConvert    = tc.autoConvertToListing === true;
+  const gTips           = tc.tipsEnabled === true;
+  const gTrustBadges    = Array.isArray(tc.trustBadges) ? tc.trustBadges.filter(Boolean) : [];
+  const setAppr = (patch) => setF(prev => ({ ...prev, appearance: { ...prev.appearance, ...patch } }));
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedEmbed, setCopiedEmbed] = useState(false);
@@ -253,6 +320,12 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
       return { ...prev, packageBenefits: { ...prev.packageBenefits, items } };
     });
   }
+
+  // ── Reassurance-line helpers ───────────────────────────────────────────────
+  const setReassurance = (patch) => setF(prev => ({ ...prev, reassurance: { ...prev.reassurance, ...patch } }));
+  function addReassurance() { setReassurance({ lines: [...f.reassurance.lines, ""] }); }
+  function updateReassurance(i, val) { setReassurance({ lines: f.reassurance.lines.map((x, n) => n === i ? val : x) }); }
+  function removeReassurance(i) { setReassurance({ lines: f.reassurance.lines.filter((_, n) => n !== i) }); }
 
   async function handleSave() {
     if (!f.name.trim()) return;
@@ -332,50 +405,70 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
             </Row>
           </Stage>
 
-          {/* 2 — Property */}
-          <Stage n={2} optional enabled={f.steps.property} onToggle={v => setStep("property", v)}
-            title="Property details" badge="Step"
-            desc="Collect the shoot address and property size before showing services.">
-            <Row label="Require property address" hint="Make the address mandatory to continue">
-              <Toggle on={f.propertyRequired} onChange={v => set({ propertyRequired: v })} />
-            </Row>
-            <Row label="Ask for square footage first" hint="Off = clients see packages right away (as “From $…”); size is still collected on this step">
-              <Toggle on={f.requireSqft} onChange={v => set({ requireSqft: v })} />
-            </Row>
-          </Stage>
-
-          {/* 3 — Services */}
-          <Stage n={3} title="Services" badge="Always on"
-            desc="What this form sells. Choose the product types to show and, optionally, limit to specific categories.">
-            <label style={labelStyle}>Product types</label>
-            <Row label="Packages"><Toggle on={f.show.packages} onChange={v => setShow("packages", v)} /></Row>
-            <Row label="Services"><Toggle on={f.show.services} onChange={v => setShow("services", v)} /></Row>
-            <Row label="Add-ons"><Toggle on={f.show.addons} onChange={v => setShow("addons", v)} /></Row>
-            <Row label="Retainers"><Toggle on={f.show.retainers} onChange={v => setShow("retainers", v)} /></Row>
-
-            <label style={{ ...labelStyle, marginTop: 16 }}>Category filtering</label>
-            <p style={{ fontSize: 12, color: "#9CA3AF", margin: "0 0 10px" }}>Leave all off to show the whole catalog. Pick one or more and only products tagged with those categories appear (untagged products are hidden).</p>
-            {categories.length === 0 ? (
-              <p style={{ fontSize: 12.5, color: "#9CA3AF", fontStyle: "italic" }}>No categories yet — add them with “Manage categories”, then tag products in the Product Catalog.</p>
+          {/* 2 — Appearance */}
+          <Stage n={2} title="Appearance" badge="Per form"
+            desc="How this form’s storefront looks and merchandises. Inherit your account defaults or customize for this form.">
+            <Seg value={f.appearance.mode}
+              onChange={m => setAppr({ mode: m })}
+              options={[{ value: "inherit", label: "Account default" }, { value: "custom", label: "Customize for this form" }]} />
+            {f.appearance.mode === "inherit" ? (
+              <p style={{ margin: "12px 0 0", fontSize: 12.5, color: "#9CA3AF" }}>
+                Using your account storefront defaults. Switch to “Customize” to override layout and merchandising for this form only.
+              </p>
             ) : (
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {categories.map(c => {
-                  const on = f.categoryKeys.includes(c.key);
-                  return (
-                    <button key={c.key} type="button" onClick={() => toggleCategory(c.key)}
-                      style={{ minHeight: 38, padding: "0 14px", borderRadius: 99, border: "1px solid", borderColor: on ? ACCENT : "#E9ECF0", background: on ? ACCENT : "#fff", color: on ? "#fff" : "#4B5261", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
-                      {c.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <>
+                <label style={{ ...labelStyle, marginTop: 16 }}>Layout</label>
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div>
+                    <p style={{ margin: "0 0 6px", fontSize: 12.5, color: "#6B7280" }}>Content width</p>
+                    <Seg value={String(f.appearance.contentWidth)}
+                      onChange={v => setAppr({ contentWidth: v === "full" ? "full" : Number(v) })}
+                      options={[{ value: "900", label: "Narrow" }, { value: "1200", label: "Default" }, { value: "1440", label: "Wide" }, { value: "full", label: "Full" }]} />
+                  </div>
+                  <div>
+                    <p style={{ margin: "0 0 6px", fontSize: 12.5, color: "#6B7280" }}>Package columns</p>
+                    <Seg value={String(f.appearance.packageColumns)}
+                      onChange={v => setAppr({ packageColumns: Number(v) })}
+                      options={[{ value: "2", label: "2" }, { value: "3", label: "3" }, { value: "4", label: "4" }]} />
+                  </div>
+                  <div>
+                    <p style={{ margin: "0 0 6px", fontSize: 12.5, color: "#6B7280" }}>Service columns</p>
+                    <Seg value={String(f.appearance.serviceColumns)}
+                      onChange={v => setAppr({ serviceColumns: Number(v) })}
+                      options={[{ value: "2", label: "2" }, { value: "3", label: "3" }, { value: "4", label: "4" }]} />
+                  </div>
+                  <div>
+                    <p style={{ margin: "0 0 6px", fontSize: 12.5, color: "#6B7280" }}>Image ratio</p>
+                    <Seg value={f.appearance.imageRatio}
+                      onChange={v => setAppr({ imageRatio: v })}
+                      options={[{ value: "16/9", label: "16:9" }, { value: "4/3", label: "4:3" }, { value: "1/1", label: "1:1" }, { value: "21/9", label: "21:9" }]} />
+                  </div>
+                  <div>
+                    <p style={{ margin: "0 0 6px", fontSize: 12.5, color: "#6B7280" }}>Image placement</p>
+                    <Seg value={f.appearance.imagePlacement}
+                      onChange={v => setAppr({ imagePlacement: v })}
+                      options={[{ value: "edge", label: "Edge to edge" }, { value: "inset", label: "Inset" }]} />
+                  </div>
+                </div>
+                <label style={{ ...labelStyle, marginTop: 18 }}>Merchandising</label>
+                <Row label="Group services by category"><Toggle on={f.appearance.grouping} onChange={v => setAppr({ grouping: v })} /></Row>
+                <Row label="Show product descriptions"><Toggle on={f.appearance.showDescriptions} onChange={v => setAppr({ showDescriptions: v })} /></Row>
+                <Row label="Show featured badges"><Toggle on={f.appearance.featuredBadges} onChange={v => setAppr({ featuredBadges: v })} /></Row>
+                <Row label="Sticky order summary"><Toggle on={f.appearance.stickySummary} onChange={v => setAppr({ stickySummary: v })} /></Row>
+                <Row label="Responsive mobile layout"><Toggle on={f.appearance.responsiveMobile} onChange={v => setAppr({ responsiveMobile: v })} /></Row>
+                <Row label="Show “Save $X vs à la carte” callout" hint="Highlights package savings on package cards"><Toggle on={f.appearance.showSavings} onChange={v => setAppr({ showSavings: v })} /></Row>
+                <Row label="Show photos on product cards"><Toggle on={f.appearance.showPackageImages} onChange={v => setAppr({ showPackageImages: v })} /></Row>
+                <Row label="Expand services by default" hint="Off = services start collapsed under their categories"><Toggle on={f.appearance.servicesExpanded} onChange={v => setAppr({ servicesExpanded: v })} /></Row>
+              </>
             )}
-          </Stage>
 
-          {/* 4 — Package benefits (complimentary merchandising strip) */}
-          <Stage n={4} optional enabled={f.packageBenefits.enabled} onToggle={v => setBenefits({ enabled: v })}
-            title="Package benefits" badge="Merchandising"
-            desc="Show a “complimentary with every package” strip on the packages screen — below the package grid, above recommended services. Only list perks that genuinely apply to every package on this form. Informational only; it never adds charges, cart items or scheduling.">
+            {/* Package benefits — complimentary merchandising strip (per form) */}
+            <div style={{ marginTop: 20, paddingTop: 18, borderTop: "1px solid #EEF1F4" }}>
+              <Row label="Show a “complimentary with every package” strip" hint="Shown below the package grid, above recommended services. Only list perks that genuinely apply to every package. Informational only — it never adds charges, cart items or scheduling.">
+                <Toggle on={f.packageBenefits.enabled} onChange={v => setBenefits({ enabled: v })} />
+              </Row>
+              {f.packageBenefits.enabled && (
+                <div style={{ marginTop: 12 }}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label style={labelStyle}>Section heading</label>
@@ -448,6 +541,53 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
                 </div>
               </div>
             )}
+                </div>
+              )}
+            </div>
+          </Stage>
+
+          {/* 3 — Property */}
+          <Stage n={3} optional enabled={f.steps.property} onToggle={v => setStep("property", v)}
+            title="Property details" badge="Step"
+            desc="Collect the shoot address and property size before showing services.">
+            <Row label="Require property address" hint="Make the address mandatory to continue">
+              <Toggle on={f.propertyRequired} onChange={v => set({ propertyRequired: v })} />
+            </Row>
+            <Row label="Ask for square footage first" hint="Off = clients see packages right away (as “From $…”); size is still collected on this step">
+              <Toggle on={f.requireSqft} onChange={v => set({ requireSqft: v })} />
+            </Row>
+            <div style={{ marginTop: 14, paddingTop: 6, borderTop: "1px solid #F3F4F6" }}>
+              <InheritField label="Ask for APN / Land Parcel number" hint="Adds an Assessor’s Parcel Number field to the property step" value={f.enableApn} onChange={v => set({ enableApn: v })} globalVal={gEnableApn} />
+              <InheritField label="Require address in a service zone" hint="Blocks booking when the address falls outside your Service Areas" value={f.requireServiceArea} onChange={v => set({ requireServiceArea: v })} globalVal={gRequireZone} />
+            </div>
+          </Stage>
+
+          {/* 4 — Services */}
+          <Stage n={4} title="Services" badge="Always on"
+            desc="What this form sells. Choose the product types to show and, optionally, limit to specific categories.">
+            <label style={labelStyle}>Product types</label>
+            <Row label="Packages"><Toggle on={f.show.packages} onChange={v => setShow("packages", v)} /></Row>
+            <Row label="Services"><Toggle on={f.show.services} onChange={v => setShow("services", v)} /></Row>
+            <Row label="Add-ons"><Toggle on={f.show.addons} onChange={v => setShow("addons", v)} /></Row>
+            <Row label="Retainers"><Toggle on={f.show.retainers} onChange={v => setShow("retainers", v)} /></Row>
+
+            <label style={{ ...labelStyle, marginTop: 16 }}>Category filtering</label>
+            <p style={{ fontSize: 12, color: "#9CA3AF", margin: "0 0 10px" }}>Leave all off to show the whole catalog. Pick one or more and only products tagged with those categories appear (untagged products are hidden).</p>
+            {categories.length === 0 ? (
+              <p style={{ fontSize: 12.5, color: "#9CA3AF", fontStyle: "italic" }}>No categories yet — add them with “Manage categories”, then tag products in the Product Catalog.</p>
+            ) : (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {categories.map(c => {
+                  const on = f.categoryKeys.includes(c.key);
+                  return (
+                    <button key={c.key} type="button" onClick={() => toggleCategory(c.key)}
+                      style={{ minHeight: 38, padding: "0 14px", borderRadius: 99, border: "1px solid", borderColor: on ? ACCENT : "#E9ECF0", background: on ? ACCENT : "#fff", color: on ? "#fff" : "#4B5261", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                      {c.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </Stage>
 
           {/* 5 — Questions */}
@@ -485,7 +625,8 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
           <Stage n={6} optional enabled={f.steps.schedule} onToggle={v => setStep("schedule", v)}
             title="Schedule" badge="Step"
             desc="Let clients pick a date & time. Off = you arrange timing after the request comes in.">
-            <p style={{ margin: 0, fontSize: 12.5, color: "#9CA3AF" }}>Availability, lead time and working days follow your account scheduling rules in Settings → Scheduling &amp; policies.</p>
+            <p style={{ margin: "0 0 4px", fontSize: 12.5, color: "#9CA3AF" }}>Availability, lead time and working days follow your account scheduling rules in Settings → Scheduling &amp; policies.</p>
+            <InheritField label="Require approval for the chosen time" hint="On = the slot is a request you confirm. Off = instant booking at the selected time." value={f.requireScheduleApproval} onChange={v => set({ requireScheduleApproval: v })} globalVal={gSchedApproval} />
           </Stage>
 
           {/* 7 — Checkout */}
@@ -528,10 +669,46 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
             {f.agreement.mode === "custom" && (
               <textarea value={f.agreement.text} onChange={e => set({ agreement: { ...f.agreement, text: e.target.value } })} rows={4} placeholder="Agreement text clients must accept" style={{ ...inputStyle, minHeight: 96, marginTop: 10, resize: "vertical" }} onFocus={focusIn} onBlur={focusOut} />
             )}
+
+            <label style={{ ...labelStyle, marginTop: 18 }}>Reassurance lines</label>
+            <p style={{ fontSize: 12, color: "#9CA3AF", margin: "0 0 10px" }}>Short trust statements shown near the payment button (e.g. “Secure checkout”, “Licensed &amp; insured”). Empty lines are hidden automatically.</p>
+            <Seg value={f.reassurance.mode}
+              onChange={m => setReassurance({ mode: m })}
+              options={[{ value: "inherit", label: "Account default" }, { value: "custom", label: "Customize for this form" }]} />
+            {f.reassurance.mode === "inherit" ? (
+              gTrustBadges.length ? (
+                <ul style={{ margin: "10px 0 0", paddingLeft: 18, color: "#6B7280", fontSize: 12.5 }}>
+                  {gTrustBadges.map((t, i) => <li key={i}>{t}</li>)}
+                </ul>
+              ) : (
+                <p style={{ margin: "10px 0 0", fontSize: 12, color: "#9CA3AF" }}>No account reassurance lines set — nothing is shown.</p>
+              )
+            ) : (
+              <div style={{ marginTop: 10 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {f.reassurance.lines.map((line, i) => (
+                    <div key={i} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <input type="text" value={line} onChange={e => updateReassurance(i, e.target.value)} placeholder="e.g. Secure checkout — cancel anytime" style={{ ...inputStyle, flex: 1, minWidth: 0 }} onFocus={focusIn} onBlur={focusOut} />
+                      <button type="button" onClick={() => removeReassurance(i)} aria-label="Remove line" style={{ width: 44, height: 44, flexShrink: 0, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: "pointer", color: "#DC2626", fontSize: 18 }}>×</button>
+                    </div>
+                  ))}
+                </div>
+                <button type="button" onClick={addReassurance} style={{ marginTop: 10, minHeight: 40, padding: "0 12px", fontSize: 13, fontWeight: 600, color: ACCENT, background: ACCENT_SOFT, border: "none", borderRadius: 9, cursor: "pointer" }}>+ Add line</button>
+              </div>
+            )}
+
+            <label style={{ ...labelStyle, marginTop: 18 }}>Tipping</label>
+            <InheritField label="Offer an optional tip at checkout" hint="Shows a tip selector before payment. Available only when the form collects payment." value={f.tipsEnabled} onChange={v => set({ tipsEnabled: v })} globalVal={gTips} />
           </Stage>
 
-          {/* 8 — Share & embed */}
-          <Stage n={8} last title="Share &amp; embed" badge="Publish"
+          {/* 8 — After booking */}
+          <Stage n={8} title="After booking" badge="Advanced"
+            desc="What happens automatically once a booking comes in through this form.">
+            <InheritField label="Create a listing workspace automatically" hint="On = each new booking opens its own listing workspace right away. Off = promote bookings to listings manually. (Existing manual promotion always stays available.)" value={f.autoConvertToListing} onChange={v => set({ autoConvertToListing: v })} globalVal={gAutoConvert} />
+          </Stage>
+
+          {/* 9 — Share & embed */}
+          <Stage n={9} last title="Share &amp; embed" badge="Publish"
             desc="Where this form lives and how to put it on your site.">
             {savedSlug ? (
               <>
@@ -753,7 +930,6 @@ export default function BookingForms() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(undefined); // undefined=closed, null=new, obj=edit
   const [catsOpen, setCatsOpen] = useState(false);
-  const [apprOpen, setApprOpen] = useState(false);
   const [msg, setMsg] = useState({ text: "", type: "success" });
   const [copiedId, setCopiedId] = useState(null);
   const msgTimer = useRef(null);
@@ -829,19 +1005,6 @@ export default function BookingForms() {
     if (res.ok) { await loadAll(); setCatsOpen(false); flash("Categories saved"); } else { flash("Could not save categories", "error"); }
   }
 
-  // Storefront appearance (bookingConfig.storefront) — tenant-level, applies to
-  // every booking flow for this tenant. Written via a nested dotted-path update
-  // server-side, so other bookingConfig settings are preserved.
-  async function saveStorefront(storefront) {
-    const token = await auth.currentUser.getIdToken();
-    const res = await fetch("/api/dashboard/tenant", {
-      method: "PATCH",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ storefrontAppearance: storefront }),
-    });
-    if (res.ok) { await loadAll(); setApprOpen(false); flash("Appearance saved"); } else { flash("Could not save appearance", "error"); }
-  }
-
   function formUrl(form) { return `${origin}/${tenant?.slug || ""}/book/f/${form.slug}`; }
   function copyLink(form) {
     const url = formUrl(form);
@@ -882,7 +1045,6 @@ export default function BookingForms() {
         </div>
         {isOwnerOrAdmin && (
           <div className="flex items-center gap-2 flex-shrink-0">
-            <button onClick={() => setApprOpen(true)} className={outlineBtn}>Appearance</button>
             <button onClick={() => setCatsOpen(true)} className={outlineBtn}>Manage categories</button>
             <button onClick={() => setEditing(null)}
               className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-lg text-white text-[13px] font-semibold"
@@ -969,13 +1131,10 @@ export default function BookingForms() {
       </p>
 
       {editing !== undefined && (
-        <FormModal form={editing} categories={categories} tenantSlug={tenant?.slug} origin={origin} onSave={saveForm} onClose={() => setEditing(undefined)} />
+        <FormModal form={editing} categories={categories} tenantSlug={tenant?.slug} origin={origin} tenantConfig={tenant?.bookingConfig} onSave={saveForm} onClose={() => setEditing(undefined)} />
       )}
       {catsOpen && (
         <CategoriesModal categories={categories} onSave={saveCategories} onClose={() => setCatsOpen(false)} />
-      )}
-      {apprOpen && (
-        <AppearanceModal storefront={tenant?.bookingConfig?.storefront} onSave={saveStorefront} onClose={() => setApprOpen(false)} />
       )}
     </div>
   );

@@ -2406,7 +2406,7 @@ if (loading) return (
                     {booking.source === "phone" && <span className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full" style={{ background: "#FEF3C7", color: "#92400E", border: "1px solid #FCD34D" }}>Manual / phone</span>}
                   </div>
                   <div className="px-[17px] py-4 space-y-2">
-                    {!booking.depositPaid && catalog?.bookingConfig?.deposit?.type !== "none" && (() => {
+                    {!booking.depositPaid && catalog?.bookingConfig?.deposit?.type !== "none" && catalog?.bookingConfig?.deposit?.type !== "full" && (() => {
                       // Everyone who can receive the deposit request: the primary
                       // client plus any additional agents on the booking, deduped by email.
                       const depAgents = [
