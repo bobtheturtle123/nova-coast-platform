@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
 import { useBookingStore } from "@/store/bookingStore";
 import { BookingPreviewContext } from "@/components/booking/previewContext";
 import TenantBookStep1Client from "@/app/[slug]/book/Step1Client";
@@ -18,11 +18,24 @@ import TenantConfirmationPage from "@/app/[slug]/book/confirmation/page";
 // The parent editor posts the freshly-resolved catalog (from the preview-catalog
 // API, which reuses the exact server resolution) on every config change, so the
 // preview reflects unsaved edits live with zero drift.
-export default function BookingFormPreviewHarness() {
+export default function BookingFormPreviewHarnessPage() {
+  return (
+    <Suspense fallback={null}>
+      <BookingFormPreviewHarness />
+    </Suspense>
+  );
+}
+
+function BookingFormPreviewHarness() {
   const params = useParams();
   const slug = params.slug;
+  const searchParams = useSearchParams();
+  const formSlug = searchParams.get("form");
 
   const [catalog, setCatalog] = useState(null);
+  // True once the parent editor has posted a live (possibly unsaved) catalog, so
+  // the self-fetched baseline never clobbers the live edits afterward.
+  const gotLiveRef = useRef(false);
   const [step, setStep] = useState("services");
   const [sample, setSample] = useState({ squareFootage: 2500, propertyType: "residential" });
 
@@ -36,7 +49,7 @@ export default function BookingFormPreviewHarness() {
       const d = e.data;
       if (!d || d.type !== "kyoria-preview-config") return;
       got = true;
-      if (d.catalog !== undefined) setCatalog(d.catalog);
+      if (d.catalog !== undefined) { setCatalog(d.catalog); gotLiveRef.current = true; }
       if (d.step) setStep(d.step);
       if (d.sample) setSample((prev) => ({ ...prev, ...d.sample }));
     }
@@ -50,6 +63,23 @@ export default function BookingFormPreviewHarness() {
     const stop = setTimeout(() => clearInterval(iv), 8000);
     return () => { window.removeEventListener("message", onMessage); clearInterval(iv); clearTimeout(stop); };
   }, []);
+
+  // Self-sufficient baseline: fetch the public (saved) catalog for this form
+  // directly so the preview ALWAYS renders, even if the parent handshake never
+  // completes (auth hiccup, mount-order race, blocked postMessage). Live unsaved
+  // edits from the editor still override this via postMessage; once a live config
+  // has arrived we never overwrite it with the saved baseline.
+  useEffect(() => {
+    if (!slug) return;
+    let cancelled = false;
+    const fs = formSlug ? `?form=${encodeURIComponent(formSlug)}` : "";
+    fetch(`/api/tenant-public/${slug}/catalog${fs}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d && !cancelled && !gotLiveRef.current) setCatalog((prev) => (gotLiveRef.current ? prev : d)); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, formSlug]);
 
   // Seed the sample property so tier-based pricing resolves in the preview.
   useEffect(() => {

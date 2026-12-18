@@ -722,6 +722,18 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   })();
   const curated = stripExpanded ? curatedPool : curatedPool.slice(0, 3);
 
+  // Canonical deliverable order: position of each service/addon in the catalog.
+  // Used to sort a package's included items so the list keeps a STABLE order when
+  // switching between grouped variants (shared items never jump around — only the
+  // variant-specific ones appear/disappear in place).
+  const includeOrder = (() => {
+    const m = new Map();
+    let i = 0;
+    (services || []).forEach((s) => { if (!m.has(s.id)) m.set(s.id, i++); });
+    (addons || []).forEach((a) => { if (!m.has(a.id)) m.set(a.id, i++); });
+    return m;
+  })();
+
   // "Get more for less" recommendation (§14): when à-la-carte services are picked
   // and no package is selected, suggest the package that includes ALL of them for
   // less than their combined price. Requiring a full superset guarantees no
@@ -792,7 +804,11 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
     const on = packageIds.includes(pk.id);
     const images = getImages(pk);
     const names = pk.includeNames?.length ? pk.includeNames
-      : (pk.includes || []).map((sid) => (services.find((s) => s.id === sid) || addons.find((a) => a.id === sid))?.name).filter(Boolean);
+      : (pk.includes || [])
+          .slice()
+          .sort((a, b) => (includeOrder.get(a) ?? 1e9) - (includeOrder.get(b) ?? 1e9))
+          .map((sid) => (services.find((s) => s.id === sid) || addons.find((a) => a.id === sid))?.name)
+          .filter(Boolean);
     const hasDetails = pk.description || getMedia(pk).length > 0;
     const heading = isGroup ? entry.label : displayName(pk);
     const summary = pk.summary || pk.tagline || (pk.description ? short(pk.description, 120) : "");

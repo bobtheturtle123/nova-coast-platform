@@ -1015,13 +1015,6 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
                 title="Sample square footage (for tier-based pricing)"
                 style={{ width: 92, height: 32, padding: "0 8px", fontSize: 12.5, border: "1px solid #E9ECF0", borderRadius: 8, outline: "none", color: "#0F172A" }} />
               <span style={{ fontSize: 12, color: "#9CA3AF" }}>sqft</span>
-              <select value={sample.propertyType} onChange={e => setSample(s => ({ ...s, propertyType: e.target.value }))}
-                title="Sample property type"
-                style={{ height: 32, padding: "0 8px", fontSize: 12.5, border: "1px solid #E9ECF0", borderRadius: 8, outline: "none", color: "#0F172A", background: "#fff" }}>
-                <option value="residential">Residential</option>
-                <option value="commercial">Commercial</option>
-                <option value="land">Land</option>
-              </select>
             </div>
             {/* Device controls */}
             <div style={{ display: "inline-flex", background: "#F1F5F9", borderRadius: 8, padding: 3, gap: 2 }}>
@@ -1048,7 +1041,7 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
               {tenantSlug ? (
                 <iframe
                   ref={iframeRef}
-                  src={`${origin}/${tenantSlug}/book/preview`}
+                  src={`${origin}/${tenantSlug}/book/preview${savedSlug ? `?form=${encodeURIComponent(savedSlug)}` : ""}`}
                   title="Booking form preview"
                   style={{ width: "100%", height: "100%", border: "none", display: "block" }}
                 />
