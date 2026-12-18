@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { auth } from "@/lib/firebase";
 import { useDashboardPermissions } from "@/lib/dashboardPermissions";
+import BenefitIcon, { BENEFIT_ICONS } from "@/components/booking/BenefitIcon";
 
 /**
  * Booking Forms — tailored public booking flows.
@@ -137,6 +138,39 @@ function ChoiceGroup({ options, value, onChange, cols = 2 }) {
   );
 }
 
+// Icon chooser for a benefit row — a current-icon swatch that opens a grid popover.
+function IconPicker({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    function onDoc(e) { if (ref.current && !ref.current.contains(e.target)) setOpen(false); }
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [open]);
+  return (
+    <div ref={ref} style={{ position: "relative", flexShrink: 0 }}>
+      <button type="button" onClick={() => setOpen(o => !o)} aria-label="Choose icon"
+        style={{ width: 44, height: 44, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", color: ACCENT }}>
+        <BenefitIcon icon={value} size={22} />
+      </button>
+      {open && (
+        <div style={{ position: "absolute", zIndex: 30, top: 48, left: 0, width: 232, padding: 8, background: "#fff", border: "1px solid #E9ECF0", borderRadius: 12, boxShadow: "0 12px 32px rgba(15,23,42,0.16)", display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 4 }}>
+          {BENEFIT_ICONS.map(ic => {
+            const on = ic.key === value;
+            return (
+              <button key={ic.key} type="button" title={ic.label} onClick={() => { onChange(ic.key); setOpen(false); }}
+                style={{ height: 38, borderRadius: 8, border: on ? `1.5px solid ${ACCENT}` : "1px solid transparent", background: on ? ACCENT_SOFT : "transparent", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", color: on ? ACCENT : "#64748B" }}>
+                <BenefitIcon icon={ic.key} size={20} />
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Form editor modal ─────────────────────────────────────────────────────────
 function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
   const [f, setF] = useState(() => ({
@@ -154,10 +188,27 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
     customFields: Array.isArray(form?.customFields) ? form.customFields.map(x => ({ ...x })) : [],
     agreement:    { mode: form?.agreement?.mode || "tenant", text: form?.agreement?.text || "" },
     payment:      { mode: form?.payment?.mode || "default", depositPercent: form?.payment?.depositPercent ?? 50 },
+    // Per-form Complimentary Benefits merchandising. Disabled by default; items
+    // are kept even while disabled so re-enabling needs no re-entry.
+    packageBenefits: {
+      enabled:  form?.packageBenefits?.enabled === true,
+      heading:  form?.packageBenefits?.heading || "",
+      subtitle: form?.packageBenefits?.subtitle || "",
+      items: Array.isArray(form?.packageBenefits?.items)
+        ? form.packageBenefits.items.map(x => ({
+            id: x?.id || newId(),
+            icon: x?.icon || "sparkles",
+            title: x?.title || "",
+            description: x?.description || "",
+          }))
+        : [],
+    },
   }));
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedEmbed, setCopiedEmbed] = useState(false);
+  const [benefitPreview, setBenefitPreview] = useState("desktop");
+  const [dragBenefit, setDragBenefit] = useState(null);
 
   const set = (patch) => setF(prev => ({ ...prev, ...patch }));
   const setShow = (k, v) => setF(prev => ({ ...prev, show: { ...prev.show, [k]: v } }));
@@ -180,6 +231,27 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
   }
   function removeField(id) {
     setF(prev => ({ ...prev, customFields: prev.customFields.filter(x => x.id !== id) }));
+  }
+
+  // ── Package-benefits editor helpers ───────────────────────────────────────
+  const setBenefits = (patch) => setF(prev => ({ ...prev, packageBenefits: { ...prev.packageBenefits, ...patch } }));
+  function addBenefit() {
+    setF(prev => ({ ...prev, packageBenefits: { ...prev.packageBenefits, items: [...prev.packageBenefits.items, { id: newId(), icon: "sparkles", title: "", description: "" }] } }));
+  }
+  function updateBenefit(id, patch) {
+    setF(prev => ({ ...prev, packageBenefits: { ...prev.packageBenefits, items: prev.packageBenefits.items.map(x => x.id === id ? { ...x, ...patch } : x) } }));
+  }
+  function removeBenefit(id) {
+    setF(prev => ({ ...prev, packageBenefits: { ...prev.packageBenefits, items: prev.packageBenefits.items.filter(x => x.id !== id) } }));
+  }
+  function moveBenefit(from, to) {
+    setF(prev => {
+      const items = [...prev.packageBenefits.items];
+      if (from < 0 || to < 0 || from >= items.length || to >= items.length || from === to) return prev;
+      const [m] = items.splice(from, 1);
+      items.splice(to, 0, m);
+      return { ...prev, packageBenefits: { ...prev.packageBenefits, items } };
+    });
   }
 
   async function handleSave() {
@@ -300,8 +372,86 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
             )}
           </Stage>
 
-          {/* 4 — Questions */}
-          <Stage n={4} title="Questions" badge="Optional"
+          {/* 4 — Package benefits (complimentary merchandising strip) */}
+          <Stage n={4} optional enabled={f.packageBenefits.enabled} onToggle={v => setBenefits({ enabled: v })}
+            title="Package benefits" badge="Merchandising"
+            desc="Show a “complimentary with every package” strip on the packages screen — below the package grid, above recommended services. Only list perks that genuinely apply to every package on this form. Informational only; it never adds charges, cart items or scheduling.">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label style={labelStyle}>Section heading</label>
+                <input type="text" value={f.packageBenefits.heading} onChange={e => setBenefits({ heading: e.target.value })} placeholder="Complimentary with every package" style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
+              </div>
+              <div>
+                <label style={labelStyle}>Subtitle <span style={{ color: "#9CA3AF", fontWeight: 400 }}>(optional)</span></label>
+                <input type="text" value={f.packageBenefits.subtitle} onChange={e => setBenefits({ subtitle: e.target.value })} placeholder="More value. Every listing. At no additional cost." style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
+              </div>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "16px 0 10px", gap: 10 }}>
+              <span style={{ fontSize: 12.5, color: "#6B7280" }}>{f.packageBenefits.items.length === 0 ? "No benefits yet." : `${f.packageBenefits.items.length} benefit${f.packageBenefits.items.length === 1 ? "" : "s"}`}</span>
+              <button type="button" onClick={addBenefit} disabled={f.packageBenefits.items.length >= 12}
+                style={{ minHeight: 40, padding: "0 12px", fontSize: 13, fontWeight: 600, color: ACCENT, background: ACCENT_SOFT, border: "none", borderRadius: 9, cursor: f.packageBenefits.items.length >= 12 ? "not-allowed" : "pointer", opacity: f.packageBenefits.items.length >= 12 ? 0.5 : 1 }}>+ Add benefit</button>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {f.packageBenefits.items.map((b, i) => (
+                <div key={b.id}
+                  draggable
+                  onDragStart={() => setDragBenefit(i)}
+                  onDragOver={e => e.preventDefault()}
+                  onDrop={() => { if (dragBenefit !== null) moveBenefit(dragBenefit, i); setDragBenefit(null); }}
+                  onDragEnd={() => setDragBenefit(null)}
+                  style={{ border: "1px solid #E9ECF0", borderRadius: 11, padding: 12, background: dragBenefit === i ? "#F1F5F9" : "#FAFBFC" }}>
+                  <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
+                    <span title="Drag to reorder" style={{ cursor: "grab", color: "#9CA3AF", fontSize: 18, lineHeight: "44px", userSelect: "none", padding: "0 2px" }}>⋮⋮</span>
+                    <IconPicker value={b.icon} onChange={v => updateBenefit(b.id, { icon: v })} />
+                    <input type="text" value={b.title} onChange={e => updateBenefit(b.id, { title: e.target.value })} placeholder="Benefit title" style={{ ...inputStyle, flex: "1 1 160px", minWidth: 0 }} onFocus={focusIn} onBlur={focusOut} />
+                    <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                      <button type="button" onClick={() => moveBenefit(i, i - 1)} disabled={i === 0} aria-label="Move up" style={{ width: 36, height: 44, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: i === 0 ? "not-allowed" : "pointer", color: "#64748B", opacity: i === 0 ? 0.4 : 1 }}>↑</button>
+                      <button type="button" onClick={() => moveBenefit(i, i + 1)} disabled={i === f.packageBenefits.items.length - 1} aria-label="Move down" style={{ width: 36, height: 44, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: i === f.packageBenefits.items.length - 1 ? "not-allowed" : "pointer", color: "#64748B", opacity: i === f.packageBenefits.items.length - 1 ? 0.4 : 1 }}>↓</button>
+                      <button type="button" onClick={() => removeBenefit(b.id)} aria-label="Remove benefit" style={{ width: 44, height: 44, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: "pointer", color: "#DC2626", fontSize: 18 }}>×</button>
+                    </div>
+                  </div>
+                  <input type="text" value={b.description} onChange={e => updateBenefit(b.id, { description: e.target.value })} placeholder="Short description (optional)" style={{ ...inputStyle, marginTop: 8 }} onFocus={focusIn} onBlur={focusOut} />
+                </div>
+              ))}
+            </div>
+
+            {/* Live preview — desktop + mobile */}
+            {f.packageBenefits.items.some(b => b.title || b.description) && (
+              <div style={{ marginTop: 16 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 8 }}>
+                  <label style={{ ...labelStyle, margin: 0 }}>Live preview</label>
+                  <div style={{ display: "inline-flex", background: "#F1F5F9", borderRadius: 8, padding: 3, gap: 3 }}>
+                    {["desktop", "mobile"].map(m => (
+                      <button key={m} type="button" onClick={() => setBenefitPreview(m)}
+                        style={{ border: "none", background: benefitPreview === m ? "#fff" : "transparent", color: benefitPreview === m ? "#0F172A" : "#64748B", fontSize: 12, fontWeight: 600, padding: "5px 12px", borderRadius: 6, cursor: "pointer", textTransform: "capitalize", boxShadow: benefitPreview === m ? "0 1px 2px rgba(0,0,0,0.08)" : "none" }}>{m}</button>
+                    ))}
+                  </div>
+                </div>
+                <div style={{ background: "#F8F9FA", borderRadius: 12, padding: 14, display: "flex", justifyContent: "center" }}>
+                  <div style={{ width: benefitPreview === "mobile" ? 340 : "100%", maxWidth: "100%", background: "#fff", border: "1px solid #E5E7EB", borderRadius: 12, padding: benefitPreview === "mobile" ? 18 : 24 }}>
+                    {f.packageBenefits.heading && <div style={{ fontSize: 16, fontWeight: 600, color: "#111827", textAlign: "center" }}>{f.packageBenefits.heading}</div>}
+                    {f.packageBenefits.subtitle && <div style={{ fontSize: 12.5, color: "#6B7280", textAlign: "center", marginTop: 4 }}>{f.packageBenefits.subtitle}</div>}
+                    <div style={{ display: "grid", gridTemplateColumns: benefitPreview === "mobile" ? "repeat(2,1fr)" : "repeat(3,1fr)", gap: 16, marginTop: 16 }}>
+                      {f.packageBenefits.items.filter(b => b.title || b.description).map(b => (
+                        <div key={b.id} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+                          <span style={{ color: ACCENT, flexShrink: 0, display: "inline-flex", marginTop: 1 }}><BenefitIcon icon={b.icon} size={24} /></span>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 13.5, fontWeight: 600, color: "#111827", lineHeight: 1.3 }}>{b.title}</div>
+                            {b.description && <div style={{ fontSize: 11.5, color: "#6B7280", marginTop: 2, lineHeight: 1.4 }}>{b.description}</div>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </Stage>
+
+          {/* 5 — Questions */}
+          <Stage n={5} title="Questions" badge="Optional"
             desc="Extra intake questions clients answer during booking.">
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, gap: 10 }}>
               <span style={{ fontSize: 12.5, color: "#6B7280" }}>{f.customFields.length === 0 ? "No custom questions yet." : `${f.customFields.length} question${f.customFields.length === 1 ? "" : "s"}`}</span>
@@ -331,15 +481,15 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
             </div>
           </Stage>
 
-          {/* 5 — Schedule */}
-          <Stage n={5} optional enabled={f.steps.schedule} onToggle={v => setStep("schedule", v)}
+          {/* 6 — Schedule */}
+          <Stage n={6} optional enabled={f.steps.schedule} onToggle={v => setStep("schedule", v)}
             title="Schedule" badge="Step"
             desc="Let clients pick a date & time. Off = you arrange timing after the request comes in.">
             <p style={{ margin: 0, fontSize: 12.5, color: "#9CA3AF" }}>Availability, lead time and working days follow your account scheduling rules in Settings → Scheduling &amp; policies.</p>
           </Stage>
 
-          {/* 6 — Checkout */}
-          <Stage n={6} title="Checkout" badge="Always on"
+          {/* 7 — Checkout */}
+          <Stage n={7} title="Checkout" badge="Always on"
             desc="How this form takes payment and which agreement clients accept.">
             <label style={labelStyle}>Payment requirement</label>
             <ChoiceGroup
@@ -380,8 +530,8 @@ function FormModal({ form, categories, tenantSlug, origin, onSave, onClose }) {
             )}
           </Stage>
 
-          {/* 7 — Share & embed */}
-          <Stage n={7} last title="Share &amp; embed" badge="Publish"
+          {/* 8 — Share & embed */}
+          <Stage n={8} last title="Share &amp; embed" badge="Publish"
             desc="Where this form lives and how to put it on your site.">
             {savedSlug ? (
               <>

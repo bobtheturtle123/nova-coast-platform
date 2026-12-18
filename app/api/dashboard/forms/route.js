@@ -1,7 +1,7 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { v4 as uuidv4 } from "uuid";
 import { stripTags } from "@/lib/rateLimit";
-import { toSlug, formSlugTaken, normalizeForm, deepSerialize } from "@/lib/tenants";
+import { toSlug, formSlugTaken, normalizeForm, deepSerialize, BENEFIT_ICON_KEYS } from "@/lib/tenants";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -32,6 +32,24 @@ function sanitizeCustomFields(raw) {
     }
     return field;
   }).filter((f) => f.label);
+}
+
+// Per-form Complimentary Benefits merchandising config. Whitelists/clamps every
+// field; disabled by default; preserves items regardless of the enabled flag.
+function sanitizePackageBenefits(raw) {
+  const b = raw && typeof raw === "object" ? raw : {};
+  const items = Array.isArray(b.items) ? b.items : [];
+  return {
+    enabled: b.enabled === true,
+    heading: stripTags(String(b.heading || "")).slice(0, 120),
+    subtitle: stripTags(String(b.subtitle || "")).slice(0, 200),
+    items: items.slice(0, 12).map((it, i) => ({
+      id: stripTags(String(it?.id || `b${i}`)).slice(0, 40) || `b${i}`,
+      icon: BENEFIT_ICON_KEYS.includes(it?.icon) ? it.icon : "sparkles",
+      title: stripTags(String(it?.title || "")).slice(0, 80),
+      description: stripTags(String(it?.description || "")).slice(0, 160),
+    })).filter((it) => it.title || it.description),
+  };
 }
 
 // Build a stored form doc from a request body. Mirrors normalizeForm's shape but
@@ -71,6 +89,7 @@ function sanitizeForm(body) {
       mode: payMode,
       depositPercent: Math.min(100, Math.max(0, Math.round(Number(body.payment?.depositPercent) || 50))),
     },
+    packageBenefits: sanitizePackageBenefits(body.packageBenefits),
   };
 }
 

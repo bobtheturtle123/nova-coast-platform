@@ -10,6 +10,34 @@ import {
   calculateTenantPrice, calculateDeposit, depositLabel, formatPrice,
 } from "@/lib/catalogUtils";
 import { bookingAnalytics } from "@/lib/bookingAnalytics";
+import BenefitIcon from "@/components/booking/BenefitIcon";
+
+// Per-form "Complimentary with every package" merchandising strip. Informational
+// ONLY — renders nothing unless the form enables it and has at least one benefit
+// with text, so it is fully removed (incl. spacing) when disabled. Never touches
+// cart, pricing, scheduling or fulfillment.
+function BenefitsSection({ config }) {
+  if (!config?.enabled) return null;
+  const items = (config.items || []).filter((b) => b && (b.title || b.description));
+  if (!items.length) return null;
+  return (
+    <section className="benefits" aria-label={config.heading || "Included with every package"}>
+      {config.heading ? <h2 className="bh">{config.heading}</h2> : null}
+      {config.subtitle ? <p className="bsub">{config.subtitle}</p> : null}
+      <div className="bgrid">
+        {items.map((b) => (
+          <div className="bitem" key={b.id}>
+            <span className="bicon"><BenefitIcon icon={b.icon} size={26} /></span>
+            <div>
+              <div className="bt">{b.title}</div>
+              {b.description ? <div className="bd">{b.description}</div> : null}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 // Short, customer-facing display name. Falls back to the official product name
 // used on invoices/orders — `displayName` NEVER replaces `name` anywhere money
@@ -151,16 +179,16 @@ const TIER_LABELS = Object.fromEntries(SQFT_TIERS.map((t) => [t.name, t.label]))
 // at the bottom on every viewport. Package images are config-gated and only ever
 // come from real uploaded media (no hardcoded tenant image map).
 const BKG_CSS = `
-.bkg{ --ink:#181B20; --ink-2:#23262D; --muted:#6B7075; --muted-2:#9CA0A6;
-  --line:#E9E7E1; --line-2:#DEDBD2; --sage-dark:#4A6446; --sage-soft:#ECF1EA;
-  --r:16px; --brand:var(--color-primary,#181B20);
+.bkg{ --ink:#111827; --ink-2:#374151; --muted:#6B7280; --muted-2:#9CA3AF;
+  --line:#EDEFF2; --line-2:#E5E7EB; --sage-dark:#4A6446; --sage-soft:#ECF1EA;
+  --r:12px; --brand:var(--color-primary,#181B20);
   --brand-soft:color-mix(in srgb, var(--brand) 9%, #fff);
-  --shadow:0 1px 2px rgba(24,27,32,0.04),0 6px 20px -12px rgba(24,27,32,0.10);
-  --shadow-lg:0 20px 48px -22px rgba(24,27,32,0.20);
-  color:var(--ink); }
+  --shadow:0 1px 2px rgba(17,24,39,0.04),0 6px 18px -12px rgba(17,24,39,0.10);
+  --shadow-lg:0 18px 44px -22px rgba(17,24,39,0.18);
+  background:#F8F9FA; color:var(--ink); }
 .bkg *{box-sizing:border-box;}
 .bkg .shell{max-width:var(--cw,1200px);margin:0 auto;padding:16px 24px 150px;}
-.bkg .head h1{font-size:30px;font-weight:800;line-height:1.08;letter-spacing:-0.03em;max-width:720px;color:var(--ink);}
+.bkg .head h1{font-size:30px;font-weight:600;line-height:1.1;letter-spacing:-0.02em;max-width:720px;color:var(--ink);}
 .bkg .head p{color:var(--muted);font-size:15px;margin-top:10px;max-width:640px;line-height:1.55;}
 .bkg .backbtn{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--muted);background:none;border:none;cursor:pointer;padding:4px 0;margin-bottom:12px;}
 .bkg .backbtn:hover{color:var(--ink);}
@@ -174,6 +202,18 @@ const BKG_CSS = `
 .bkg .segctl button.on{background:var(--brand);color:#fff;box-shadow:var(--shadow);}
 .bkg .block{margin-top:30px;}
 .bkg .block.first{margin-top:26px;}
+/* Complimentary-benefits merchandising strip (per-form, config-driven). Full
+   width aligned to the grid; purely informational — no cart/price interaction. */
+.bkg .benefits{margin-top:28px;background:#fff;border:1px solid var(--line-2);border-radius:12px;padding:32px;}
+.bkg .benefits .bh{font-size:19px;font-weight:600;letter-spacing:-0.01em;color:var(--ink);text-align:center;line-height:1.2;}
+.bkg .benefits .bsub{font-size:13.5px;color:var(--muted);text-align:center;margin-top:6px;line-height:1.5;}
+.bkg .bgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 30px;margin-top:24px;}
+@media(max-width:860px){ .bkg .bgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 22px;} }
+@media(max-width:400px){ .bkg .bgrid{grid-template-columns:1fr;} }
+.bkg .bitem{display:flex;gap:13px;align-items:flex-start;}
+.bkg .bitem .bicon{flex-shrink:0;color:var(--brand);display:inline-flex;margin-top:1px;}
+.bkg .bitem .bt{font-size:14.5px;font-weight:600;color:var(--ink);line-height:1.3;}
+.bkg .bitem .bd{font-size:12.5px;color:var(--muted);margin-top:3px;line-height:1.45;}
 /* PACKAGES — balanced 2×2 grid (config-driven column count, NOT product count) */
 .bkg .pkgs{display:grid;grid-template-columns:repeat(var(--pkgcols,2),minmax(0,1fr));gap:24px;align-items:stretch;}
 @media(max-width:760px){ .bkg .pkgs{grid-template-columns:1fr;} }
@@ -192,13 +232,15 @@ const BKG_CSS = `
 .bkg .pkg .rec.flat{align-self:flex-start;margin:0 0 12px;color:var(--brand);background:var(--brand-soft);}
 .bkg .pbody{display:flex;flex-direction:column;flex:1;padding:22px 22px 20px;}
 .bkg .phead{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;}
-.bkg .pkg .pn{font-size:22px;font-weight:800;line-height:1.14;letter-spacing:-0.02em;color:var(--ink);}
-.bkg .pkg .pprice{font-size:24px;font-weight:800;letter-spacing:-0.03em;color:var(--ink);white-space:nowrap;line-height:1.1;text-align:right;}
+.bkg .pkg .pn{font-size:22px;font-weight:600;line-height:1.16;letter-spacing:-0.01em;color:var(--ink);}
+/* individual-service cards read one step smaller than package titles (§1) */
+.bkg .svcs .pkg .pn{font-size:18px;}
+.bkg .pkg .pprice{font-size:24px;font-weight:600;letter-spacing:-0.02em;color:var(--ink);white-space:nowrap;line-height:1.1;text-align:right;}
 .bkg .pkg .pprice .ps{display:block;font-size:11px;font-weight:600;color:var(--muted-2);letter-spacing:0;margin-top:2px;}
 .bkg .pkg .tg{font-size:14.5px;color:var(--muted);line-height:1.5;margin-top:9px;}
 .bkg .save{display:inline-flex;font-size:11.5px;font-weight:700;color:var(--sage-dark);background:var(--sage-soft);padding:4px 10px;border-radius:99px;align-self:flex-start;margin:12px 0 0;}
 .bkg .pkg ul{list-style:none;padding:0;margin:16px 0 4px;display:flex;flex-direction:column;gap:9px;}
-.bkg .pkg li{font-size:13.5px;display:flex;gap:9px;color:#3C4046;line-height:1.4;}
+.bkg .pkg li{font-size:14px;display:flex;gap:9px;color:var(--ink-2);line-height:1.45;}
 .bkg .pkg li svg{width:15px;height:15px;flex-shrink:0;margin-top:1px;color:var(--brand);}
 .bkg .pkg .cardspacer{flex:1;min-height:10px;}
 .bkg .cardactions{display:flex;align-items:center;gap:12px;margin-top:16px;}
@@ -386,6 +428,12 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   //  • showRetainers: default TRUE (set false to hide ongoing plans on this form).
   const showPackageImages = bookingConfig.showPackageImages !== false;
   const showRetainers     = bookingConfig.showRetainers !== false;
+
+  // Per-form Complimentary Benefits (merchandising only). Disabled by default;
+  // shown only on the Packages view, below the package grid and above recommended
+  // individual services. Read straight off the normalized form — no tenant-level
+  // fallback and nothing hardcoded per tenant.
+  const packageBenefits = form?.packageBenefits || null;
 
   // Storefront appearance (§1/§2/§15) — config-driven, premium defaults for every
   // tenant. These drive the CSS custom properties below; NOTHING is hardcoded to a
@@ -843,6 +891,10 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
             <div className="pkgs">
               {packageEntries.map((entry) => <PackageCard key={entry.key} entry={entry} />)}
             </div>
+
+            {/* Complimentary benefits — per-form merchandising, below the package
+                grid and above recommended services. Only on the Packages view. */}
+            <BenefitsSection config={packageBenefits} />
 
             {/* Hybrid strip — surface a few individual services alongside the packages */}
             {curated.length > 0 && (
