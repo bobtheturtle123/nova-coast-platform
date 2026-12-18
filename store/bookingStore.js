@@ -83,12 +83,14 @@ export const useBookingStore = create(
       setForm: (formSlug, formConfig) => set({ formSlug: formSlug || null, formConfig: formConfig || null }),
 
       // ─── Setters ──────────────────────────────────────────────
-      // Packages are mutually exclusive: selecting one replaces any other active
-      // package; selecting the active one again clears it. (À la carte services
-      // and add-ons remain multi-select below.)
+      // Packages are multi-select: selecting adds to the booking, selecting an
+      // active one again removes it. (À la carte services and add-ons are
+      // likewise multi-select below.)
       togglePackage: (packageId) =>
         set((state) => ({
-          packageIds: state.packageIds.includes(packageId) ? [] : [packageId],
+          packageIds: state.packageIds.includes(packageId)
+            ? state.packageIds.filter((id) => id !== packageId)
+            : [...state.packageIds, packageId],
         })),
 
       toggleService: (serviceId) =>

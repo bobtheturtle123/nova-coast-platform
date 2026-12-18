@@ -574,14 +574,14 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
     return ala - priceOf(pk);
   }
 
-  // Packages are mutually exclusive (single-select); services/add-ons multi.
+  // Packages are multi-select; services/add-ons multi too.
   function selectPackage(pk) {
     const wasOn = packageIds.includes(pk.id);
     togglePackage(pk.id);
     if (!wasOn) {
       bookingAnalytics.packageSelected({ id: pk.id, amount: priceOf(pk) });
-      // Selecting opens the details panel with this package's upgrade options.
-      openDetails(pk, true);
+      // No popup on add — upgrades/add-ons surface inline in the page flow, and the
+      // Details button remains available for anyone who wants the full panel.
     }
   }
   function selectService(s) {
@@ -788,10 +788,9 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
     const hasDetails = pk.description || getMedia(pk).length > 0 || names.length > 3;
     const heading = isGroup ? entry.label : displayName(pk);
     const summary = pk.summary || pk.tagline || (pk.description ? short(pk.description, 120) : "");
-    // Unified "Add to Booking" model (§9): single-select packages — if another
-    // package is already chosen, this card offers to switch to it.
-    const anotherPkg = packageIds.length > 0 && !on;
-    const addLabel = on ? <>{CHECK}Added</> : anotherPkg ? "Switch Package" : "Add to Booking";
+    // Multi-select packages: each card adds/removes independently. Variants within
+    // a group stay mutually exclusive (swapped below).
+    const addLabel = on ? <>{CHECK}Added</> : "Add to Booking";
     return (
       <div className={`pkg${on ? " on" : ""}`}>
         {anyPkgImages && images[0]
@@ -809,7 +808,10 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
                 <button key={v.id} className={v.id === pk.id ? "on" : ""}
                   onClick={() => {
                     setGroupChoice((g) => ({ ...g, [entry.key]: v.id }));
-                    if (on && !packageIds.includes(v.id)) togglePackage(v.id); // live-swap the selection
+                    if (on && !packageIds.includes(v.id)) {
+                      togglePackage(pk.id); // drop the previously selected variant
+                      togglePackage(v.id);  // select the newly chosen variant
+                    }
                   }}>
                   {optLabel(entry, v)}
                   <span className="vp">{displayPrice(v) || "—"}</span>

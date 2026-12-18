@@ -417,7 +417,13 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
   const [sample, setSample] = useState({ squareFootage: 2500, propertyType: "residential" });
   const [catalog, setCatalog] = useState(null);
   const [previewReady, setPreviewReady] = useState(false);
+  // Track the signed-in user so the preview catalog POST runs once Firebase has
+  // restored auth. Without this the debounced POST can fire before auth.currentUser
+  // exists, bail with no token, and never retry → the preview spins forever.
+  const [authUser, setAuthUser] = useState(() => auth.currentUser);
   const iframeRef = useRef(null);
+
+  useEffect(() => auth.onAuthStateChanged((u) => setAuthUser(u)), []);
 
   // If a disabled step is selected, fall back to the entry step.
   useEffect(() => {
@@ -503,7 +509,7 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
     let cancelled = false;
     const t = setTimeout(async () => {
       try {
-        const token = await auth.currentUser?.getIdToken();
+        const token = await (authUser || auth.currentUser)?.getIdToken();
         if (!token || !tenantSlug) return;
         const res = await fetch(`/api/tenant-public/${tenantSlug}/catalog/preview`, {
           method: "POST",
@@ -517,7 +523,7 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
     }, 300);
     return () => { cancelled = true; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fJson, tenantSlug]);
+  }, [fJson, tenantSlug, authUser]);
 
   // Handshake: the harness posts "ready" on mount; resend config on every change.
   useEffect(() => {
