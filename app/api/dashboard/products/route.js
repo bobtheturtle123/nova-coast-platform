@@ -179,6 +179,12 @@ function sanitizeItem(body, type) {
     base.includes     = Array.isArray(body.includes)
       ? body.includes.map((s) => stripTags(String(s)).slice(0, 100))
       : [];
+    // Storefront variant grouping: packages sharing a group key merge into one
+    // card with a variant selector. Presentation only — never alters pricing or
+    // which product a booking resolves to.
+    base.group       = stripTags(String(body.group       || "")).slice(0, 60);
+    base.groupLabel  = stripTags(String(body.groupLabel  || "")).slice(0, 80);
+    base.optionLabel = stripTags(String(body.optionLabel || "")).slice(0, 60);
   }
 
   // Add-on specific
