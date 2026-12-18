@@ -1,4 +1,5 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
+import { resolveQcScope } from "@/lib/qcScope";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -6,7 +7,7 @@ async function getCtx(req) {
   try {
     const decoded = await adminAuth.verifyIdToken(auth);
     if (!decoded.tenantId) return null;
-    return { tenantId: decoded.tenantId, uid: decoded.uid, email: decoded.email, memberId: decoded.memberId };
+    return { tenantId: decoded.tenantId, uid: decoded.uid, email: decoded.email, memberId: decoded.memberId, role: decoded.role };
   } catch { return null; }
 }
 
@@ -35,7 +36,12 @@ export async function GET(req) {
   const member = await findMemberDoc(ctx);
   if (!member) return Response.json({ member: null, isOwner: true });
 
-  return Response.json({ member });
+  // QC isolation: when the tenant is in "assign" mode and this member is a QC
+  // (and not owner/admin), the dashboard nav hides everything except their
+  // assigned listings/bookings/schedule.
+  const qc = await resolveQcScope(ctx);
+
+  return Response.json({ member, qcRestricted: qc.restrict, isQc: qc.isQc, qcMode: qc.qcMode });
 }
 
 const VALID_PREF_KEYS = ["readAvailability", "writeBookings", "syncBlocks"];

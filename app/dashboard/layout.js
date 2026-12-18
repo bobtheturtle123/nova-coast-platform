@@ -159,6 +159,7 @@ export default function DashboardLayout({ children }) {
   const [user,               setUser]              = useState(undefined);
   const [userRole,           setUserRole]           = useState("owner");
   const [permissions,        setPermissions]        = useState(null);
+  const [qcRestricted,       setQcRestricted]       = useState(false);
   const [tenantName,         setTenantName]         = useState("");
   const [tenantLogo,         setTenantLogo]         = useState("");
   const [sidebarOpen,        setSidebarOpen]        = useState(false);
@@ -310,6 +311,9 @@ export default function DashboardLayout({ children }) {
         .then((d) => {
           if (d.member?.permissions) setPermissions(d.member.permissions);
           else setPermissions({});
+          // A restricted QC (assign-mode, flagged isQc, not owner/admin) sees only
+          // their assigned work — hide every nav item except their core pages.
+          setQcRestricted(d.qcRestricted === true);
         })
         .catch(() => {})
     );
@@ -386,12 +390,23 @@ export default function DashboardLayout({ children }) {
         {NAV.map((item) => {
           const isOwner = userRole === "owner" || userRole === "admin";
           const hasTeamPage = isOwner || !!permissions?.canManageTeam;
+          // Restricted QC isolation: only their assigned Listings / Bookings,
+          // their schedule, and Help. Everything else (Overview, Customers,
+          // Team, Reports, Settings, Billing, etc.) is hidden so two QCs can
+          // never see each other or the rest of the business.
+          if (qcRestricted) {
+            const QC_ALLOWED = ["/dashboard/listings", "/dashboard/bookings", "/dashboard/calendar", "/dashboard/help"];
+            // Force-show only the QC's allowed pages, bypassing role permKeys —
+            // a QC may not carry canViewListings/canCreateBookings as a role perm.
+            if (!QC_ALLOWED.includes(item.href)) return null;
+          } else {
+            if (item.ownerOnly && !isOwner) return null;
+            // "My Schedule" is only for restricted members (photographers) — anyone
+            // with the Team & Schedule page uses that instead.
+            if (item.restrictedOnly && hasTeamPage) return null;
+            if (item.permKey && !isOwner && !permissions?.[item.permKey]) return null;
+          }
           if (item.demoHidden && isDemo()) return null;
-          if (item.ownerOnly && !isOwner) return null;
-          // "My Schedule" is only for restricted members (photographers) — anyone
-          // with the Team & Schedule page uses that instead.
-          if (item.restrictedOnly && hasTeamPage) return null;
-          if (item.permKey && !isOwner && !permissions?.[item.permKey]) return null;
           const active = isActive(item);
           // Public guide pages open in a new tab so the user keeps their place.
           if (item.external) {

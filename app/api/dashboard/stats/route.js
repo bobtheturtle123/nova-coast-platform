@@ -1,4 +1,5 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
+import { resolveQcScope } from "@/lib/qcScope";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -6,13 +7,19 @@ async function getCtx(req) {
   try {
     const decoded = await adminAuth.verifyIdToken(auth);
     if (!decoded.tenantId) return null;
-    return { tenantId: decoded.tenantId };
+    return { tenantId: decoded.tenantId, role: decoded.role || "owner", memberId: decoded.memberId || null, uid: decoded.uid, email: decoded.email };
   } catch { return null; }
 }
 
 export async function GET(req) {
   const ctx = await getCtx(req);
   if (!ctx) return Response.json({ error: "Unauthorized" }, { status: 401 });
+
+  // QC isolation: restricted QCs never see tenant-wide revenue/stats.
+  const qc = await resolveQcScope(ctx);
+  if (qc.restrict) {
+    return Response.json({ qcRestricted: true });
+  }
 
   const bookingsRef = adminDb
     .collection("tenants").doc(ctx.tenantId)

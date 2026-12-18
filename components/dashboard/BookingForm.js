@@ -221,12 +221,16 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
     photographerPhone:       init.photographerPhone       || "",
     photographerTbd:         isEdit ? (!init.photographerId && !init.photographerName) : false,
     additionalPhotographers: init.additionalPhotographers || [],
+    qcId:                    init.qcId                    || "",
+    qcName:                  init.qcName                  || "",
+    qcEmail:                 init.qcEmail                 || "",
     sendNotification:        true,
     workflowStatus:          init.workflowStatus          || (isEdit ? "booked" : "booked"),
   });
 
   const [catalog,       setCatalog]       = useState({ packages: [], services: [], addons: [], retainers: [], pricingConfig: null });
   const [team,          setTeam]          = useState([]);
+  const [qcMembers,     setQcMembers]     = useState([]);
   const [timeBlocks,    setTimeBlocks]    = useState([]);
   const [bookings,      setBookings]      = useState([]);
   const [agents,        setAgents]        = useState([]);
@@ -355,6 +359,8 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
           });
         }
         setTeam(shooters);
+        // QC reviewers available to assign (any role may be flagged isQc).
+        setQcMembers((teamData.members || []).filter((m) => m.isQc === true && m.active !== false));
         setTimeBlocks(blocks.blocks || []);
         setBookings((list.listings || []).filter((b) => b.id !== bookingId));
         setAgents(agentsData.agents || []);
@@ -778,6 +784,12 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
       setError("This customer isn't in your system yet. Save them as a customer first, then create the booking.");
       return;
     }
+    // QC assignment is required when the account is in "assign" mode and at
+    // least one QC reviewer exists to pick from.
+    if (catalog?.bookingConfig?.qcMode === "assign" && qcMembers.length > 0 && !form.qcId) {
+      setError("Please assign a Quality Control (QC) reviewer to this booking.");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -817,6 +829,9 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
             photographerName:        form.photographerName,
             photographerPhone:       form.photographerPhone,
             additionalPhotographers: form.additionalPhotographers,
+            qcId:                    form.qcId   || null,
+            qcName:                  form.qcName || "",
+            qcEmail:                 form.qcEmail || "",
             // When checked, the API emails the client a booking-update summary.
             sendNotification:        form.sendNotification,
           }),
@@ -1539,6 +1554,52 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
                 </p>
               )}
             </div>
+
+            {/* QC assignment — only when the account is in "assign" mode */}
+            {catalog?.bookingConfig?.qcMode === "assign" && (
+              <div className="card">
+                <div className="flex items-center justify-between mb-1">
+                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Assign Quality Control (QC)</p>
+                  <span className="text-[11px] text-red-500 font-semibold">Required</span>
+                </div>
+                <p className="text-xs text-gray-400 mb-3">
+                  The assigned QC is notified of this booking and is the only QC who can see this listing.
+                </p>
+                {qcMembers.length === 0 ? (
+                  <p className="text-xs text-gray-400">
+                    No QC reviewers yet. Mark a team member as a QC on the{" "}
+                    <Link href="/dashboard/team" className="text-[#3486cf] underline">Team page →</Link>
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {qcMembers.map((m) => {
+                      const selected = form.qcId === m.id;
+                      return (
+                        <div key={m.id}
+                          onClick={() => setForm((f) => (
+                            selected
+                              ? { ...f, qcId: "", qcName: "", qcEmail: "" }
+                              : { ...f, qcId: m.id, qcName: m.name || "", qcEmail: m.email || "" }
+                          ))}
+                          className={`flex items-center gap-2.5 p-2.5 rounded-lg border transition-all cursor-pointer ${
+                            selected ? "border-[#3486cf] bg-[#3486cf]/5" : "border-gray-200 hover:border-[#3486cf]/40"
+                          }`}>
+                          <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0"
+                            style={{ background: m.color || "#3486cf" }}>
+                            {(m.name?.[0] || "Q").toUpperCase()}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-[#0F172A] truncate">{m.name || "QC"}</p>
+                            <p className="text-xs text-gray-400 truncate">{m.email || ""}</p>
+                          </div>
+                          {selected && <span className="text-[#3486cf] text-[11px] font-semibold flex-shrink-0">✓ Selected</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Optional — Notes (collapsible, beneath Schedule) */}
             <details className="card">

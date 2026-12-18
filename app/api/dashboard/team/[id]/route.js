@@ -55,6 +55,8 @@ export async function PATCH(req, { params }) {
     photoUrl:      typeof body.photoUrl === "string" ? body.photoUrl.slice(0, 500) : "",
     // Email this member whenever a new order comes in (e.g. a QC manager).
     notifyOnNewBooking: !!body.notifyOnNewBooking,
+    // QC (Quality Control) reviewer flag — drives booking assignment + isolation.
+    isQc: !!body.isQc,
   };
 
   // Only overwrite permissions when the caller explicitly sends them
@@ -162,6 +164,8 @@ export async function PATCH(req, { params }) {
       calendarToken:updatedData.calendarToken || null,
       googleCalendar:updatedData.googleCalendar || {},
       calendarPrefs: updatedData.calendarPrefs  || {},
+      notifyOnNewBooking: updatedData.notifyOnNewBooking || false,
+      isQc:         updatedData.isQc || false,
     },
   });
 }

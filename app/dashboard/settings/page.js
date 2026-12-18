@@ -871,6 +871,9 @@ export default function SettingsPage() {
   const [requireAgentPortal,      setRequireAgentPortal]      = useState(false);
   // Pre-service tipping on checkout. Default OFF; a studio opts in per tenant.
   const [tipsEnabled,             setTipsEnabled]             = useState(false);
+  // QC assignment mode: "notify_all" (every QC notified, no isolation) or
+  // "assign" (a QC is assigned per booking and only sees their own work).
+  const [qcMode,                  setQcMode]                  = useState("notify_all");
   const [savingBooking, setSavingBooking] = useState(false);
 
   // Global job cost rates
@@ -1318,6 +1321,7 @@ export default function SettingsPage() {
           if (bc.allowRevisionRequests !== undefined) setAllowRevisionRequests(bc.allowRevisionRequests);
           if (bc.requireScheduleApproval !== undefined) setRequireScheduleApproval(bc.requireScheduleApproval);
           if (bc.tipsEnabled !== undefined) setTipsEnabled(bc.tipsEnabled === true);
+          if (bc.qcMode === "assign" || bc.qcMode === "notify_all") setQcMode(bc.qcMode);
           if (bc.requireAgentPortal !== undefined) setRequireAgentPortal(bc.requireAgentPortal);
           if (bc.serviceAgreement) {
             setServiceAgreementEnabled(bc.serviceAgreement.enabled || false);
@@ -1636,6 +1640,7 @@ export default function SettingsPage() {
       requireScheduleApproval,
       requireAgentPortal,
       tipsEnabled,
+      qcMode,
       serviceAgreement: { enabled: serviceAgreementEnabled, text: serviceAgreementText },
       terms:        termsText,
       privacy:      privacyText,
@@ -2577,6 +2582,29 @@ export default function SettingsPage() {
               ))}
             </div>
           )}
+        </div>
+
+        {/* Quality Control (QC) assignment */}
+        <div className="pt-4 border-t border-gray-100 mt-2">
+          <h3 className="text-sm font-semibold text-[#0F172A] mb-1">Quality Control (QC)</h3>
+          <p className="field-help mb-3">
+            Choose how Quality Control reviewers are handled when a new booking is created. Mark a team member as a QC on the
+            <strong> Team</strong> page.
+          </p>
+          <div className="choices2">
+            <button type="button" onClick={() => setQcMode("notify_all")}
+              className={`choice ${qcMode === "notify_all" ? "on" : ""}`}>
+              <span className="pick">{qcMode === "notify_all" && <span style={{width:8,height:8,borderRadius:"50%",background:"#3486cf",display:"block"}} />}</span>
+              <span className="ct">Notify all QCs</span>
+              <span className="cs">Every QC is emailed about every new booking and can see all listings and bookings their role allows. No assignment step.</span>
+            </button>
+            <button type="button" onClick={() => setQcMode("assign")}
+              className={`choice ${qcMode === "assign" ? "on" : ""}`}>
+              <span className="pick">{qcMode === "assign" && <span style={{width:8,height:8,borderRadius:"50%",background:"#3486cf",display:"block"}} />}</span>
+              <span className="ct">Assign a QC to each booking</span>
+              <span className="cs">You pick a QC when creating a booking; only that QC is notified. Each QC sees <strong>only</strong> the listings and bookings assigned to them — never other QCs&apos; work. Unassigned bookings stay visible to owners and admins only.</span>
+            </button>
+          </div>
         </div>
 
         {/* Per-form customization shortcut */}
