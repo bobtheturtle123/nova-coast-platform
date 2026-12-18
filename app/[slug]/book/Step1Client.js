@@ -459,7 +459,7 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   const showDescriptions  = sf.showDescriptions !== false;  // §2 product description display
   const featuredBadges    = sf.featuredBadges !== false;    // §2 featured badges
   const stickySummary     = sf.stickySummary !== false;     // §2 sticky booking summary
-  const responsiveMobile  = sf.responsiveMobile !== false;  // §2 responsive mobile layouts
+  const responsiveMobile  = true;  // §2 responsive mobile layout is always on (not configurable)
   const insetImages       = sf.imagePlacement === "inset";  // §2 edge-to-edge vs inset
   // Root classes gate the behavioural toggles; CSS below keys off them so NOTHING
   // is hardcoded per tenant — an unset config renders the premium defaults.

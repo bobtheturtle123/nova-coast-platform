@@ -231,21 +231,50 @@ function VisualWidth({ value, onChange, options }) {
 // Icon chooser for a benefit row — a current-icon swatch that opens a grid popover.
 function IconPicker({ value, onChange }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState(null);
   const ref = useRef(null);
+  const btnRef = useRef(null);
+  const popRef = useRef(null);
+  // The editor's left rail scrolls (overflow:auto), which would clip an
+  // absolutely-positioned popover. Anchor it to the viewport with position:fixed,
+  // computed from the trigger's rect, so the icon grid is never hidden.
+  const place = () => {
+    const el = btnRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const W = 232, H = 188;
+    let left = r.left;
+    let top = r.bottom + 4;
+    if (left + W > window.innerWidth - 8) left = Math.max(8, window.innerWidth - 8 - W);
+    if (top + H > window.innerHeight - 8) top = Math.max(8, r.top - 4 - H); // flip above if no room below
+    setPos({ left, top });
+  };
   useEffect(() => {
     if (!open) return;
-    function onDoc(e) { if (ref.current && !ref.current.contains(e.target)) setOpen(false); }
+    place();
+    function onDoc(e) {
+      if (ref.current && ref.current.contains(e.target)) return;
+      if (popRef.current && popRef.current.contains(e.target)) return;
+      setOpen(false);
+    }
+    function onScrollResize() { place(); }
     document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    window.addEventListener("resize", onScrollResize);
+    window.addEventListener("scroll", onScrollResize, true);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      window.removeEventListener("resize", onScrollResize);
+      window.removeEventListener("scroll", onScrollResize, true);
+    };
   }, [open]);
   return (
     <div ref={ref} style={{ position: "relative", flexShrink: 0 }}>
-      <button type="button" onClick={() => setOpen(o => !o)} aria-label="Choose icon"
+      <button ref={btnRef} type="button" onClick={() => setOpen(o => !o)} aria-label="Choose icon"
         style={{ width: 44, height: 44, border: "1px solid #E9ECF0", background: "#fff", borderRadius: 10, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", color: ACCENT }}>
         <BenefitIcon icon={value} size={22} />
       </button>
-      {open && (
-        <div style={{ position: "absolute", zIndex: 30, top: 48, left: 0, width: 232, padding: 8, background: "#fff", border: "1px solid #E9ECF0", borderRadius: 12, boxShadow: "0 12px 32px rgba(15,23,42,0.16)", display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 4 }}>
+      {open && pos && (
+        <div ref={popRef} style={{ position: "fixed", zIndex: 1000, top: pos.top, left: pos.left, width: 232, padding: 8, background: "#fff", border: "1px solid #E9ECF0", borderRadius: 12, boxShadow: "0 12px 32px rgba(15,23,42,0.16)", display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 4 }}>
           {BENEFIT_ICONS.map(ic => {
             const on = ic.key === value;
             return (
@@ -323,7 +352,7 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
         showDescriptions: a.showDescriptions  !== false,
         featuredBadges:   a.featuredBadges     !== false,
         stickySummary:    a.stickySummary      !== false,
-        responsiveMobile: a.responsiveMobile   !== false,
+        responsiveMobile: true,
         showSavings:       a.showSavings        !== false,
         showPackageImages: a.showPackageImages  !== false,
         servicesExpanded:  a.servicesExpanded   === true,
@@ -678,7 +707,6 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
                   <Row label="Show product descriptions"><Toggle on={f.appearance.showDescriptions} onChange={v => setAppr({ showDescriptions: v })} /></Row>
                   <Row label="Show featured badges"><Toggle on={f.appearance.featuredBadges} onChange={v => setAppr({ featuredBadges: v })} /></Row>
                   <Row label="Sticky order summary"><Toggle on={f.appearance.stickySummary} onChange={v => setAppr({ stickySummary: v })} /></Row>
-                  <Row label="Responsive mobile layout"><Toggle on={f.appearance.responsiveMobile} onChange={v => setAppr({ responsiveMobile: v })} /></Row>
                   <Row label="Show “Save $X vs à la carte” callout" hint="Highlights package savings on package cards"><Toggle on={f.appearance.showSavings} onChange={v => setAppr({ showSavings: v })} /></Row>
                   <Row label="Show photos on product cards"><Toggle on={f.appearance.showPackageImages} onChange={v => setAppr({ showPackageImages: v })} /></Row>
                   <Row label="Expand services by default" hint="Off = services start collapsed under their categories"><Toggle on={f.appearance.servicesExpanded} onChange={v => setAppr({ servicesExpanded: v })} /></Row>
