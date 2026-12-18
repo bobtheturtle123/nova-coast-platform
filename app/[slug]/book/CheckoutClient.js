@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useRouter, useParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import { loadStripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { useBookingStore } from "@/store/bookingStore";
+import { useBookingNav, useBookingPreview } from "@/components/booking/previewContext";
 import StepProgress from "@/components/booking/StepProgress";
 import {
   depositLabel, getItemPrice, getSqftTier, calculateTenantPrice, formatPrice, roundMoney,
@@ -78,12 +79,14 @@ function formatPhone(raw) {
 // ─── Checkout (Stage 4) — merges the former Review + Payment steps ─────────────
 export default function CheckoutClient() {
   const params = useParams();
-  const router = useRouter();
+  const router = useBookingNav();
+  const preview = useBookingPreview();
+  const isPreview = !!preview?.enabled;
   const store  = useBookingStore();
 
   const {
     pricing, packageIds, serviceIds, addonIds, retainerIds, itemOptions,
-    address, unit, city, state, zip, lat, lng, squareFootage, propertyType, notes,
+    address, unit, city, state, zip, lat, lng, squareFootage, propertyType, notes, apn,
     preferredDate, preferredTime, preferredTimeSpecific, twilightTime, travelFee,
     clientName, clientEmail, clientPhone, customFields,
     photographerId, promoCode, promoId, discount, tenantId, tenantName,
@@ -170,16 +173,19 @@ export default function CheckoutClient() {
     let active = true;
     async function loadAndPrice() {
       try {
-        const [catalogRes, travelRes] = await Promise.all([
-          fetch(`/api/tenant-public/${params.slug}/catalog${formSlug ? `?form=${encodeURIComponent(formSlug)}` : ""}`).then((r) => r.json()),
-          address && zip
-            ? fetch(`/api/${params.slug}/travel-fee`, {
+        // Preview: use the editor-supplied catalog and no travel-fee network call.
+        const catalogRes = isPreview
+          ? preview.catalog
+          : await fetch(`/api/tenant-public/${params.slug}/catalog${formSlug ? `?form=${encodeURIComponent(formSlug)}` : ""}`).then((r) => r.json());
+        const travelRes = isPreview
+          ? { travelFee: 0 }
+          : address && zip
+            ? await fetch(`/api/${params.slug}/travel-fee`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ address: fullAddress, lat, lng }),
               }).then((r) => r.json()).catch(() => ({ travelFee: 0 }))
-            : Promise.resolve({ travelFee: 0 }),
-        ]);
+            : { travelFee: 0 };
         if (!active) return;
         setCatalog(catalogRes);
         const fee = travelRes?.travelFee ?? 0;
@@ -198,11 +204,11 @@ export default function CheckoutClient() {
     loadAndPrice();
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isPreview, preview?.catalog]);
 
   // begin_checkout once pricing is ready.
   useEffect(() => {
-    if (!beginFiredRef.current && pricing && !loading) {
+    if (!beginFiredRef.current && pricing && !loading && !isPreview) {
       beginFiredRef.current = true;
       bookingAnalytics.beginCheckout({
         tenantId,
@@ -220,6 +226,7 @@ export default function CheckoutClient() {
   const handleEmailBlur = useCallback(async () => {
     const email = (clientEmail || "").trim();
     if (!email.includes("@")) return;
+    if (isPreview) return; // no CRM / agent lookups in preview (§8)
 
     fetch(`/api/${params.slug}/partner-discount`, {
       method: "POST",
@@ -245,10 +252,11 @@ export default function CheckoutClient() {
     } catch {
       setLookupState("new");
     }
-  }, [clientEmail, clientName, clientPhone, params.slug, setClientInfo, pricing?.subtotal]);
+  }, [clientEmail, clientName, clientPhone, params.slug, setClientInfo, pricing?.subtotal, isPreview]);
 
   async function applyPromo() {
     if (!promoInput.trim()) return;
+    if (isPreview) { setPromoMsg({ text: "Promo codes are validated at checkout — disabled in preview.", ok: true }); return; }
     setPromoLoading(true); setPromoMsg(null);
     try {
       // Priced cart items let the server scope a product-restricted code to the
@@ -289,6 +297,14 @@ export default function CheckoutClient() {
   }
 
   async function initPayment() {
+    // Preview mode: NEVER create a booking, payment intent, invoice, workspace or
+    // notification. Surface a harmless notice and walk to the confirmation preview
+    // so the editor can see the final screen (§8).
+    if (isPreview) {
+      setInitError(null);
+      router.push(`/${params.slug}/book/confirmation`);
+      return;
+    }
     const hasTerms     = !!catalog?.bookingConfig?.terms;
     const hasAgreement = agreementEnabled;
     const valid = validate();
@@ -309,7 +325,7 @@ export default function CheckoutClient() {
         body: JSON.stringify({
           packageIds, packageId: packageIds?.[0] ?? null, serviceIds, addonIds, retainerIds, itemOptions,
           formSlug: formSlug || null,
-          address, unit, city, state, zip, squareFootage, propertyType, notes,
+          address, unit, city, state, zip, squareFootage, propertyType, notes, apn,
           preferredDate, preferredTime, preferredTimeSpecific, twilightTime,
           clientName, clientEmail, clientPhone,
           travelFee, pricing,

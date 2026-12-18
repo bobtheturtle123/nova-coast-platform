@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useBookingStore } from "@/store/bookingStore";
+import { useBookingNav, useBookingPreview } from "@/components/booking/previewContext";
 import StepProgress from "@/components/booking/StepProgress";
 import { RichText, stripMarkdown } from "@/components/RichText";
 import {
@@ -367,7 +367,9 @@ const BACK  = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeW
 const INFO  = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 16v-4M12 8h.01" /></svg>;
 
 export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenantName, catalog: catalogProp = null, form: formProp = null }) {
-  const router = useRouter();
+  const router = useBookingNav();
+  const preview = useBookingPreview();
+  const isPreview = !!preview?.enabled;
   const store = useBookingStore();
   const {
     packageIds, serviceIds, addonIds, retainerIds, squareFootage, travelFee,
@@ -392,7 +394,9 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
     if (isEntry) {
       setTenant(slugProp, tenantId, tenantName);
       setForm(formProp?.slug || null, formProp || null);
-      bookingAnalytics.bookingStarted({ tenantId, form: formProp?.slug || null });
+      // No analytics writes in preview — a form-builder preview must never look
+      // like a real booking start (§8).
+      if (!isPreview) bookingAnalytics.bookingStarted({ tenantId, form: formProp?.slug || null });
       return;
     }
     const fs = store.formSlug;
@@ -402,6 +406,13 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
       .catch(() => {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // In preview, the editor re-resolves the catalog on every config change and
+  // feeds it back as a new prop. Keep local state in sync so the preview reflects
+  // unsaved edits live (§2) without remounting (preserves scroll + selections).
+  useEffect(() => {
+    if (isPreview && catalogProp) setCatalog(catalogProp);
+  }, [isPreview, catalogProp]);
 
   const form = isEntry ? formProp : (catalog?.form || store.formConfig || null);
 

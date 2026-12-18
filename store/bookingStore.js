@@ -33,6 +33,7 @@ const INITIAL_STATE = {
   squareFootage: "",
   propertyType:  "residential",
   notes:         "",
+  apn:           "", // optional Assessor's Parcel Number (shown only when the form enables it)
 
   // Step 4 — Pricing
   travelFee:  0,

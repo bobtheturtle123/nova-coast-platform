@@ -46,7 +46,7 @@ export async function POST(req, { params }) {
     const {
       packageIds: rawPkgIds, packageId: rawPkgId, serviceIds, addonIds, retainerIds,
       itemOptions: rawItemOptions,
-      address, city, state, zip, squareFootage, propertyType, notes,
+      address, city, state, zip, squareFootage, propertyType, notes, apn,
       preferredDate, preferredTime, preferredTimeSpecific, twilightTime,
       clientName, clientEmail, clientPhone, smsConsent,
       travelFee, tipAmount: rawTip, payFull, customFields,
@@ -373,6 +373,7 @@ export async function POST(req, { params }) {
         squareFootage: squareFootage ? Number(squareFootage) : null,
         propertyType:  propertyType || "residential",
         notes:         notes || "",
+        apn:           apn || "",
 
         packageId:  packageId  || null,
         packageIds: packageIds || [],

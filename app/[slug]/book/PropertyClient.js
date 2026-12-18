@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { useBookingStore } from "@/store/bookingStore";
+import { useBookingNav, useBookingPreview } from "@/components/booking/previewContext";
 import StepProgress from "@/components/booking/StepProgress";
 import PlacesAutocomplete from "@/components/PlacesAutocomplete";
 import { getMeasurementUnitLabel } from "@/lib/catalogUtils";
@@ -21,13 +21,19 @@ const PROPERTY_TYPES = [
 // address is chosen (or the customer opts into manual entry) the full address
 // fields reveal, pre-filled and editable. No account required.
 export default function PropertyClient({ slug, tenantId, tenantName, catalog, form = null }) {
-  const router = useRouter();
+  const router = useBookingNav();
+  const preview = useBookingPreview();
+  const isPreview = !!preview?.enabled;
   const {
-    address, unit, city, state, zip, squareFootage, propertyType, notes,
+    address, unit, city, state, zip, squareFootage, propertyType, notes, apn,
     lat, lng,
     setProperty, customFields, setCustomFields, setServiceZone,
     setTenant, setForm, nextStep,
   } = useBookingStore();
+
+  // §5 — the form's APN toggle actually controls an optional parcel field here.
+  // Enabled → show it; disabled → it isn't rendered or collected at all.
+  const showApn = !!catalog?.bookingConfig?.enableApn;
 
   const [configFields,       setConfigFields]       = useState([]);
   const [fieldValues,        setFieldValues]        = useState(customFields || {});
@@ -50,7 +56,7 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
   useEffect(() => {
     setTenant(slug, tenantId, tenantName);
     setForm(form?.slug || null, form || null);
-    bookingAnalytics.bookingStarted({ tenantId, form: form?.slug || null });
+    if (!isPreview) bookingAnalytics.bookingStarted({ tenantId, form: form?.slug || null });
 
     if (Array.isArray(form?.customFields) && form.customFields.length) {
       setConfigFields(form.customFields);
@@ -121,6 +127,10 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
 
   async function handleContinue() {
     if (!isValid) return;
+
+    // Preview mode: never hit the network or log analytics — just advance the
+    // preview step so the editor can walk through the flow (§8).
+    if (isPreview) { router.push(nextStep("property")); return; }
 
     if (requireServiceArea && addressRequired) {
       setChecking(true);
@@ -297,6 +307,18 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
               )}
             </div>
           ))}
+
+          {detailsOpen && showApn && (
+            <div>
+              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
+                APN / Land Parcel number <span className="text-gray-400 font-normal ml-1">(optional)</span>
+              </label>
+              <input name="apn" value={apn || ""} onChange={handleChange}
+                placeholder="Assessor's Parcel Number"
+                className="input-field" />
+              <p className="text-xs text-gray-400 mt-1">Helpful for land &amp; lot listings — leave blank if you don&apos;t have it.</p>
+            </div>
+          )}
 
           {detailsOpen && shownFields.notes && (
             <div>
