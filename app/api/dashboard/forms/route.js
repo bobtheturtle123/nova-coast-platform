@@ -82,6 +82,20 @@ function sanitizeAppearance(raw) {
   };
 }
 
+// Per-form Property Preparation Guide link (After Booking). Only an http(s) URL is
+// accepted; anything else disables the guide. Enabled requires a valid URL.
+function sanitizePrepGuide(raw) {
+  const g = raw && typeof raw === "object" ? raw : {};
+  let url = stripTags(String(g.url || "")).trim().slice(0, 2000);
+  if (url && !/^https?:\/\//i.test(url)) url = "";
+  return {
+    enabled: g.enabled === true && !!url,
+    url,
+    label: stripTags(String(g.label || "")).slice(0, 80).trim(),
+    description: stripTags(String(g.description || "")).slice(0, 300).trim(),
+  };
+}
+
 // Per-form checkout reassurance lines.
 function sanitizeReassurance(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
@@ -138,6 +152,7 @@ function sanitizeForm(body) {
     autoConvertToListing:    triBool(body.autoConvertToListing),
     tipsEnabled:             triBool(body.tipsEnabled),
     reassurance:             sanitizeReassurance(body.reassurance),
+    prepGuide:               sanitizePrepGuide(body.prepGuide),
   };
 }
 

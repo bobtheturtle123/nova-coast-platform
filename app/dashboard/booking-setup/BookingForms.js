@@ -381,6 +381,14 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
           }))
         : [],
     },
+    // Optional property-preparation guide shown after booking (confirmation page
+    // + customer email). Disabled by default; only surfaced when a URL is set.
+    prepGuide: {
+      enabled:     form?.prepGuide?.enabled === true,
+      url:         form?.prepGuide?.url || "",
+      label:       form?.prepGuide?.label || "",
+      description: form?.prepGuide?.description || "",
+    },
   }), [form]);
 
   const [f, setF] = useState(initial);
@@ -491,6 +499,7 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
 
   // Reassurance-line helpers.
   const setReassurance = (patch) => setF(prev => ({ ...prev, reassurance: { ...prev.reassurance, ...patch } }));
+  const setPrepGuide = (patch) => setF(prev => ({ ...prev, prepGuide: { ...prev.prepGuide, ...patch } }));
   function addReassurance() { setReassurance({ lines: [...f.reassurance.lines, ""] }); }
   function updateReassurance(i, val) { setReassurance({ lines: f.reassurance.lines.map((x, n) => n === i ? val : x) }); }
   function removeReassurance(i) { setReassurance({ lines: f.reassurance.lines.filter((_, n) => n !== i) }); }
@@ -976,6 +985,37 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
                 <p style={{ margin: 0, fontSize: 12.5, color: "#6B7280", lineHeight: 1.5 }}>
                   After a successful booking, clients see the confirmation screen with their summary and next steps. Preview it on the right. The messaging follows your account confirmation &amp; notification settings in Settings.
                 </p>
+              </Section>
+              <Section title="Property preparation guide" badge={f.prepGuide.enabled ? "On" : undefined} open={openSection === "prepguide"} onToggle={() => openSub("prepguide", "confirmation")}>
+                <p style={{ margin: "0 0 10px", fontSize: 12.5, color: "#6B7280", lineHeight: 1.5 }}>
+                  Optionally give clients a link (PDF or web page) that helps them get the property camera-ready. Shown on the confirmation page and in the customer confirmation email only when enabled.
+                </p>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, padding: "11px 0", borderBottom: "1px solid #F3F4F6" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <p style={{ margin: 0, fontSize: 13.5, fontWeight: 500, color: "#0F172A" }}>Show a property preparation guide after booking</p>
+                    <p style={{ margin: "2px 0 0", fontSize: 12, color: "#9CA3AF" }}>Clients see a button linking to the guide you provide below.</p>
+                  </div>
+                  <Toggle on={f.prepGuide.enabled} onChange={v => setPrepGuide({ enabled: v })} />
+                </div>
+                {f.prepGuide.enabled && (
+                  <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+                    <label style={{ display: "block" }}>
+                      <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 4 }}>Guide link (PDF or URL)</span>
+                      <input type="url" value={f.prepGuide.url} onChange={e => setPrepGuide({ url: e.target.value })} placeholder="https://…" style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
+                    </label>
+                    <label style={{ display: "block" }}>
+                      <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 4 }}>Button label (optional)</span>
+                      <input type="text" value={f.prepGuide.label} onChange={e => setPrepGuide({ label: e.target.value })} placeholder="View Property Preparation Guide" style={inputStyle} onFocus={focusIn} onBlur={focusOut} />
+                    </label>
+                    <label style={{ display: "block" }}>
+                      <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 4 }}>Short description (optional)</span>
+                      <textarea value={f.prepGuide.description} onChange={e => setPrepGuide({ description: e.target.value })} rows={2} placeholder="A quick checklist to get your property photo-ready." style={{ ...inputStyle, minHeight: 60, resize: "vertical" }} onFocus={focusIn} onBlur={focusOut} />
+                    </label>
+                    {!/^https?:\/\//i.test(f.prepGuide.url.trim()) && f.prepGuide.url.trim() && (
+                      <p style={{ margin: 0, fontSize: 12, color: "#DC2626" }}>Enter a full URL starting with http:// or https://</p>
+                    )}
+                  </div>
+                )}
               </Section>
               <Section title="Post-booking automation" badge="Advanced" open={openSection === "postbooking"} onToggle={() => openSub("postbooking", "checkout")}>
                 <BoolField label="Create a listing workspace automatically" hint="On = each new booking opens its own listing workspace right away. Off = promote bookings to listings manually. (Existing manual promotion always stays available.)" value={f.autoConvertToListing} onChange={v => set({ autoConvertToListing: v })} globalVal={gAutoConvert} />
