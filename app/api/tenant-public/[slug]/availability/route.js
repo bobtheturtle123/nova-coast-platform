@@ -1,6 +1,7 @@
 import { getTenantBySlug } from "@/lib/tenants";
 import { adminDb } from "@/lib/firebase-admin";
 import { rateLimit } from "@/lib/rateLimit";
+import { resolveTenantTimezone } from "@/lib/timezone";
 
 /**
  * GET /api/tenant-public/[slug]/availability?date=YYYY-MM-DD
@@ -42,33 +43,48 @@ export async function GET(req, { params }) {
   // Build all candidate slots within business hours
   const allSlots = buildSlots(start, end, intervalMin);
 
+  // The studio's local timezone. Business-hours slots are naive local
+  // wall-clock ("HH:MM"), so Google-synced busy windows (stored as UTC ISO
+  // instants) must be converted into THIS zone before comparing — otherwise
+  // a 5pm local busy block (e.g. 01:00Z) would never line up with the 17:00
+  // slot, and would even be filed under the wrong UTC date.
+  const tenantTz = resolveTenantTimezone(tenant);
+
   // ── Check admin time blocks (always, regardless of mode) ─────────────────
+  // Widen the query by ±1 day: a block that falls on `date` in local time can
+  // carry a UTC-derived startDate/endDate that lands on the neighbouring day,
+  // so a same-day-only filter would miss it. We re-check true local coverage
+  // per block below.
+  const dayBefore = shiftDate(date, -1);
+  const dayAfter  = shiftDate(date, 1);
+
   const blocksSnap = await adminDb
     .collection("tenants")
     .doc(tenant.id)
     .collection("timeBlocks")
-    .where("startDate", "<=", date)
+    .where("startDate", "<=", dayAfter)
     .get();
 
-  const dayBlocks = blocksSnap.docs
+  const candidateBlocks = blocksSnap.docs
     .map((d) => d.data())
-    .filter((b) => !b.endDate || b.endDate >= date);
+    .filter((b) => !b.endDate || b.endDate >= dayBefore);
 
-  // Any full-day block → no slots at all
-  if (dayBlocks.some((b) => !b.startTime || !b.endTime)) {
-    return Response.json({ slots: [] });
-  }
+  // Any full-day block whose (local) date range covers this day → no slots.
+  const fullDayCoversDate = candidateBlocks.some((b) => {
+    if (b.startTime && b.endTime) return false; // timed, handled below
+    const sd = String(b.startDate || "").slice(0, 10);
+    const ed = String(b.endDate || b.startDate || "").slice(0, 10);
+    return sd && sd <= date && ed >= date;
+  });
+  if (fullDayCoversDate) return Response.json({ slots: [] });
 
-  // Time-ranged blocks: build blocked windows to subtract from slots.
-  // startTime/endTime may be "HH:MM" (manual quick blocks) OR full ISO
-  // datetime strings (Google-synced busy windows + admin timed blocks).
-  const timedBlocks = dayBlocks
+  // Time-ranged blocks: build blocked windows (minutes-of-day on `date`) to
+  // subtract from slots. startTime/endTime may be "HH:MM" (manual quick
+  // blocks) OR full ISO datetime strings (Google-synced busy windows + admin
+  // timed blocks).
+  const timedBlocks = candidateBlocks
     .filter((b) => b.startTime && b.endTime)
-    .map((b) => {
-      const start = blockTimeToMinutes(b.startTime, date);
-      const end   = blockTimeToMinutes(b.endTime, date, true);
-      return start === null || end === null ? null : { start, end };
-    })
+    .map((b) => blockWindowForDate(b, date, tenantTz))
     .filter(Boolean);
 
   if (mode === "slots") {
@@ -144,44 +160,70 @@ function timeToMinutes(t) {
   return (h || 0) * 60 + (m || 0);
 }
 
-/**
- * Convert a timeBlock start/end value to minutes-of-day for the requested
- * `date`. Handles two stored formats:
- *   - "HH:MM"               → manual quick blocks (local time-of-day)
- *   - full ISO datetime     → Google-synced busy windows + admin timed blocks
- * UTC hours/minutes are used for ISO values to stay consistent with the
- * dashboard team-availability route. For ISO windows that span across the
- * requested day, the portion on `date` is clamped to the day's edges
- * (start→00:00, end→end-of-day) so multi-hour/overnight busy blocks still
- * subtract correctly.
- *
- * @param {string} val   the stored startTime/endTime
- * @param {string} date  requested day "YYYY-MM-DD"
- * @param {boolean} isEnd whether this is the end bound (affects clamping)
- */
-function blockTimeToMinutes(val, date, isEnd = false) {
-  if (!val || typeof val !== "string") return null;
+// Shift a "YYYY-MM-DD" date by whole days without timezone drift.
+function shiftDate(date, days) {
+  const [y, m, d] = String(date).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
 
-  // Plain "HH:MM" quick block
-  if (/^\d{1,2}:\d{2}$/.test(val)) return timeToMinutes(val);
-
-  // ISO datetime
-  const d = new Date(val);
+// Local calendar date ("YYYY-MM-DD") + minutes-of-day for an instant, as seen
+// in `tz`. Used to map UTC busy instants onto the studio's local slot grid.
+function zonedParts(instant, tz) {
+  const d = instant instanceof Date ? instant : new Date(instant);
   if (isNaN(d.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: false,
+    }).formatToParts(d).reduce((o, p) => { o[p.type] = p.value; return o; }, {});
+    let hour = parseInt(parts.hour, 10);
+    if (hour === 24) hour = 0; // some runtimes emit "24" for midnight
+    const minute = parseInt(parts.minute, 10);
+    return {
+      date: `${parts.year}-${parts.month}-${parts.day}`,
+      minutes: (hour || 0) * 60 + (minute || 0),
+    };
+  } catch {
+    return null;
+  }
+}
 
-  const blockDate = d.toISOString().slice(0, 10);
-  if (blockDate === date) {
-    return d.getUTCHours() * 60 + d.getUTCMinutes();
+/**
+ * Resolve a timed block to its blocked window (minutes-of-day) on the
+ * requested local `date`, or null if it doesn't touch that day.
+ * Two stored formats:
+ *   - "HH:MM"           → manual quick blocks; naive local, apply across the
+ *                         block's own startDate..endDate range.
+ *   - full ISO datetime → Google-synced + admin timed blocks; convert the UTC
+ *                         instant into the studio's local zone first.
+ * Windows spanning across `date` are clamped to the day's edges (00:00 /
+ * end-of-day) so multi-hour and overnight busy blocks still subtract.
+ */
+function blockWindowForDate(b, date, tz) {
+  const startVal = b.startTime;
+  const endVal   = b.endTime;
+
+  // "HH:MM" manual quick block — applies on its own local date range.
+  if (/^\d{1,2}:\d{2}$/.test(startVal)) {
+    const sd = String(b.startDate || "").slice(0, 10);
+    const ed = String(b.endDate || b.startDate || "").slice(0, 10);
+    if (!sd || date < sd || date > ed) return null;
+    const s = timeToMinutes(startVal);
+    const e = timeToMinutes(endVal);
+    return e > s ? { start: s, end: e } : null;
   }
-  if (blockDate < date) {
-    // Block began (or, for end bound, ends) before this day.
-    // A start before today → busy from the day's start; an end before
-    // today means it doesn't touch today at all.
-    return isEnd ? null : 0;
-  }
-  // blockDate > date: start after today doesn't touch today; an end after
-  // today → busy through the whole day.
-  return isEnd ? 24 * 60 : null;
+
+  // ISO datetime → zoned to the studio timezone.
+  const s = zonedParts(startVal, tz);
+  const e = zonedParts(endVal, tz);
+  if (!s || !e) return null;
+  if (s.date > date) return null; // starts after this day
+  if (e.date < date) return null; // ends before this day
+  const start = s.date < date ? 0 : s.minutes;
+  const end   = e.date > date ? 24 * 60 : e.minutes;
+  return end > start ? { start, end } : null;
 }
 
 function minutesToTime(min) {

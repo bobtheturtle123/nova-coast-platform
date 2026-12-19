@@ -20,15 +20,19 @@ function buildCalendar(year, month) {
 }
 
 function formatTime12(t) {
-  if (!t) return "";
+  if (!t || typeof t !== "string") return "";
   const [hStr, mStr] = t.split(":");
   let h = parseInt(hStr, 10);
+  if (Number.isNaN(h)) return ""; // not a valid "HH:MM" (e.g. a stale "morning")
   const m = mStr || "00";
   const ampm = h >= 12 ? "PM" : "AM";
   if (h > 12) h -= 12;
   if (h === 0) h = 12;
   return `${h}:${m} ${ampm}`;
 }
+
+// A valid clock time the slot grid can offer/select.
+const isClockTime = (t) => typeof t === "string" && /^\d{1,2}:\d{2}$/.test(t);
 
 function minutesToTime(min) {
   const h = Math.floor(min / 60);
@@ -228,6 +232,15 @@ export default function TenantSchedulePage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isTwilightBooking, preferredDate, lat, lng]);
 
+  // A legacy/persisted preferredTime from the old preference flow (e.g.
+  // "morning") isn't a real clock slot — clear it so it never renders as
+  // "NaN:00 AM" or lets the user continue without picking an available time.
+  useEffect(() => {
+    if (preferredTime && !isClockTime(preferredTime)) {
+      setSchedule({ preferredTime: "" });
+    }
+  }, [preferredTime, setSchedule]);
+
   useEffect(() => {
     if (!preferredDate) { setSlots(null); return; }
     setSlotsLoading(true);
@@ -287,7 +300,7 @@ export default function TenantSchedulePage() {
   const allRequiredFilled = requiredCustom.every((f) => String(fieldValues[f.id] ?? "").trim());
 
   const canContinue =
-    preferredDate && preferredTime &&
+    preferredDate && isClockTime(preferredTime) &&
     (!isTwilightBooking || !!twilightTime) &&
     allRequiredFilled;
   const photographers = catalog?.photographers || [];
@@ -314,12 +327,14 @@ export default function TenantSchedulePage() {
   // Sticky-bar summary + contextual guidance when incomplete.
   const summaryParts = [];
   if (formattedDate) summaryParts.push(formattedDate);
-  if (preferredTime) summaryParts.push(formatTime12(preferredTime) + (isTwilightBooking ? " daytime" : ""));
+  if (isClockTime(preferredTime)) summaryParts.push(formatTime12(preferredTime) + (isTwilightBooking ? " daytime" : ""));
   if (isTwilightBooking && twilightTime) summaryParts.push("Twilight " + formatTime12(twilightTime));
 
   let guidance = "";
-  if (!preferredDate) guidance = "Select a date and time to continue.";
-  else if (!preferredTime) guidance = "Pick an available time.";
+  // No date yet: the bold title already reads "Select a date and time", so we
+  // don't repeat it in the sub-line.
+  if (!preferredDate) guidance = "";
+  else if (!isClockTime(preferredTime)) guidance = "Pick an available time.";
   else if (isTwilightBooking && !twilightTime) guidance = "Choose your twilight start time.";
   else if (!allRequiredFilled) guidance = "Answer the required questions to continue.";
 
