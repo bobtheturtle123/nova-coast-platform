@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { auth } from "@/lib/firebase";
@@ -1978,6 +1978,8 @@ export default function TeamPage() {
   const [timeBlocks,    setTimeBlocks]    = useState([]);
   const [showBlockModal,    setShowBlockModal]    = useState(false);
   const [resyncing,         setResyncing]         = useState(false);
+  const [syncing,           setSyncing]           = useState(false);
+  const [syncResult,        setSyncResult]        = useState(null); // null | "ok" | "error"
 
   async function resyncCalendar() {
     setResyncing(true);
@@ -2059,6 +2061,7 @@ export default function TeamPage() {
         addons:   adnData.items || [],
       });
       setTimeBlocks(blocksData.blocks || []);
+      lastDataRefreshRef.current = Date.now();
       setLoading(false);
     }
     load();
@@ -2121,6 +2124,27 @@ export default function TeamPage() {
     };
   }, []);
 
+  // Auto-refresh when the operator returns to the tab (or re-focuses the window)
+  // if the on-screen data is more than 5 minutes stale. This is a cheap
+  // Firestore re-read (tenant + members + blocks), NOT a forced Google sync, so
+  // it won't burn Google API quota or hit the per-calendar rate limit. Deduped
+  // via lastDataRefreshRef so rapid focus/blur cycles don't re-fetch.
+  useEffect(() => {
+    if (isDemo()) return;
+    const STALE_MS = 5 * 60 * 1000;
+    const maybeRefresh = () => {
+      if (document.visibilityState === "hidden") return;
+      if (Date.now() - (lastDataRefreshRef.current || 0) < STALE_MS) return;
+      refreshData();
+    };
+    document.addEventListener("visibilitychange", maybeRefresh);
+    window.addEventListener("focus", maybeRefresh);
+    return () => {
+      document.removeEventListener("visibilitychange", maybeRefresh);
+      window.removeEventListener("focus", maybeRefresh);
+    };
+  }, []);
+
   async function saveMember(form) {
     const token = await getToken();
     try {
@@ -2158,6 +2182,85 @@ export default function TeamPage() {
       const data = await res.json();
       if (res.ok) setTenant(data.tenant || null);
     } catch { /* non-fatal */ }
+  }
+
+  // Cheap re-read of tenant + members + busy blocks (NO forced Google sync).
+  // Used by the focus/visibility auto-refresh when the on-screen data is stale,
+  // and after a manual "Sync now" so freshly-synced state appears immediately.
+  const lastDataRefreshRef = useRef(0);
+  async function refreshData() {
+    try {
+      const token = await getToken();
+      const [tenantRes, teamRes, blocksRes] = await Promise.all([
+        fetch("/api/dashboard/tenant",      { headers: { Authorization: `Bearer ${token}` } }),
+        fetch("/api/dashboard/team",        { headers: { Authorization: `Bearer ${token}` } }),
+        fetch("/api/dashboard/team/blocks", { headers: { Authorization: `Bearer ${token}` } }),
+      ]);
+      const [tenantData, teamData, blocksData] = await Promise.all([
+        tenantRes.json().catch(() => ({})),
+        teamRes.json().catch(() => ({})),
+        blocksRes.json().catch(() => ({})),
+      ]);
+      if (tenantRes.ok) setTenant(tenantData.tenant || null);
+      if (teamRes.ok)   setMembers(teamData.members || []);
+      if (blocksRes.ok) setTimeBlocks(blocksData.blocks || []);
+      lastDataRefreshRef.current = Date.now();
+    } catch { /* non-fatal */ }
+  }
+
+  // Manual "Sync now": force a fresh Google Calendar pull for every connected
+  // calendar (owner + members), then re-read the on-screen data so Last Synced
+  // and busy blocks update. Surfaces the server's per-calendar rate limit
+  // (max 5/hour) and any sync failure as an error state. Guarded against
+  // double-clicks via syncInFlightRef.
+  const syncInFlightRef = useRef(false);
+  async function syncNow() {
+    if (syncInFlightRef.current || isDemo()) return;
+    syncInFlightRef.current = true;
+    setSyncing(true);
+    setSyncResult(null);
+    try {
+      const token = await getToken();
+      const res = await fetch("/api/dashboard/team/google-connected", { headers: { Authorization: `Bearer ${token}` } });
+      const { ids } = res.ok ? await res.json().catch(() => ({ ids: [] })) : { ids: [] };
+      if (!ids?.length) {
+        setSyncResult("error");
+        toast("No Google Calendar is connected.", "error");
+        return;
+      }
+      const results = await Promise.allSettled(ids.map((memberId) =>
+        fetch("/api/dashboard/team/google-sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ memberId }),
+        }).then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))
+      ));
+      // Pull fresh tenant/members/blocks so lastSynced + busy blocks update.
+      await refreshData();
+      window.dispatchEvent(new CustomEvent("kyoria:blocks-updated"));
+      const rateLimited = results.some((r) => r.status === "fulfilled" && r.value?.status === 429);
+      const failed = results.filter((r) => r.status === "rejected" || !r.value?.ok);
+      if (failed.length) {
+        setSyncResult("error");
+        const firstErr = failed.find((r) => r.status === "fulfilled")?.value?.data?.error;
+        toast(
+          rateLimited
+            ? "Sync limit reached (max 5/hour per calendar). Please try again later."
+            : (firstErr || "Some calendars couldn't be synced."),
+          "error",
+        );
+      } else {
+        setSyncResult("ok");
+        toast("Calendars synced.");
+        setTimeout(() => setSyncResult((s) => (s === "ok" ? null : s)), 3000);
+      }
+    } catch {
+      setSyncResult("error");
+      toast("Sync failed. Please try again.", "error");
+    } finally {
+      setSyncing(false);
+      syncInFlightRef.current = false;
+    }
   }
 
   async function deleteMember() {
@@ -2420,21 +2523,47 @@ export default function TeamPage() {
         : `${MONTHS[weekDates[0].getMonth()].slice(0, 3)} ${weekDates[0].getDate()} – ${MONTHS[weekDates[6].getMonth()].slice(0, 3)} ${weekDates[6].getDate()}`)
     : "";
 
-  // Latest Google Calendar sync across the owner + any connected team members,
-  // for the subtle "Last synced" indicator on the calendar toolbar.
-  const anyCalendarConnected = !!tenant?.ownerGoogleCalendar?.refreshToken
-    || members.some((m) => m.googleCalendar?.refreshToken);
-  const lastCalendarSync = (() => {
-    const times = [];
+  // Per-calendar Google sync status for the "Last synced" indicator. Reporting
+  // only the single most-recent sync across everyone can hide a calendar that
+  // stopped syncing (disconnected token, repeated failures), so we track each
+  // connected calendar and surface a warning when ANY is stale or never synced.
+  const calendarStatus = (() => {
+    // With a 15-minute sync cron, a calendar that hasn't synced in 45 min
+    // (3 missed cycles) is treated as stale / needing attention.
+    const STALE_MS = 45 * 60 * 1000;
+    const now = Date.now();
+    const cals = [];
     const og = tenant?.ownerGoogleCalendar;
-    if (og?.refreshToken && og?.lastSynced) times.push(new Date(og.lastSynced).getTime());
+    if (og?.refreshToken) {
+      const t = og.lastSynced ? new Date(og.lastSynced).getTime() : null;
+      cals.push({ label: "Your calendar", lastSynced: t && !isNaN(t) ? t : null });
+    }
     members.forEach((m) => {
       const g = m.googleCalendar;
-      if (g?.refreshToken && g?.lastSynced) times.push(new Date(g.lastSynced).getTime());
+      if (g?.refreshToken) {
+        const t = g.lastSynced ? new Date(g.lastSynced).getTime() : null;
+        cals.push({ label: m.name || m.email || "Team member", lastSynced: t && !isNaN(t) ? t : null });
+      }
     });
-    const valid = times.filter((t) => !isNaN(t));
-    return valid.length ? new Date(Math.max(...valid)) : null;
+    const connected = cals.length;
+    const synced = cals.filter((c) => c.lastSynced != null);
+    const neverCount = cals.filter((c) => c.lastSynced == null).length;
+    const staleCount = synced.filter((c) => now - c.lastSynced > STALE_MS).length;
+    const freshest = synced.length ? new Date(Math.max(...synced.map((c) => c.lastSynced))) : null;
+    const oldest   = synced.length ? new Date(Math.min(...synced.map((c) => c.lastSynced))) : null;
+    const needsAttention = neverCount > 0 || staleCount > 0;
+    return { connected, cals, neverCount, staleCount, freshest, oldest, needsAttention };
   })();
+  const anyCalendarConnected = calendarStatus.connected > 0;
+  // Backward-compatible alias used by the indicators below (oldest connected
+  // calendar drives the age shown, so a lagging one isn't masked by a fresh one).
+  const lastCalendarSync = calendarStatus.oldest || calendarStatus.freshest;
+  // Hover detail: one line per connected calendar with its own last-sync age.
+  const calendarStatusTitle = calendarStatus.connected
+    ? calendarStatus.cals
+        .map((c) => `${c.label}: ${c.lastSynced ? "synced " + formatRelTime(new Date(c.lastSynced)) : "not yet synced"}`)
+        .join("\n")
+    : "No Google Calendar connected";
 
   // In availability views hide inactive photographers; the member list still shows all
   const activeMembers = members.filter((m) => m.active !== false);
@@ -2842,9 +2971,24 @@ export default function TeamPage() {
                 <span className="font-semibold" style={{ color: "#3486cf" }}>· ${weekRevenue.toLocaleString()}</span>
               )}
               {anyCalendarConnected && (
-                <span className="text-[11px] text-gray-400 ml-auto whitespace-nowrap"
-                  title={lastCalendarSync ? `Google Calendar last synced ${lastCalendarSync.toLocaleString()}` : "Awaiting first sync"}>
-                  {lastCalendarSync ? `Synced ${formatRelTime(lastCalendarSync)}` : "Not yet synced"}
+                <span className="ml-auto flex items-center gap-1 whitespace-nowrap" title={calendarStatusTitle}>
+                  {calendarStatus.needsAttention && (
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2.2" className="flex-shrink-0">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+                    </svg>
+                  )}
+                  <span className={`text-[11px] ${calendarStatus.needsAttention ? "text-amber-600 font-medium" : "text-gray-400"}`}>
+                    {lastCalendarSync ? `Synced ${formatRelTime(lastCalendarSync)}` : "Not yet synced"}
+                  </span>
+                  <button type="button" onClick={syncNow} disabled={syncing}
+                    title="Sync Google Calendars now"
+                    className="p-0.5 rounded hover:bg-gray-100 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                    style={{ color: syncResult === "error" ? "#dc2626" : syncResult === "ok" ? "#16a34a" : "#3486cf" }}>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+                      className={syncing ? "animate-spin" : ""}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h5M20 20v-5h-5M19 9a7.5 7.5 0 0 0-13.3-2.7L4 9m0 6a7.5 7.5 0 0 0 13.3 2.7L20 15" />
+                    </svg>
+                  </button>
                 </span>
               )}
             </div>
@@ -2972,14 +3116,31 @@ export default function TeamPage() {
             </div>
             <div className="flex items-center gap-3">
               {anyCalendarConnected && (
-                <span className="flex items-center gap-1.5 text-[11px] text-gray-400 whitespace-nowrap"
-                  title={lastCalendarSync
-                    ? `Google Calendar last synced ${lastCalendarSync.toLocaleString()}`
-                    : "Google Calendar connected — awaiting first sync"}>
-                  <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                  </svg>
-                  {lastCalendarSync ? `Synced ${formatRelTime(lastCalendarSync)}` : "Not yet synced"}
+                <span className="flex items-center gap-1.5 text-[11px] whitespace-nowrap" title={calendarStatusTitle}>
+                  {calendarStatus.needsAttention ? (
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2.2" className="flex-shrink-0">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+                    </svg>
+                  ) : (
+                    <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" className="text-gray-400">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                  )}
+                  <span className={calendarStatus.needsAttention ? "text-amber-600 font-medium" : "text-gray-400"}>
+                    {lastCalendarSync ? `Synced ${formatRelTime(lastCalendarSync)}` : "Not yet synced"}
+                    {calendarStatus.needsAttention && calendarStatus.connected > 1
+                      ? ` · ${calendarStatus.neverCount + calendarStatus.staleCount} of ${calendarStatus.connected} need attention`
+                      : ""}
+                  </span>
+                  <button type="button" onClick={syncNow} disabled={syncing}
+                    title="Sync Google Calendars now"
+                    className="p-0.5 rounded hover:bg-gray-100 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                    style={{ color: syncResult === "error" ? "#dc2626" : syncResult === "ok" ? "#16a34a" : "#3486cf" }}>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+                      className={syncing ? "animate-spin" : ""}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h5M20 20v-5h-5M19 9a7.5 7.5 0 0 0-13.3-2.7L4 9m0 6a7.5 7.5 0 0 0 13.3 2.7L20 15" />
+                    </svg>
+                  </button>
                 </span>
               )}
               <div className="seg">

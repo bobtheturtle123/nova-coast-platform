@@ -1,7 +1,14 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { v4 as uuidv4 } from "uuid";
+import crypto from "crypto";
 
 export const dynamic = "force-dynamic";
+
+// Stable, content-derived id for a synced busy block. The same (member, start,
+// end) always hashes to the same doc id, so an unchanged busy window keeps its
+// doc across syncs — no needless delete + recreate (saves Firestore writes).
+function blockId(memberId, start, end) {
+  return "g_" + crypto.createHash("sha1").update(`${memberId}|${start}|${end}`).digest("hex").slice(0, 32);
+}
 
 function isAllDayBusy(start, end) {
   return (
@@ -55,21 +62,22 @@ async function syncMember({ tenantId, memberId, gcal, updateTokenFn }) {
 
   const blocksRef = adminDb.collection("tenants").doc(tenantId).collection("timeBlocks");
   const existing  = await blocksRef.where("memberId", "==", memberId).where("source", "==", "google").get();
+  const existingIds = new Set(existing.docs.map((d) => d.id));
 
-  const batch = adminDb.batch();
-  existing.docs.forEach((d) => batch.delete(d.ref));
-
+  // Build the desired set of blocks (content-addressed). Diff against what's
+  // already stored so unchanged busy windows aren't rewritten every sync.
+  const desired = new Map();
   for (const interval of busy) {
     const start = new Date(interval.start);
     const end   = new Date(interval.end);
     if ((end - start) / 60000 < 15) continue;
 
     const allDay    = isAllDayBusy(start, end);
-    const id        = uuidv4();
+    const id        = blockId(memberId, interval.start, interval.end);
     const startDate = start.toISOString().slice(0, 10);
     const endDate   = allDay ? new Date(end - 1).toISOString().slice(0, 10) : end.toISOString().slice(0, 10);
 
-    batch.set(blocksRef.doc(id), {
+    desired.set(id, {
       id, memberId, tenantId, startDate, endDate, allDay,
       startTime: allDay ? null : interval.start,
       endTime:   allDay ? null : interval.end,
@@ -80,11 +88,22 @@ async function syncMember({ tenantId, memberId, gcal, updateTokenFn }) {
     });
   }
 
-  await batch.commit();
+  const batch = adminDb.batch();
+  let writes = 0;
+  // Delete only blocks that are no longer busy.
+  existing.docs.forEach((d) => { if (!desired.has(d.id)) { batch.delete(d.ref); writes++; } });
+  // Create only blocks that are new (unchanged ones keep their doc untouched).
+  for (const [id, block] of desired) {
+    if (!existingIds.has(id)) { batch.set(blocksRef.doc(id), block); writes++; }
+  }
+
+  if (writes > 0) await batch.commit();
   return busy.length;
 }
 
-// GET — called by Vercel Cron every 12 hours
+// GET — called by Vercel Cron every 15 minutes (see vercel.json). Unchanged
+// busy windows are not rewritten (content-addressed diff), so most runs do
+// only reads + a lastSynced timestamp update.
 export async function GET(req) {
   const authHeader = req.headers.get("authorization");
   const cronSecret = process.env.CRON_SECRET;

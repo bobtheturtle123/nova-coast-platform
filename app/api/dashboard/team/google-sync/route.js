@@ -1,7 +1,13 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
-import { v4 as uuidv4 } from "uuid";
+import crypto from "crypto";
 import { fetchBusyIntervals } from "@/lib/googleCalendar";
+
+// Stable, content-derived id so an unchanged busy window keeps its doc across
+// syncs (no needless delete + recreate — saves Firestore writes).
+function blockId(memberId, start, end) {
+  return "g_" + crypto.createHash("sha1").update(`${memberId}|${start}|${end}`).digest("hex").slice(0, 32);
+}
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -179,17 +185,19 @@ export async function POST(req) {
     return Response.json({ error: intervals.error }, { status: 502 });
   }
 
-  const existingSnap = await adminDb
+  const blocksRef = adminDb
     .collection("tenants").doc(ctx.tenantId)
-    .collection("timeBlocks")
+    .collection("timeBlocks");
+  const existingSnap = await blocksRef
     .where("memberId", "==", memberId)
     .where("source", "==", "google")
     .get();
+  const existingIds = new Set(existingSnap.docs.map((d) => d.id));
 
-  const batch = adminDb.batch();
-  existingSnap.docs.forEach((d) => batch.delete(d.ref));
-
-  const newBlocks = [];
+  // Build the desired set (content-addressed) and diff against what's stored,
+  // so unchanged busy windows aren't rewritten on every sync.
+  const desired = new Map();
+  const allBlocks = [];
   for (const interval of intervals.items) {
     const start       = new Date(interval.start);
     const end         = new Date(interval.end);
@@ -197,7 +205,7 @@ export async function POST(req) {
     if (durationMin < 15) continue;
 
     const allDay    = interval.allDay ?? isAllDayBusy(start, end);
-    const id        = uuidv4();
+    const id        = blockId(memberId, interval.start, interval.end);
     const startDate = start.toISOString().slice(0, 10);
     const endDate   = allDay ? new Date(end - 1).toISOString().slice(0, 10) : end.toISOString().slice(0, 10);
     const title     = interval.title || "Busy";
@@ -217,12 +225,14 @@ export async function POST(req) {
       source:    "google",
       createdAt: new Date(),
     };
+    desired.set(id, block);
+    allBlocks.push({ id, startDate, endDate, allDay, reason: block.reason, note: block.note });
+  }
 
-    batch.set(
-      adminDb.collection("tenants").doc(ctx.tenantId).collection("timeBlocks").doc(id),
-      block
-    );
-    newBlocks.push({ id, startDate, endDate, allDay, reason: block.reason, note: block.note });
+  const batch = adminDb.batch();
+  existingSnap.docs.forEach((d) => { if (!desired.has(d.id)) batch.delete(d.ref); });
+  for (const [id, block] of desired) {
+    if (!existingIds.has(id)) batch.set(blocksRef.doc(id), block);
   }
 
   // Record last sync time
@@ -234,7 +244,7 @@ export async function POST(req) {
 
   await batch.commit();
 
-  return Response.json({ ok: true, synced: newBlocks.length, blocks: newBlocks });
+  return Response.json({ ok: true, synced: allBlocks.length, blocks: allBlocks });
   } catch (err) {
     console.error("[google-sync] POST error:", err);
     return Response.json({ error: err?.message || "Sync failed unexpectedly" }, { status: 500 });

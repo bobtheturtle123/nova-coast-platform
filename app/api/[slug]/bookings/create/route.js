@@ -9,6 +9,7 @@ import { rateLimit } from "@/lib/rateLimit";
 import { getListingLimit, getEffectivePlan } from "@/lib/plans";
 import { resolvePartnerDiscount, partnerDiscountAmount } from "@/lib/partnerDiscount";
 import { clientEligibility, loadPriorBookings, promoDiscountBase } from "@/lib/promo";
+import { checkBookingAvailability, acquireSlotLock } from "@/lib/liveAvailability";
 
 export async function POST(req, { params }) {
   // 5 booking attempts per IP per hour
@@ -253,6 +254,42 @@ export async function POST(req, { params }) {
     const chargeCents  = Math.round(chargeAmount * 100);
     const fullAddress  = `${address}, ${city}, ${state} ${zip}`;
 
+    // ── Live availability re-check (server-authoritative) ─────────────────────
+    // Verify the requested window is still open BEFORE charging: internal
+    // capacity (real/live mode) + the assigned photographer's connected Google
+    // Calendar via freeBusy. A conflict blocks the booking; a Google error
+    // fails closed (we never charge for an unverified slot).
+    {
+      const avail = tenant.bookingConfig?.availability || {};
+      const availCheck = await checkBookingAvailability({
+        tenant,
+        date: preferredDate,
+        time: preferredTimeSpecific || preferredTime,
+        durationMin: Number(avail.defaultDuration) || 120,
+        bufferMin:   Number(avail.bufferMinutes)   || 30,
+        photographerId: preferredPhotographerId || null,
+        mode: avail.mode || "slots",
+      });
+      if (!availCheck.ok) {
+        const status = availCheck.status === "google_error" ? 503 : 409;
+        return Response.json({ error: availCheck.reason || "That time is no longer available. Please choose another time." }, { status });
+      }
+    }
+
+    // Simultaneous-request guard: reserve the slot so two concurrent checkouts
+    // can't both pass the check and both charge for it. Released after the
+    // booking is written (or on early failure); otherwise it expires on its own.
+    const slotLock = await acquireSlotLock({
+      tenantId: tenant.id,
+      photographerId: preferredPhotographerId || null,
+      date: preferredDate,
+      time: preferredTimeSpecific || preferredTime,
+      bookingId,
+    });
+    if (!slotLock.acquired) {
+      return Response.json({ error: "Someone is booking this time right now. Please try again in a moment, or choose another time." }, { status: 409 });
+    }
+
     // Create payment intent — ALWAYS routed to the tenant's verified Connect
     // account. There is no platform-account fallback: if the tenant can't
     // safely receive funds, the payment fails closed (free bookings collect
@@ -267,6 +304,7 @@ export async function POST(req, { params }) {
         connectedAccountId = await requireTenantPaymentAccount(tenant);
       } catch (e) {
         console.error(`[booking/create] payment blocked — tenant=${tenant.id} reason=${e?.reason || e?.message}`);
+        await slotLock.release();
         const { customerPaymentBlockedResponse } = await import("@/lib/connect");
         return customerPaymentBlockedResponse();
       }
@@ -447,6 +485,10 @@ export async function POST(req, { params }) {
         contractAcceptanceMethod:  accepted ? (acceptedViaCheck ? "checkbox" : "typed-signature") : null,
         contractAcceptance:        contractAcceptance,
       });
+
+    // Booking row now exists — the capacity/conflict check covers this slot, so
+    // the in-flight reservation can be released immediately.
+    await slotLock.release();
 
     // Increment promo usage now that the booking exists (only if a valid promo applied).
     if (appliedPromo?.id) {
