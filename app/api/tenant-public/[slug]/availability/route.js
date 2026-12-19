@@ -31,7 +31,23 @@ export async function GET(req, { params }) {
   const workingDays = avail.businessHours?.days  || ["mon","tue","wed","thu","fri"];
   const intervalMin = Number(avail.intervalMinutes) || 30;
   const defaultDurationMin = Number(avail.defaultDuration) || 120;
-  const bufferMin   = Number(avail.bufferMinutes)   || 30;
+  // Two INDEPENDENT buffers. `bufferMinutes` is the before-shoot (prep/travel)
+  // buffer reserved ahead of each existing commitment; `bufferAfterMinutes` is
+  // the after-shoot (wrap/travel) buffer reserved behind it. They must never be
+  // conflated: earlier code applied the before-buffer as the after-tail, which
+  // blocked a full before-buffer's worth of time after every appointment.
+  // Each existing commitment therefore reserves
+  //   [start - beforeBuffer, end + afterBuffer]
+  // and a candidate slot is blocked only when its own [start, end] overlaps a
+  // reserved window. The candidate is NOT additionally padded, so e.g. an appt
+  // ending 12:00 with a 30-min after-buffer frees the 12:30 slot (reserved to
+  // 12:30, and 12:30 is not < 12:30). When after-buffer is unset it falls back
+  // to the before-buffer value to preserve prior behaviour for tenants who only
+  // ever configured one buffer.
+  const bufferBeforeMin = Number(avail.bufferMinutes) || 30;
+  const bufferAfterMin  = avail.bufferAfterMinutes == null
+    ? bufferBeforeMin
+    : (Number(avail.bufferAfterMinutes) || 0);
 
   // Check if the requested date falls on a working day
   const DAY_KEYS = ["sun","mon","tue","wed","thu","fri","sat"];
@@ -82,16 +98,17 @@ export async function GET(req, { params }) {
   // subtract from slots. startTime/endTime may be "HH:MM" (manual quick
   // blocks) OR full ISO datetime strings (Google-synced busy windows + admin
   // timed blocks).
-  // Extend each busy window's end by the after-shoot buffer so there's a gap
-  // between an existing commitment and a new booking. e.g. a Google busy block
-  // 11:00–12:00 with a 30-min buffer blocks the 12:00 slot (effectively busy
-  // until 12:30); the next bookable slot is 12:30. Matches the buffer already
-  // applied to existing bookings in "real" mode below.
+  // Reserve the before-shoot buffer ahead of each busy window and the
+  // after-shoot buffer behind it, so a new booking can't crowd either edge of
+  // an existing commitment. e.g. a busy block 11:00–12:00 with before=60/
+  // after=30 reserves 10:00–12:30; the next bookable 2h slot is 12:30 (not
+  // 12:30 ≮ 12:30), and a shoot ending after 10:00 is blocked. Matches the
+  // buffers applied to existing bookings in "real" mode below.
   const timedBlocks = candidateBlocks
     .filter((b) => b.startTime && b.endTime)
     .map((b) => blockWindowForDate(b, date, tenantTz))
     .filter(Boolean)
-    .map((w) => ({ start: w.start, end: w.end + bufferMin }));
+    .map((w) => ({ start: w.start - bufferBeforeMin, end: w.end + bufferAfterMin }));
 
   if (mode === "slots") {
     if (timedBlocks.length === 0) return Response.json({ slots: allSlots });
@@ -129,7 +146,7 @@ export async function GET(req, { params }) {
     const time = parseTime(b.preferredTime || b.shootTime);
     if (time === null) return null;
     const bookingDuration = Number(b.shootDuration) || defaultDurationMin;
-    return { start: time, end: time + bookingDuration + bufferMin };
+    return { start: time - bufferBeforeMin, end: time + bookingDuration + bufferAfterMin };
   }).filter(Boolean);
 
   const available = allSlots.filter((slot) => {

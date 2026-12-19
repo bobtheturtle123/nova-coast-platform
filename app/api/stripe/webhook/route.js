@@ -235,7 +235,10 @@ export async function POST(req) {
                 sendBookingConfirmedSms({ booking, tenant })
                   .then(() => console.log(`[stripe/webhook] SMS sent for bookingId=${bookingId}`))
                   .catch((e) => console.error("[stripe/webhook] SMS FAILED:", e?.message || e));
-                import("@/lib/notifyTeam").then((m) => m.notifyTeamOfNewBooking(tenantId, { ...booking, depositPaid: true }, tenant)).catch(() => {});
+                // Full payment: reflect the post-transaction paid state so the team
+                // notification's payment summary reads "Paid in full" (the in-memory
+                // `booking` was loaded before the transaction updated these flags).
+                import("@/lib/notifyTeam").then((m) => m.notifyTeamOfNewBooking(tenantId, { ...booking, depositPaid: true, balancePaid: true, paidInFull: true, remainingBalance: 0 }, tenant)).catch(() => {});
               }
             } catch (e) { console.error("[stripe/webhook] full payment notification FAILED:", e?.message || e); }
           }

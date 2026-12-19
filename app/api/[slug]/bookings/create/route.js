@@ -252,7 +252,14 @@ export async function POST(req, { params }) {
 
     const bookingId    = uuidv4();
     const chargeCents  = Math.round(chargeAmount * 100);
-    const fullAddress  = `${address}, ${city}, ${state} ${zip}`;
+    // Include the apartment/suite/unit in the composed address so every
+    // downstream consumer that reads `fullAddress` (dashboard, notification +
+    // confirmation emails, ICS attachment, Add-to-Google-Calendar link, map/
+    // directions link) receives the COMPLETE address. The unit is also stored
+    // separately on the record (below) for structured use. Previously the unit
+    // was dropped here, so photographers routinely got an address with no unit.
+    const streetLine   = [address, unit].filter((s) => String(s || "").trim()).join(", ");
+    const fullAddress  = `${streetLine}, ${city}, ${state} ${zip}`;
 
     // ── Live availability re-check (server-authoritative) ─────────────────────
     // Verify the requested window is still open BEFORE charging: internal
@@ -266,7 +273,13 @@ export async function POST(req, { params }) {
         date: preferredDate,
         time: preferredTimeSpecific || preferredTime,
         durationMin: Number(avail.defaultDuration) || 120,
-        bufferMin:   Number(avail.bufferMinutes)   || 30,
+        // Independent before/after buffers (see lib/liveAvailability.js). Pass
+        // both so the server re-check matches the public slot grid exactly;
+        // after-buffer falls back to the before-buffer only when unset.
+        bufferBeforeMin: Number(avail.bufferMinutes) || 30,
+        bufferAfterMin:  avail.bufferAfterMinutes == null
+          ? (Number(avail.bufferMinutes) || 30)
+          : (Number(avail.bufferAfterMinutes) || 0),
         photographerId: preferredPhotographerId || null,
         mode: avail.mode || "slots",
       });
@@ -399,13 +412,10 @@ export async function POST(req, { params }) {
       agreementText,
     } : null;
 
-    // Save booking to tenant subcollection
-    await adminDb
-      .collection("tenants")
-      .doc(tenant.id)
-      .collection("bookings")
-      .doc(bookingId)
-      .set({
+    // Full booking record — built once so the stored doc and the team
+    // notification (free path) share the exact same data (parity with the
+    // Stripe-webhook path, which passes the full doc).
+    const bookingRecord = {
         id:            bookingId,
         tenantId:      tenant.id,
         // Free bookings skip payment entirely → go straight to "requested".
@@ -484,7 +494,15 @@ export async function POST(req, { params }) {
         contractUserAgent:         accepted ? (agreementUserAgent || null) : null,
         contractAcceptanceMethod:  accepted ? (acceptedViaCheck ? "checkbox" : "typed-signature") : null,
         contractAcceptance:        contractAcceptance,
-      });
+    };
+
+    // Save booking to tenant subcollection
+    await adminDb
+      .collection("tenants")
+      .doc(tenant.id)
+      .collection("bookings")
+      .doc(bookingId)
+      .set(bookingRecord);
 
     // Booking row now exists — the capacity/conflict check covers this slot, so
     // the in-flight reservation can be released immediately.
@@ -529,10 +547,10 @@ export async function POST(req, { params }) {
       (async () => {
         try {
           const { notifyTeamOfNewBooking } = await import("@/lib/notifyTeam");
-          await notifyTeamOfNewBooking(tenant.id, {
-            clientName, clientEmail, clientPhone, fullAddress, notes,
-            preferredDate, preferredTime, totalPrice: effectiveTotal,
-          }, tenant);
+          // Pass the FULL booking record (parity with the Stripe-webhook path) so
+          // the notification can render services, form answers, payment summary,
+          // the unit/directions, photographer, twilight appointment, etc.
+          await notifyTeamOfNewBooking(tenant.id, bookingRecord, tenant);
         } catch (e) { console.error("[booking/create] team notify failed:", e?.message); }
       })();
     }

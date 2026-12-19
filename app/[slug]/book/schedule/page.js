@@ -68,6 +68,10 @@ const SCH_CSS = `
 .sch-note{font-size:11.5px;color:#9CA3AF;margin-top:12px;line-height:1.5;}
 .sch-tw{margin-top:22px;padding-top:18px;border-top:1px solid #F1F2F4;}
 .sch-sunset{background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:#B45309;}
+.sch-tw-summary{background:#FFFBEB;border:1px solid #FDE68A;border-radius:12px;padding:12px 14px;}
+.sch-tw-row{display:flex;align-items:center;justify-content:space-between;padding:4px 0;}
+.sch-tw-k{font-size:12px;color:#92400E;font-weight:500;}
+.sch-tw-v{font-size:14px;color:#0F172A;font-weight:700;}
 .sch-approval{display:flex;gap:10px;align-items:flex-start;background:#FFFBEB;border:1px solid #FDE68A;border-radius:12px;padding:12px 14px;margin-top:18px;}
 .sch-approval p{font-size:12px;color:#B45309;line-height:1.5;}
 .sch-spin{display:flex;align-items:center;gap:10px;justify-content:center;padding:28px 0;color:#9CA3AF;font-size:14px;}
@@ -130,6 +134,10 @@ export default function TenantSchedulePage() {
   const [catalog,                 setCatalog]                 = useState(null);
   const [sunsetTime,              setSunsetTime]              = useState(null);
   const [sunsetLoading,           setSunsetLoading]           = useState(false);
+  // Fail-closed flag: true once a sunset lookup for the current date/location
+  // has completed WITHOUT yielding a usable time. We never substitute an
+  // arbitrary twilight time; instead we surface an error and block continuing.
+  const [sunsetError,             setSunsetError]             = useState(false);
   const [requireScheduleApproval, setRequireScheduleApproval] = useState(false);
   // Custom intake questions — collected here (not on the opening Property step) so
   // leads aren't overwhelmed with questions before they've seen the Services screen.
@@ -202,8 +210,40 @@ export default function TenantSchedulePage() {
       pkg.includes?.length ? (catalog.services || []).filter((s) => pkg.includes.includes(s.id)) : []
     );
     const all = [...selServices, ...selPackages, ...pkgIncludedServices];
-    return all.some((s) => s.isTwilight || s.name?.toLowerCase().includes("twilight"));
+    // PHYSICAL twilight only. Trigger auto twilight scheduling solely on the
+    // explicit, admin-controlled `isTwilight` flag — never on the product name.
+    // Digital/virtual twilight (a post-processing edit, e.g. "Digital Twilight
+    // Images") has isTwilight=false and must NEVER generate a physical twilight
+    // appointment, even though its name contains "twilight".
+    return all.some((s) => s.isTwilight === true);
   }, [catalog, serviceIds, packageIds]);
+
+  // Twilight-ONLY: physical twilight purchased with no accompanying daytime
+  // shoot. Then there is a single appointment (the twilight shoot) — no separate
+  // daytime time is chosen or required, and only one calendar/email event is
+  // generated downstream. When a daytime shoot is also purchased, both the
+  // daytime time (grid) and the auto twilight time are used → two appointments.
+  const isTwilightOnly = useMemo(() => {
+    if (!isTwilightBooking || !catalog) return false;
+    const selServices = (catalog.services || []).filter((s) => serviceIds.includes(s.id));
+    const selPackages = (catalog.packages || []).filter((p) => (packageIds || []).includes(p.id));
+    const pkgIncludedServices = selPackages.flatMap((pkg) =>
+      pkg.includes?.length ? (catalog.services || []).filter((s) => pkg.includes.includes(s.id)) : []
+    );
+    const all = [...selServices, ...selPackages, ...pkgIncludedServices];
+    // Twilight-only when every selected shoot item is a twilight item (i.e. no
+    // non-twilight daytime shoot is present in the order).
+    return all.length > 0 && all.every((s) => s.isTwilight === true);
+  }, [isTwilightBooking, catalog, serviceIds, packageIds]);
+
+  // For twilight-only bookings there is no daytime slot to pick; anchor the
+  // booking's primary time to the auto-calculated twilight time so every
+  // downstream consumer (record, confirmation, dashboard) has a start time.
+  useEffect(() => {
+    if (isTwilightOnly && twilightTime && preferredTime !== twilightTime) {
+      setSchedule({ preferredTime: twilightTime });
+    }
+  }, [isTwilightOnly, twilightTime, preferredTime, setSchedule]);
 
   useEffect(() => {
     if (!isTwilightBooking || !preferredDate) return;
@@ -212,6 +252,12 @@ export default function TenantSchedulePage() {
 
     setSunsetLoading(true);
     setSunsetTime(null);
+    setSunsetError(false);
+    // Clear any prior auto-calculated twilight time while we recompute, so a
+    // stale time can never carry over to a new date/location.
+    setTwilightInputVal("");
+    setSchedule({ twilightTime: null });
+    setTwilightConfirmed(false);
 
     const qs = new URLSearchParams({ date: preferredDate });
     if (lat && lng) { qs.set("lat", lat); qs.set("lng", lng); }
@@ -225,9 +271,12 @@ export default function TenantSchedulePage() {
           setTwilightInputVal(data.suggestedTime);
           setSchedule({ twilightTime: data.suggestedTime });
           setTwilightConfirmed(true);
+        } else {
+          // Fail-closed: no reliable sunset → do NOT guess a time.
+          setSunsetError(true);
         }
       })
-      .catch(() => {})
+      .catch(() => setSunsetError(true))
       .finally(() => setSunsetLoading(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isTwilightBooking, preferredDate, lat, lng]);
@@ -300,7 +349,12 @@ export default function TenantSchedulePage() {
   const allRequiredFilled = requiredCustom.every((f) => String(fieldValues[f.id] ?? "").trim());
 
   const canContinue =
-    preferredDate && isClockTime(preferredTime) &&
+    preferredDate &&
+    // Twilight-only: no daytime slot required (time is the auto twilight).
+    // Otherwise a real daytime clock slot must be chosen.
+    (isTwilightOnly ? !!twilightTime : isClockTime(preferredTime)) &&
+    // Any physical-twilight booking must have a successfully auto-calculated
+    // twilight time (fail-closed: never continue on a failed sunset calc).
     (!isTwilightBooking || !!twilightTime) &&
     allRequiredFilled;
   const photographers = catalog?.photographers || [];
@@ -313,29 +367,26 @@ export default function TenantSchedulePage() {
     } catch { return ""; }
   }, []);
 
-  // Twilight preset windows (4:30–9:00 PM); the API suggestion is injected if outside.
-  const TW_PRESETS = ["16:30","17:00","17:30","18:00","18:30","19:00","19:30","20:00","20:30","21:00"];
-  const twPresets = (twilightInputVal && !TW_PRESETS.includes(twilightInputVal))
-    ? [twilightInputVal, ...TW_PRESETS] : TW_PRESETS;
-
-  function pickTwilight(t) {
-    setTwilightInputVal(t);
-    setSchedule({ twilightTime: t });
-    setTwilightConfirmed(true);
-  }
+  // Twilight is AUTO-CALCULATED from the property location + date + the tenant's
+  // configured twilight offset (see the sunset effect above). There is no
+  // customer-selectable grid of arbitrary times: the only twilight start we ever
+  // use is the one derived from the real local sunset. `twilightTime` in the
+  // store is that auto value (or null when it couldn't be computed).
 
   // Sticky-bar summary + contextual guidance when incomplete.
   const summaryParts = [];
   if (formattedDate) summaryParts.push(formattedDate);
-  if (isClockTime(preferredTime)) summaryParts.push(formatTime12(preferredTime) + (isTwilightBooking ? " daytime" : ""));
+  if (!isTwilightOnly && isClockTime(preferredTime)) summaryParts.push(formatTime12(preferredTime) + (isTwilightBooking ? " daytime" : ""));
   if (isTwilightBooking && twilightTime) summaryParts.push("Twilight " + formatTime12(twilightTime));
 
   let guidance = "";
   // No date yet: the bold title already reads "Select a date and time", so we
   // don't repeat it in the sub-line.
   if (!preferredDate) guidance = "";
-  else if (!isClockTime(preferredTime)) guidance = "Pick an available time.";
-  else if (isTwilightBooking && !twilightTime) guidance = "Choose your twilight start time.";
+  else if (!isTwilightOnly && !isClockTime(preferredTime)) guidance = "Pick an available time.";
+  else if (isTwilightBooking && sunsetLoading) guidance = "Calculating your twilight time…";
+  else if (isTwilightBooking && sunsetError) guidance = "We couldn't calculate twilight for this location — check the address or contact us.";
+  else if (isTwilightBooking && !twilightTime) guidance = "Calculating your twilight time…";
   else if (!allRequiredFilled) guidance = "Answer the required questions to continue.";
 
   // Render one booking question with visible one-click options where the form
@@ -414,8 +465,10 @@ export default function TenantSchedulePage() {
 
         <div className="sch-head">
           <h1>Schedule Your Shoot</h1>
-          <p>{isTwilightBooking
-            ? "Choose a date, daytime, and twilight time that works for you."
+          <p>{isTwilightOnly
+            ? "Choose a date — your twilight time is calculated automatically around sunset."
+            : isTwilightBooking
+            ? "Choose a date and daytime — your twilight time is calculated automatically around sunset."
             : "Choose a date and time that works for you."}</p>
         </div>
 
@@ -493,6 +546,14 @@ export default function TenantSchedulePage() {
             {/* Times — directly under the calendar, always visible */}
             {!preferredDate ? (
               <p className="sch-hint">Select a date on the calendar to see available times.</p>
+            ) : isTwilightOnly ? (
+              <>
+                <div className="sch-times-head">
+                  <span className="sch-eyebrow">Twilight shoot</span>
+                  {tzLabel && <span className="sch-tz">Times shown in {tzLabel}</span>}
+                </div>
+                <p className="sch-note">This is a twilight shoot — the start time is calculated automatically around local sunset (shown below). No separate daytime visit is scheduled.</p>
+              </>
             ) : slotsLoading ? (
               <div className="sch-spin"><span className="d" />Checking availability…</div>
             ) : slots && slots.length === 0 ? (
@@ -517,30 +578,40 @@ export default function TenantSchedulePage() {
               </>
             ) : null}
 
-            {/* Twilight start — inline below the daytime times */}
-            {isTwilightBooking && preferredDate && preferredTime && (
+            {/* Twilight start — AUTO-CALCULATED, read-only summary (no grid).
+                Combined bookings show it once a daytime time is chosen;
+                twilight-only bookings show it as soon as the date is picked. */}
+            {isTwilightBooking && preferredDate && (isTwilightOnly || preferredTime) && (
               <div className="sch-tw">
                 <div className="sch-times-head">
-                  <span className="sch-eyebrow">Twilight start</span>
+                  <span className="sch-eyebrow">Twilight photography</span>
                 </div>
                 {sunsetLoading ? (
-                  <div className="sch-spin"><span className="d" />Looking up sunset time…</div>
-                ) : sunsetTime ? (
-                  <div className="sch-sunset">Sunset at {formatTime12(sunsetTime)} for this location.</div>
-                ) : null}
-                <div className="sch-times">
-                  {twPresets.map((t) => {
-                    const on = twilightInputVal === t;
-                    const suggested = sunsetTime && t === twilightInputVal && !sunsetLoading;
-                    return (
-                      <button key={t} type="button" onClick={() => pickTwilight(t)}
-                        className={`sch-slot ${on ? "on" : ""}`}>
-                        {formatTime12(t)}
-                        {suggested && <span className="sch-sug">suggested</span>}
-                      </button>
-                    );
-                  })}
-                </div>
+                  <div className="sch-spin"><span className="d" />Calculating twilight time…</div>
+                ) : sunsetError || !twilightTime ? (
+                  <div className="sch-approval">
+                    <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="#F59E0B" strokeWidth="2" style={{ flexShrink: 0, marginTop: 1 }}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+                    </svg>
+                    <p><strong>We couldn&apos;t calculate the twilight time</strong> for this property and date. Please double-check the property address, or contact us and we&apos;ll confirm the exact time.</p>
+                  </div>
+                ) : (
+                  <div className="sch-tw-summary">
+                    <div className="sch-tw-row">
+                      <span className="sch-tw-k">Twilight arrival</span>
+                      <span className="sch-tw-v">{formatTime12(twilightTime)}</span>
+                    </div>
+                    {sunsetTime && (
+                      <div className="sch-tw-row">
+                        <span className="sch-tw-k">Local sunset</span>
+                        <span className="sch-tw-v">{formatTime12(sunsetTime)}</span>
+                      </div>
+                    )}
+                    <p className="sch-note" style={{ marginTop: 8 }}>
+                      Calculated automatically from the property location and date so the shoot lands at the ideal twilight light.
+                    </p>
+                  </div>
+                )}
               </div>
             )}
 
