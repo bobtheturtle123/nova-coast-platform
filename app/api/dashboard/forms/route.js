@@ -29,6 +29,7 @@ function sanitizeCustomFields(raw) {
       field.options = Array.isArray(f?.options)
         ? f.options.map((o) => stripTags(String(o)).slice(0, 80)).filter(Boolean).slice(0, 30)
         : [];
+      field.display = f?.display === "dropdown" ? "dropdown" : "options";
     }
     return field;
   }).filter((f) => f.label);

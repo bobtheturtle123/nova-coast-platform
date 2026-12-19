@@ -39,6 +39,69 @@ function minutesToTime(min) {
 const P = "var(--color-primary, #3486cf)";
 const A = "var(--color-accent, #c9a96e)";
 
+const SCH_CSS = `
+.sch-wrap{max-width:1150px;margin:0 auto;padding:0 16px 148px;}
+.sch-back{background:none;border:none;color:#6B7280;font-size:13px;font-weight:600;cursor:pointer;padding:14px 2px 2px;display:inline-flex;align-items:center;gap:4px;}
+.sch-back:hover{color:#374151;}
+.sch-head{padding:6px 0 20px;}
+.sch-head h1{font-size:30px;font-weight:800;letter-spacing:-0.03em;color:#181B20;line-height:1.1;}
+.sch-head p{font-size:14px;color:#6B7280;margin-top:4px;}
+.sch-grid{display:grid;grid-template-columns:1fr;gap:18px;align-items:start;}
+@media(min-width:960px){.sch-grid{grid-template-columns:48fr 52fr;}}
+.sch-card{background:#fff;border:1px solid #EEF0F3;border-radius:18px;box-shadow:0 1px 2px rgba(16,24,40,.04);padding:22px;}
+.sch-divider{height:1px;background:#F1F2F4;margin:20px 0 18px;}
+.sch-eyebrow{font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#9CA3AF;}
+.sch-eyebrow-lg{display:block;margin-bottom:16px;}
+.sch-times-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px;}
+.sch-tz{font-size:11px;color:#9CA3AF;font-weight:500;white-space:nowrap;}
+.sch-times{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+@media(max-width:380px){.sch-times{grid-template-columns:repeat(2,1fr);}}
+.sch-slot{position:relative;min-height:44px;display:flex;align-items:center;justify-content:center;padding:8px 6px;border:1.5px solid #E5E7EB;border-radius:12px;background:#fff;color:#374151;font-size:14px;font-weight:500;cursor:pointer;transition:all .14s;}
+.sch-slot:hover{border-color:var(--p);background:color-mix(in srgb,var(--p) 6%,#fff);}
+.sch-slot.on{border-color:var(--p);background:var(--p);color:#fff;font-weight:600;}
+.sch-sug{position:absolute;top:-8px;right:-6px;font-size:9px;font-weight:700;background:#F59E0B;color:#fff;padding:2px 6px;border-radius:999px;line-height:1;}
+.sch-hint{font-size:13px;color:#9CA3AF;line-height:1.5;padding:6px 0;}
+.sch-note{font-size:11.5px;color:#9CA3AF;margin-top:12px;line-height:1.5;}
+.sch-tw{margin-top:22px;padding-top:18px;border-top:1px solid #F1F2F4;}
+.sch-sunset{background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:#B45309;}
+.sch-approval{display:flex;gap:10px;align-items:flex-start;background:#FFFBEB;border:1px solid #FDE68A;border-radius:12px;padding:12px 14px;margin-top:18px;}
+.sch-approval p{font-size:12px;color:#B45309;line-height:1.5;}
+.sch-spin{display:flex;align-items:center;gap:10px;justify-content:center;padding:28px 0;color:#9CA3AF;font-size:14px;}
+.sch-spin span.d{width:16px;height:16px;border:2px solid #E5E7EB;border-top-color:var(--p);border-radius:50%;animation:schspin .7s linear infinite;}
+@keyframes schspin{to{transform:rotate(360deg);}}
+.sch-empty{background:#FFFBEB;border:1px solid #FDE68A;border-radius:12px;padding:12px 14px;font-size:13px;color:#B45309;}
+.sch-q{padding-top:16px;margin-top:16px;border-top:1px solid #F1F2F4;}
+.sch-q:first-of-type{padding-top:0;margin-top:0;border-top:none;}
+.sch-qlabel{display:block;font-size:14px;font-weight:600;color:#181B20;margin-bottom:10px;}
+.sch-qlabel .req{color:#EF4444;margin-left:3px;}
+.sch-qlabel .opt{color:#9CA3AF;font-weight:400;margin-left:5px;font-size:12.5px;}
+.sch-opts{display:flex;flex-direction:column;gap:8px;}
+.sch-opts-row{flex-direction:row;flex-wrap:wrap;}
+.sch-opts-row .sch-opt{flex:1 1 0;min-width:120px;}
+.sch-opt{display:flex;align-items:center;gap:10px;min-height:44px;padding:10px 14px;border:1.5px solid #E5E7EB;border-radius:12px;background:#fff;color:#374151;font-size:14px;text-align:left;cursor:pointer;transition:all .14s;}
+.sch-opt:hover{border-color:#C7D2DD;}
+.sch-opt.on{border-color:var(--p);background:color-mix(in srgb,var(--p) 8%,#fff);color:#0F172A;font-weight:600;}
+.sch-opt-center{justify-content:center;}
+.sch-radio{width:18px;height:18px;border-radius:50%;border:2px solid #CBD5E1;flex-shrink:0;position:relative;transition:all .14s;}
+.sch-opt.on .sch-radio{border-color:var(--p);}
+.sch-opt.on .sch-radio:after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--p);}
+.sch-opt-label{line-height:1.3;}
+.sch-photogs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+.sch-photog{padding:12px 6px;border:1.5px solid #E5E7EB;border-radius:12px;background:#fff;cursor:pointer;text-align:center;transition:all .14s;}
+.sch-photog.on{border-color:var(--p);background:color-mix(in srgb,var(--p) 6%,#fff);}
+.sch-photog .av{width:38px;height:38px;border-radius:50%;margin:0 auto 7px;object-fit:cover;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#fff;}
+.sch-photog .nm{font-size:10.5px;font-weight:600;color:#181B20;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sch-sbar{position:fixed;left:0;right:0;bottom:0;z-index:60;background:#fff;border-top:1px solid #EEF0F3;box-shadow:0 -6px 24px -14px rgba(24,27,32,.22);padding:12px max(16px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom));}
+.sch-sbar .inner{max-width:1150px;margin:0 auto;display:flex;align-items:center;gap:16px;}
+.sch-sbar .ml{flex:1;min-width:0;}
+.sch-sbar .ml b{display:block;font-size:15px;font-weight:800;color:#181B20;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sch-sbar .ml s{text-decoration:none;display:block;font-size:12.5px;color:#6B7280;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sch-cta{height:50px;padding:0 24px;border:none;border-radius:12px;background:var(--p);color:#fff;font-size:15px;font-weight:700;white-space:nowrap;display:flex;align-items:center;gap:8px;cursor:pointer;transition:all .15s;}
+.sch-cta:hover{filter:brightness(.94);}
+.sch-cta:disabled{opacity:.4;cursor:not-allowed;filter:none;}
+@media(max-width:620px){.sch-head h1{font-size:25px;}.sch-cta{padding:0 16px;font-size:14px;}.sch-sbar .ml b{font-size:14px;}}
+`;
+
 export default function TenantSchedulePage() {
   const params = useParams();
   const router = useBookingNav();
@@ -223,37 +286,128 @@ export default function TenantSchedulePage() {
   const requiredCustom    = configFields.filter((f) => f.required);
   const allRequiredFilled = requiredCustom.every((f) => String(fieldValues[f.id] ?? "").trim());
 
-  const canContinue = preferredDate && preferredTime && (!isTwilightBooking || twilightConfirmed) && allRequiredFilled;
+  const canContinue =
+    preferredDate && preferredTime &&
+    (!isTwilightBooking || !!twilightTime) &&
+    allRequiredFilled;
   const photographers = catalog?.photographers || [];
 
-  // Progressive right-panel step
-  const rightStep = !preferredDate ? "idle"
-    : !preferredTime ? "time"
-    : isTwilightBooking && !twilightConfirmed ? "twilight"
-    : "confirm";
+  // Timezone label shown alongside the time slots.
+  const tzLabel = useMemo(() => {
+    try {
+      const parts = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(new Date());
+      return parts.find((p) => p.type === "timeZoneName")?.value || "";
+    } catch { return ""; }
+  }, []);
+
+  // Twilight preset windows (4:30–9:00 PM); the API suggestion is injected if outside.
+  const TW_PRESETS = ["16:30","17:00","17:30","18:00","18:30","19:00","19:30","20:00","20:30","21:00"];
+  const twPresets = (twilightInputVal && !TW_PRESETS.includes(twilightInputVal))
+    ? [twilightInputVal, ...TW_PRESETS] : TW_PRESETS;
+
+  function pickTwilight(t) {
+    setTwilightInputVal(t);
+    setSchedule({ twilightTime: t });
+    setTwilightConfirmed(true);
+  }
+
+  // Sticky-bar summary + contextual guidance when incomplete.
+  const summaryParts = [];
+  if (formattedDate) summaryParts.push(formattedDate);
+  if (preferredTime) summaryParts.push(formatTime12(preferredTime) + (isTwilightBooking ? " daytime" : ""));
+  if (isTwilightBooking && twilightTime) summaryParts.push("Twilight " + formatTime12(twilightTime));
+
+  let guidance = "";
+  if (!preferredDate) guidance = "Select a date and time to continue.";
+  else if (!preferredTime) guidance = "Pick an available time.";
+  else if (isTwilightBooking && !twilightTime) guidance = "Choose your twilight start time.";
+  else if (!allRequiredFilled) guidance = "Answer the required questions to continue.";
+
+  // Render one booking question with visible one-click options where the form
+  // configures them (single-choice = radio-style, dropdown preserved).
+  function renderQuestion(field) {
+    const val = fieldValues[field.id] ?? "";
+    const clearable = !field.required;
+
+    if (field.type === "select") {
+      const opts = (field.options || []).filter(Boolean);
+      if (field.display === "dropdown") {
+        return (
+          <select value={val} onChange={(e) => handleCustomField(field.id, e.target.value)} className="input-field">
+            <option value="">Select…</option>
+            {opts.map((o) => <option key={o} value={o}>{o}</option>)}
+          </select>
+        );
+      }
+      const allShort = opts.length <= 3 && opts.every((o) => (o?.length || 0) <= 14);
+      return (
+        <div className={`sch-opts ${allShort ? "sch-opts-row" : ""}`} style={{ ["--p"]: P }}>
+          {opts.map((o) => {
+            const on = val === o;
+            return (
+              <button type="button" key={o} className={`sch-opt ${allShort ? "sch-opt-center" : ""} ${on ? "on" : ""}`}
+                onClick={() => handleCustomField(field.id, on && clearable ? "" : o)}>
+                <span className="sch-radio" />
+                <span className="sch-opt-label">{o}</span>
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+
+    if (field.type === "checkbox") {
+      return (
+        <div className="sch-opts sch-opts-row" style={{ ["--p"]: P }}>
+          {[["yes","Yes"],["no","No"]].map(([v, label]) => {
+            const on = val === v;
+            return (
+              <button type="button" key={v} className={`sch-opt sch-opt-center ${on ? "on" : ""}`}
+                onClick={() => handleCustomField(field.id, on && clearable ? "" : v)}>
+                <span className="sch-radio" />
+                <span className="sch-opt-label">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+
+    if (field.type === "textarea") {
+      return (
+        <textarea value={val} rows={3} onChange={(e) => handleCustomField(field.id, e.target.value)}
+          className="input-field" style={{ resize: "vertical" }} />
+      );
+    }
+
+    return (
+      <input
+        type={field.type === "phone" ? "tel" : (["number", "email"].includes(field.type) ? field.type : "text")}
+        value={val}
+        onChange={(e) => handleCustomField(field.id, e.target.value)}
+        className="input-field" />
+    );
+  }
 
   return (
     <div className="min-h-screen">
       <StepProgress current="schedule" />
+      <style>{SCH_CSS}</style>
 
-      <div className="max-w-5xl mx-auto px-4 pb-16">
-        {/* Page header */}
-        <div className="pt-4 pb-8">
-          <h1 style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em", color: "#181B20", lineHeight: 1.1 }}>
-            When works for you?
-          </h1>
-          <p className="text-sm text-gray-500 mt-1 font-body">
-            {isTwilightBooking
-              ? "Select a date, daytime, and twilight time below."
-              : "Select a date and available time below."}
-          </p>
+      <div className="sch-wrap" style={{ ["--p"]: P }}>
+        <button onClick={() => router.push(prevStep("schedule"))} className="sch-back">← Back</button>
+
+        <div className="sch-head">
+          <h1>Schedule Your Shoot</h1>
+          <p>{isTwilightBooking
+            ? "Choose a date, daytime, and twilight time that works for you."
+            : "Choose a date and time that works for you."}</p>
         </div>
 
-        {/* Two-panel */}
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-5 items-start">
+        <div className="sch-grid">
 
-          {/* ── Left: Calendar ── */}
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+          {/* ── Left: calendar + times ── */}
+          <div className="sch-card">
             {/* Month navigation */}
             <div className="flex items-center justify-between mb-6">
               <button onClick={prevMonth} disabled={isPrevDisabled}
@@ -305,8 +459,6 @@ export default function TenantSchedulePage() {
                         ? { backgroundColor: P, color: "white" }
                         : isToday
                         ? { border: `1.5px solid color-mix(in srgb, ${P} 40%, transparent)`, color: P }
-                        : !isDisabled
-                        ? {}
                         : {}
                     }
                     onMouseEnter={(e) => { if (!isDisabled && !isSelected) e.currentTarget.style.backgroundColor = `color-mix(in srgb, ${P} 8%, transparent)`; }}
@@ -321,341 +473,147 @@ export default function TenantSchedulePage() {
               })}
             </div>
 
-            {formattedDate && (
-              <p className="mt-5 text-xs text-center font-medium border-t border-gray-100 pt-4" style={{ color: P }}>
-                {formattedDate}
-              </p>
+            <div className="sch-divider" />
+
+            {/* Times — directly under the calendar, always visible */}
+            {!preferredDate ? (
+              <p className="sch-hint">Select a date on the calendar to see available times.</p>
+            ) : slotsLoading ? (
+              <div className="sch-spin"><span className="d" />Checking availability…</div>
+            ) : slots && slots.length === 0 ? (
+              <div className="sch-empty">No available times on this date. Please choose another day.</div>
+            ) : slots ? (
+              <>
+                <div className="sch-times-head">
+                  <span className="sch-eyebrow">{isTwilightBooking ? "Daytime" : "Available times"}</span>
+                  {tzLabel && <span className="sch-tz">Times shown in {tzLabel}</span>}
+                </div>
+                <div className="sch-times">
+                  {slots.map((t) => (
+                    <button key={t} type="button" onClick={() => setSchedule({ preferredTime: t })}
+                      className={`sch-slot ${preferredTime === t ? "on" : ""}`}>
+                      {formatTime12(t)}
+                    </button>
+                  ))}
+                </div>
+                {availMode !== "real" && slots.length > 0 && (
+                  <p className="sch-note">Select your preferred time — we&apos;ll confirm via email within 24 hours.</p>
+                )}
+              </>
+            ) : null}
+
+            {/* Twilight start — inline below the daytime times */}
+            {isTwilightBooking && preferredDate && preferredTime && (
+              <div className="sch-tw">
+                <div className="sch-times-head">
+                  <span className="sch-eyebrow">Twilight start</span>
+                </div>
+                {sunsetLoading ? (
+                  <div className="sch-spin"><span className="d" />Looking up sunset time…</div>
+                ) : sunsetTime ? (
+                  <div className="sch-sunset">Sunset at {formatTime12(sunsetTime)} for this location.</div>
+                ) : null}
+                <div className="sch-times">
+                  {twPresets.map((t) => {
+                    const on = twilightInputVal === t;
+                    const suggested = sunsetTime && t === twilightInputVal && !sunsetLoading;
+                    return (
+                      <button key={t} type="button" onClick={() => pickTwilight(t)}
+                        className={`sch-slot ${on ? "on" : ""}`}>
+                        {formatTime12(t)}
+                        {suggested && <span className="sch-sug">suggested</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {requireScheduleApproval && preferredTime && (
+              <div className="sch-approval">
+                <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="#F59E0B" strokeWidth="2" style={{ flexShrink: 0, marginTop: 1 }}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+                </svg>
+                <p><strong>Time not guaranteed.</strong> Our team will confirm your exact time within 24 hours.</p>
+              </div>
             )}
           </div>
 
-          {/* ── Right: Progressive step panel ── */}
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div key={rightStep} className="animate-fade-up">
+          {/* ── Right: booking questions ── */}
+          <div className="sch-card">
+            <span className="sch-eyebrow sch-eyebrow-lg">Booking details</span>
 
-              {/* STEP: idle — no date picked */}
-              {rightStep === "idle" && (
-                <div className="flex flex-col items-center justify-center py-20 px-8 text-center">
-                  <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-5 bg-gray-50">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-gray-300">
-                      <rect x="3" y="4" width="18" height="18" rx="3"/>
-                      <path d="M8 2v4M16 2v4M3 10h18"/>
-                    </svg>
-                  </div>
-                  <p className="text-sm font-semibold text-[#0F172A] mb-1">Pick a date</p>
-                  <p className="text-xs text-gray-400 leading-relaxed">Select a date on the calendar to see available times.</p>
-                </div>
-              )}
-
-              {/* STEP: time — pick a time slot */}
-              {rightStep === "time" && (
-                <div className="p-6">
-                  <div className="mb-5">
-                    <p className="text-[11px] font-semibold tracking-widest uppercase text-gray-400 mb-1">
-                      {isTwilightBooking ? "Daytime" : "Available Times"}
-                    </p>
-                    <p className="text-base font-semibold text-[#0F172A]">{formattedDate}</p>
-                  </div>
-
-                  {slotsLoading ? (
-                    <div className="flex items-center gap-2.5 py-8 justify-center">
-                      <span className="w-4 h-4 border-2 rounded-full animate-spin border-gray-200" style={{ borderTopColor: P }} />
-                      <span className="text-sm text-gray-400">Checking availability…</span>
-                    </div>
-                  ) : slots && slots.length === 0 ? (
-                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-700">
-                      No available times on this date. Please choose another day.
-                    </div>
-                  ) : slots ? (
-                    <div className="grid grid-cols-2 gap-2">
-                      {slots.map((t) => (
-                        <button key={t} type="button"
-                          onClick={() => setSchedule({ preferredTime: t })}
-                          className="w-full py-3 px-3 rounded-xl text-sm font-medium border text-center transition-all duration-150"
-                          style={preferredTime === t
-                            ? { borderColor: P, backgroundColor: P, color: "white" }
-                            : { borderColor: "#e5e7eb", color: "#374151" }}
-                          onMouseEnter={(e) => { if (preferredTime !== t) { e.currentTarget.style.borderColor = P; e.currentTarget.style.backgroundColor = `color-mix(in srgb, ${P} 6%, transparent)`; } }}
-                          onMouseLeave={(e) => { if (preferredTime !== t) { e.currentTarget.style.borderColor = "#e5e7eb"; e.currentTarget.style.backgroundColor = "transparent"; } }}>
-                          {formatTime12(t)}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {availMode !== "real" && slots?.length > 0 && (
-                    <p className="text-[11px] text-gray-400 mt-4 leading-relaxed">
-                      Select your preferred time. We&apos;ll confirm via email within 24 hours.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* STEP: twilight — pick twilight time after daytime */}
-              {rightStep === "twilight" && (() => {
-                // Preset times spanning typical twilight windows (4:30 PM – 9:00 PM)
-                const PRESETS = ["16:30","17:00","17:30","18:00","18:30","19:00","19:30","20:00","20:30","21:00"];
-                // If the API suggested time isn't in presets, add it so it's always selectable
-                const shownPresets = (sunsetTime && !PRESETS.includes(twilightInputVal) && twilightInputVal)
-                  ? [twilightInputVal, ...PRESETS]
-                  : PRESETS;
-
-                return (
-                  <div className="p-6">
-                    <button onClick={() => { setSchedule({ preferredTime: "", twilightTime: null }); setTwilightInputVal(""); setTwilightConfirmed(false); }}
-                      className="text-xs text-gray-400 hover:text-gray-600 mb-5 flex items-center gap-1 transition-colors">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+            {photographers.length > 0 && (
+              <div className="sch-q">
+                <label className="sch-qlabel">Preferred photographer <span className="opt">(optional)</span></label>
+                <div className="sch-photogs" style={{ ["--p"]: P }}>
+                  <button type="button" onClick={() => setSchedule({ photographerId: null })}
+                    className={`sch-photog ${!photographerId ? "on" : ""}`}>
+                    <div className="av" style={{ background: "#F3F4F6" }}>
+                      <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="1.8">
+                        <circle cx="12" cy="8" r="4"/><path strokeLinecap="round" d="M4 20c0-4 3.582-7 8-7s8 3 8 7"/>
                       </svg>
-                      Change daytime
-                    </button>
-
-                    <div className="mb-4">
-                      <p className="text-[11px] font-semibold tracking-widest uppercase text-gray-400 mb-1">Twilight Shoot</p>
-                      <p className="text-base font-semibold text-[#0F172A]">{formattedDate}</p>
-                      <p className="text-sm text-gray-500 mt-0.5">Daytime: {formatTime12(preferredTime)}</p>
                     </div>
-
-                    {sunsetLoading ? (
-                      <div className="flex items-center gap-2 text-sm text-gray-400 mb-4">
-                        <span className="w-3 h-3 border-2 rounded-full animate-spin border-gray-200" style={{ borderTopColor: P }} />
-                        Looking up sunset time…
-                      </div>
-                    ) : sunsetTime ? (
-                      <div className="bg-amber-50 border border-amber-100 rounded-xl px-3 py-2.5 mb-4 text-xs text-amber-700 flex items-center gap-2">
-                        <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" className="flex-shrink-0">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v1M12 20v1M4.22 4.22l.71.71M19.07 19.07l.71.71M1 12h1M22 12h1M4.22 19.78l.71-.71M19.07 4.93l.71-.71M17 12a5 5 0 11-10 0 5 5 0 0110 0z" />
-                        </svg>
-                        Sunset at {formatTime12(sunsetTime)} for this location
-                      </div>
-                    ) : null}
-
-                    <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-2">
-                      When should twilight start?
-                    </p>
-                    <div className="grid grid-cols-2 gap-2 mb-4">
-                      {PRESETS.map((t) => {
-                        const isSelected = twilightInputVal === t;
-                        const isSuggested = sunsetTime && t === twilightInputVal && !sunsetLoading;
-                        return (
-                          <button key={t} type="button"
-                            onClick={() => setTwilightInputVal(t)}
-                            className="py-2.5 px-3 rounded-xl text-sm font-medium border text-center transition-all duration-150 relative"
-                            style={isSelected
-                              ? { borderColor: P, backgroundColor: P, color: "white" }
-                              : { borderColor: "#e5e7eb", color: "#374151" }}
-                            onMouseEnter={(e) => { if (!isSelected) { e.currentTarget.style.borderColor = P; e.currentTarget.style.backgroundColor = `color-mix(in srgb, ${P} 6%, transparent)`; } }}
-                            onMouseLeave={(e) => { if (!isSelected) { e.currentTarget.style.borderColor = "#e5e7eb"; e.currentTarget.style.backgroundColor = "transparent"; } }}>
-                            {formatTime12(t)}
-                            {isSuggested && (
-                              <span className="absolute -top-1.5 -right-1.5 text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-400 text-white leading-none">
-                                suggested
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={!twilightInputVal}
-                      onClick={() => {
-                        setSchedule({ twilightTime: twilightInputVal });
-                        setTwilightConfirmed(true);
-                      }}
-                      className="w-full py-3 rounded-xl text-sm font-semibold text-white transition-opacity disabled:opacity-40"
-                      style={{ backgroundColor: P }}>
-                      Confirm Time →
-                    </button>
-                  </div>
-                );
-              })()}
-
-              {/* STEP: confirm */}
-              {rightStep === "confirm" && (
-                <div className="p-6">
-                  <button onClick={() => {
-                    if (isTwilightBooking) {
-                      setTwilightConfirmed(false);
-                    } else {
-                      setSchedule({ preferredTime: "" });
-                    }
-                  }}
-                    className="text-xs text-gray-400 hover:text-gray-600 mb-6 flex items-center gap-1 transition-colors">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                    </svg>
-                    {isTwilightBooking ? "Change twilight time" : "Change time"}
+                    <div className="nm" style={{ color: "#9CA3AF" }}>Any</div>
                   </button>
-
-                  {/* Summary */}
-                  <div className="rounded-xl border border-gray-100 p-5 mb-6"
-                    style={{ backgroundColor: `color-mix(in srgb, ${P} 4%, transparent)`, borderColor: `color-mix(in srgb, ${P} 20%, transparent)` }}>
-                    <div className="space-y-2.5">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ backgroundColor: `color-mix(in srgb, ${P} 12%, transparent)` }}>
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ color: P }}>
-                            <rect x="3" y="4" width="18" height="18" rx="3"/><path d="M8 2v4M16 2v4M3 10h18"/>
-                          </svg>
-                        </div>
-                        <div>
-                          <p className="text-[10px] text-gray-400 font-semibold uppercase tracking-wide">Date</p>
-                          <p className="text-sm font-semibold text-[#0F172A]">{formattedDate}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ backgroundColor: `color-mix(in srgb, ${P} 12%, transparent)` }}>
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ color: P }}>
-                            <circle cx="12" cy="12" r="10"/><path strokeLinecap="round" d="M12 6v6l4 2"/>
-                          </svg>
-                        </div>
-                        <div>
-                          <p className="text-[10px] text-gray-400 font-semibold uppercase tracking-wide">
-                            {isTwilightBooking ? "Daytime" : "Time"}
-                          </p>
-                          <p className="text-sm font-semibold text-[#0F172A]">{formatTime12(preferredTime)}</p>
-                        </div>
-                      </div>
-                      {isTwilightBooking && twilightTime && (
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-amber-50">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" strokeWidth="1.8">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v1M12 20v1M4.22 4.22l.71.71M19.07 19.07l.71.71M1 12h1M22 12h1M4.22 19.78l.71-.71M19.07 4.93l.71-.71M17 12a5 5 0 11-10 0 5 5 0 0110 0z" />
-                            </svg>
-                          </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-semibold uppercase tracking-wide">Twilight</p>
-                            <p className="text-sm font-semibold text-[#0F172A]">{formatTime12(twilightTime)}</p>
-                          </div>
-                        </div>
+                  {photographers.map((p) => (
+                    <button key={p.id} type="button" onClick={() => setSchedule({ photographerId: p.id })}
+                      className={`sch-photog ${photographerId === p.id ? "on" : ""}`}>
+                      {p.photoUrl ? (
+                        <img src={p.photoUrl} alt={p.name} className="av" />
+                      ) : (
+                        <div className="av" style={{ background: p.color || "#6B7280" }}>{p.name?.[0]?.toUpperCase()}</div>
                       )}
-                    </div>
-                  </div>
-
-                  {/* Photographer preference — shown inline when feature is enabled */}
-                  {photographers.length > 0 && (
-                    <div className="mb-6">
-                      <p className="text-[11px] font-semibold tracking-widest uppercase text-gray-400 mb-3">
-                        Preferred Photographer <span className="font-normal normal-case">(optional)</span>
-                      </p>
-                      <div className="grid grid-cols-3 gap-2">
-                        {/* No preference */}
-                        <button type="button"
-                          onClick={() => setSchedule({ photographerId: null })}
-                          className="p-3 border rounded-xl text-center transition-all"
-                          style={!photographerId
-                            ? { borderColor: P, backgroundColor: `color-mix(in srgb, ${P} 5%, transparent)` }
-                            : { borderColor: "#e5e7eb" }}>
-                          <div className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-1.5">
-                            <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="1.8">
-                              <circle cx="12" cy="8" r="4"/><path strokeLinecap="round" d="M4 20c0-4 3.582-7 8-7s8 3 8 7"/>
-                            </svg>
-                          </div>
-                          <p className="text-[10px] font-medium text-gray-400 leading-tight">No preference</p>
-                        </button>
-                        {photographers.map((p) => (
-                          <button key={p.id} type="button"
-                            onClick={() => setSchedule({ photographerId: p.id })}
-                            className="p-3 border rounded-xl text-center transition-all"
-                            style={photographerId === p.id
-                              ? { borderColor: P, backgroundColor: `color-mix(in srgb, ${P} 5%, transparent)` }
-                              : { borderColor: "#e5e7eb" }}>
-                            {p.photoUrl ? (
-                              <img src={p.photoUrl} alt={p.name} className="w-9 h-9 rounded-full object-cover mx-auto mb-1.5" />
-                            ) : (
-                              <div className="w-9 h-9 rounded-full flex items-center justify-center mx-auto mb-1.5 text-white text-xs font-bold"
-                                style={{ background: p.color || "#6B7280" }}>
-                                {p.name?.[0]?.toUpperCase()}
-                              </div>
-                            )}
-                            <p className="text-[10px] font-medium text-[#0F172A] truncate">{p.name}</p>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Custom intake questions — moved here from the Property step */}
-                  {configFields.length > 0 && (
-                    <div className="mb-6 space-y-4 border-t border-gray-100 pt-5">
-                      <p className="text-[11px] font-semibold tracking-widest uppercase text-gray-400">
-                        A Few Quick Questions
-                      </p>
-                      {configFields.map((field) => (
-                        <div key={field.id}>
-                          <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                            {field.label}
-                            {field.required
-                              ? <span className="text-red-400 ml-1">*</span>
-                              : <span className="text-gray-400 font-normal ml-1">(optional)</span>}
-                          </label>
-                          {field.type === "textarea" ? (
-                            <textarea value={fieldValues[field.id] || ""} rows={2}
-                              onChange={(e) => handleCustomField(field.id, e.target.value)}
-                              className="input-field resize-none" />
-                          ) : field.type === "select" ? (
-                            <select value={fieldValues[field.id] || ""}
-                              onChange={(e) => handleCustomField(field.id, e.target.value)}
-                              className="input-field">
-                              <option value="">Select…</option>
-                              {(field.options || []).map((o) => (
-                                <option key={o} value={o}>{o}</option>
-                              ))}
-                            </select>
-                          ) : field.type === "checkbox" ? (
-                            <label className="flex items-center gap-2 text-sm text-[#0F172A]">
-                              <input type="checkbox" checked={fieldValues[field.id] === "yes"}
-                                onChange={(e) => handleCustomField(field.id, e.target.checked ? "yes" : "")} />
-                              <span>{field.label}</span>
-                            </label>
-                          ) : (
-                            <input
-                              type={field.type === "phone" ? "tel" : (["number", "email"].includes(field.type) ? field.type : "text")}
-                              value={fieldValues[field.id] || ""}
-                              onChange={(e) => handleCustomField(field.id, e.target.value)}
-                              className="input-field" />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {requireScheduleApproval && (
-                    <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 mb-4 flex items-start gap-2.5">
-                      <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" className="text-amber-500 flex-shrink-0 mt-0.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                      </svg>
-                      <p className="text-xs text-amber-700 leading-relaxed">
-                        <strong>Time not guaranteed.</strong> Our team will confirm your exact time within 24 hours.
-                      </p>
-                    </div>
-                  )}
-
-                  <button
-                    onClick={() => {
-                      bookingAnalytics.appointmentSelected({
-                        tenantId,
-                        date: preferredDate,
-                        twilight: isTwilightBooking,
-                        approvalRequired: requireScheduleApproval,
-                      });
-                      router.push(nextStep("schedule"));
-                    }}
-                    disabled={!canContinue}
-                    className="btn-book-primary">
-                    Continue to Checkout →
-                  </button>
+                      <div className="nm">{p.name}</div>
+                    </button>
+                  ))}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
+
+            {configFields.map((field) => (
+              <div key={field.id} className="sch-q">
+                <label className="sch-qlabel">
+                  {field.label}
+                  {field.required
+                    ? <span className="req">*</span>
+                    : <span className="opt">(optional)</span>}
+                </label>
+                {renderQuestion(field)}
+              </div>
+            ))}
+
+            {configFields.length === 0 && photographers.length === 0 && (
+              <p className="sch-hint">No additional questions — pick a date and time to continue.</p>
+            )}
           </div>
         </div>
+      </div>
 
-        {/* Back button */}
-        <div className="mt-8">
-          <button onClick={() => router.push(prevStep("schedule"))} className="btn-outline">← Back</button>
+      {/* Sticky action bar — mirrors the Services step */}
+      <div className="sch-sbar" style={{ ["--p"]: P }}>
+        <div className="inner">
+          <div className="ml">
+            <b>{summaryParts[0] || "Select a date and time"}</b>
+            <s>{!canContinue && guidance ? guidance : summaryParts.slice(1).join(" · ")}</s>
+          </div>
+          <button
+            className="sch-cta"
+            disabled={!canContinue}
+            onClick={() => {
+              bookingAnalytics.appointmentSelected({
+                tenantId,
+                date: preferredDate,
+                twilight: isTwilightBooking,
+                approvalRequired: requireScheduleApproval,
+              });
+              router.push(nextStep("schedule"));
+            }}>
+            Continue to Checkout →
+          </button>
         </div>
       </div>
+
     </div>
   );
 }

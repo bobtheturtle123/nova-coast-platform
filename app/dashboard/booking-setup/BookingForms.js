@@ -459,7 +459,7 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
   }
 
   function addField() {
-    setF(prev => ({ ...prev, customFields: [...prev.customFields, { id: newId(), label: "", type: "text", required: false, options: [] }] }));
+    setF(prev => ({ ...prev, customFields: [...prev.customFields, { id: newId(), label: "", type: "text", required: false, options: [], display: "options" }] }));
   }
   function updateField(id, patch) {
     setF(prev => ({ ...prev, customFields: prev.customFields.map(x => x.id === id ? { ...x, ...patch } : x) }));
@@ -586,6 +586,7 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
         .map(x => ({
           id: x.id, label: x.label.trim(), type: x.type, required: !!x.required,
           options: x.type === "select" ? (x.options || []).filter(Boolean) : undefined,
+          display: x.type === "select" ? (x.display === "dropdown" ? "dropdown" : "options") : undefined,
         })),
     };
     await onSave(payload);
@@ -871,7 +872,20 @@ function FormEditor({ form, categories, tenantSlug, tenantConfig, origin, hasSer
                         </div>
                       </div>
                       {field.type === "select" && (
-                        <input type="text" value={(field.options || []).join(", ")} onChange={e => updateField(field.id, { options: e.target.value.split(",").map(s => s.trim()) })} placeholder="Options, comma-separated" style={{ ...inputStyle, marginTop: 8 }} onFocus={focusIn} onBlur={focusOut} />
+                        <>
+                          <input type="text" value={(field.options || []).join(", ")} onChange={e => updateField(field.id, { options: e.target.value.split(",").map(s => s.trim()) })} placeholder="Options, comma-separated" style={{ ...inputStyle, marginTop: 8 }} onFocus={focusIn} onBlur={focusOut} />
+                          <div style={{ marginTop: 10 }}>
+                            <div style={{ fontSize: 12, fontWeight: 600, color: "#6B7280", marginBottom: 6 }}>Display as</div>
+                            <Seg
+                              value={field.display === "dropdown" ? "dropdown" : "options"}
+                              onChange={v => updateField(field.id, { display: v })}
+                              options={[{ value: "options", label: "Visible options" }, { value: "dropdown", label: "Dropdown" }]}
+                            />
+                            <p style={{ margin: "6px 0 0", fontSize: 11.5, color: "#9CA3AF" }}>
+                              Visible options show one-click buttons — best for short choice lists. Dropdown keeps a compact menu.
+                            </p>
+                          </div>
+                        </>
                       )}
                       <label style={{ display: "inline-flex", alignItems: "center", gap: 7, marginTop: 10, fontSize: 13, color: "#4B5261", cursor: "pointer" }}>
                         <input type="checkbox" checked={!!field.required} onChange={e => updateField(field.id, { required: e.target.checked })} style={{ width: 17, height: 17 }} />
