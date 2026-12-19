@@ -59,10 +59,17 @@ export async function GET(req, { params }) {
     return Response.json({ slots: [] });
   }
 
-  // Time-ranged blocks: build blocked windows to subtract from slots
+  // Time-ranged blocks: build blocked windows to subtract from slots.
+  // startTime/endTime may be "HH:MM" (manual quick blocks) OR full ISO
+  // datetime strings (Google-synced busy windows + admin timed blocks).
   const timedBlocks = dayBlocks
     .filter((b) => b.startTime && b.endTime)
-    .map((b) => ({ start: timeToMinutes(b.startTime), end: timeToMinutes(b.endTime) }));
+    .map((b) => {
+      const start = blockTimeToMinutes(b.startTime, date);
+      const end   = blockTimeToMinutes(b.endTime, date, true);
+      return start === null || end === null ? null : { start, end };
+    })
+    .filter(Boolean);
 
   if (mode === "slots") {
     if (timedBlocks.length === 0) return Response.json({ slots: allSlots });
@@ -135,6 +142,46 @@ function timeToMinutes(t) {
   if (!t || typeof t !== "string") return 0;
   const [h, m] = t.split(":").map(Number);
   return (h || 0) * 60 + (m || 0);
+}
+
+/**
+ * Convert a timeBlock start/end value to minutes-of-day for the requested
+ * `date`. Handles two stored formats:
+ *   - "HH:MM"               → manual quick blocks (local time-of-day)
+ *   - full ISO datetime     → Google-synced busy windows + admin timed blocks
+ * UTC hours/minutes are used for ISO values to stay consistent with the
+ * dashboard team-availability route. For ISO windows that span across the
+ * requested day, the portion on `date` is clamped to the day's edges
+ * (start→00:00, end→end-of-day) so multi-hour/overnight busy blocks still
+ * subtract correctly.
+ *
+ * @param {string} val   the stored startTime/endTime
+ * @param {string} date  requested day "YYYY-MM-DD"
+ * @param {boolean} isEnd whether this is the end bound (affects clamping)
+ */
+function blockTimeToMinutes(val, date, isEnd = false) {
+  if (!val || typeof val !== "string") return null;
+
+  // Plain "HH:MM" quick block
+  if (/^\d{1,2}:\d{2}$/.test(val)) return timeToMinutes(val);
+
+  // ISO datetime
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return null;
+
+  const blockDate = d.toISOString().slice(0, 10);
+  if (blockDate === date) {
+    return d.getUTCHours() * 60 + d.getUTCMinutes();
+  }
+  if (blockDate < date) {
+    // Block began (or, for end bound, ends) before this day.
+    // A start before today → busy from the day's start; an end before
+    // today means it doesn't touch today at all.
+    return isEnd ? null : 0;
+  }
+  // blockDate > date: start after today doesn't touch today; an end after
+  // today → busy through the whole day.
+  return isEnd ? 24 * 60 : null;
 }
 
 function minutesToTime(min) {
