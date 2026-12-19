@@ -82,10 +82,16 @@ export async function GET(req, { params }) {
   // subtract from slots. startTime/endTime may be "HH:MM" (manual quick
   // blocks) OR full ISO datetime strings (Google-synced busy windows + admin
   // timed blocks).
+  // Extend each busy window's end by the after-shoot buffer so there's a gap
+  // between an existing commitment and a new booking. e.g. a Google busy block
+  // 11:00–12:00 with a 30-min buffer blocks the 12:00 slot (effectively busy
+  // until 12:30); the next bookable slot is 12:30. Matches the buffer already
+  // applied to existing bookings in "real" mode below.
   const timedBlocks = candidateBlocks
     .filter((b) => b.startTime && b.endTime)
     .map((b) => blockWindowForDate(b, date, tenantTz))
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((w) => ({ start: w.start, end: w.end + bufferMin }));
 
   if (mode === "slots") {
     if (timedBlocks.length === 0) return Response.json({ slots: allSlots });
