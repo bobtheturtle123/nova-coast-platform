@@ -135,6 +135,21 @@ const SKILL_LABELS = {
   zillow3d:               "Zillow 3D",
 };
 
+// Compact "time ago" label for the calendar's Last-synced indicator.
+function formatRelTime(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (isNaN(d.getTime())) return "";
+  const diffMs = Date.now() - d.getTime();
+  const mins = Math.round(diffMs / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.round(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
 const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS     = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const COLORS     = ["#0b2a55","#1e6091","#2e7d32","#6a1b9a","#d84315","#00695c","#827717","#ad1457"];
@@ -2405,6 +2420,22 @@ export default function TeamPage() {
         : `${MONTHS[weekDates[0].getMonth()].slice(0, 3)} ${weekDates[0].getDate()} – ${MONTHS[weekDates[6].getMonth()].slice(0, 3)} ${weekDates[6].getDate()}`)
     : "";
 
+  // Latest Google Calendar sync across the owner + any connected team members,
+  // for the subtle "Last synced" indicator on the calendar toolbar.
+  const anyCalendarConnected = !!tenant?.ownerGoogleCalendar?.refreshToken
+    || members.some((m) => m.googleCalendar?.refreshToken);
+  const lastCalendarSync = (() => {
+    const times = [];
+    const og = tenant?.ownerGoogleCalendar;
+    if (og?.refreshToken && og?.lastSynced) times.push(new Date(og.lastSynced).getTime());
+    members.forEach((m) => {
+      const g = m.googleCalendar;
+      if (g?.refreshToken && g?.lastSynced) times.push(new Date(g.lastSynced).getTime());
+    });
+    const valid = times.filter((t) => !isNaN(t));
+    return valid.length ? new Date(Math.max(...valid)) : null;
+  })();
+
   // In availability views hide inactive photographers; the member list still shows all
   const activeMembers = members.filter((m) => m.active !== false);
   const visibleMembers = filterMember === "__owner__"
@@ -2810,6 +2841,12 @@ export default function TeamPage() {
               {canViewRevenue && weekRevenue > 0 && (
                 <span className="font-semibold" style={{ color: "#3486cf" }}>· ${weekRevenue.toLocaleString()}</span>
               )}
+              {anyCalendarConnected && (
+                <span className="text-[11px] text-gray-400 ml-auto whitespace-nowrap"
+                  title={lastCalendarSync ? `Google Calendar last synced ${lastCalendarSync.toLocaleString()}` : "Awaiting first sync"}>
+                  {lastCalendarSync ? `Synced ${formatRelTime(lastCalendarSync)}` : "Not yet synced"}
+                </span>
+              )}
             </div>
           </div>
         )}
@@ -2871,26 +2908,27 @@ export default function TeamPage() {
                       for (let i = 0; i < mm_cells.length; i += 7) weeks.push(mm_cells.slice(i, i + 7));
                       const jump = (m) => { setAnchor(new Date(mm_y, mm_m + m, 1)); };
                       return (
-                        <div className="absolute left-0 top-full mt-1.5 z-40 card-section overflow-hidden shadow-lg" style={{ width: 236 }}>
-                          <div className="flex items-center justify-between px-3 py-2" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-                            <button onClick={() => jump(-1)} className="w-6 h-6 flex items-center justify-center text-gray-400 hover:text-[#3486cf] rounded transition-colors">
-                              <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
+                        <div className="absolute left-0 top-full mt-1.5 z-40 card-section overflow-hidden shadow-lg"
+                          style={{ width: "min(320px, calc(100vw - 24px))", maxWidth: "calc(100vw - 24px)" }}>
+                          <div className="flex items-center justify-between px-3 py-2.5" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                            <button onClick={() => jump(-1)} className="w-7 h-7 flex items-center justify-center text-gray-400 hover:text-[#3486cf] rounded-lg hover:bg-gray-50 transition-colors">
+                              <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
                             </button>
-                            <span className="text-xs font-semibold text-[#0F172A]">{MONTHS[mm_m].slice(0, 3)} {mm_y}</span>
-                            <button onClick={() => jump(1)} className="w-6 h-6 flex items-center justify-center text-gray-400 hover:text-[#3486cf] rounded transition-colors">
-                              <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg>
+                            <span className="text-sm font-semibold text-[#0F172A]">{MONTHS[mm_m].slice(0, 3)} {mm_y}</span>
+                            <button onClick={() => jump(1)} className="w-7 h-7 flex items-center justify-center text-gray-400 hover:text-[#3486cf] rounded-lg hover:bg-gray-50 transition-colors">
+                              <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg>
                             </button>
                           </div>
-                          <div className="px-2 pt-2 pb-2">
-                            <div className="grid grid-cols-7 mb-1">
+                          <div className="px-2.5 pt-2.5 pb-2.5">
+                            <div className="grid grid-cols-7 gap-0.5 mb-1">
                               {DAYS_SHORT.map((d) => (
-                                <div key={d} className="text-center text-[9px] font-semibold text-gray-300 uppercase">{d[0]}</div>
+                                <div key={d} className="text-center text-[10px] font-semibold text-gray-400 uppercase tracking-wide py-1">{d[0]}</div>
                               ))}
                             </div>
                             {weeks.map((week, wi) => (
-                              <div key={wi} className="grid grid-cols-7">
+                              <div key={wi} className="grid grid-cols-7 gap-0.5">
                                 {week.map((d, di) => {
-                                  if (!d) return <div key={di} className="h-8" />;
+                                  if (!d) return <div key={di} className="h-9" />;
                                   const isT = isSameDay(d, today);
                                   const isSel = isSameDay(d, anchor);
                                   const cnt = calendarEvents.filter((e) => isSameDay(e.shootDateObj, d)).length;
@@ -2901,8 +2939,8 @@ export default function TeamPage() {
                                   });
                                   return (
                                     <button key={di} onClick={() => { setAnchor(new Date(d)); setShowDatePicker(false); }}
-                                      className="h-8 flex flex-col items-center justify-center cursor-pointer rounded-lg hover:bg-gray-50">
-                                      <span className={`text-[11px] font-semibold leading-none flex items-center justify-center ${isT ? "w-5 h-5 rounded-full bg-[#3486cf] text-white" : isSel ? "w-5 h-5 rounded-full border border-[#3486cf] text-[#3486cf]" : "text-[#0F172A]"}`}>
+                                      className="h-9 flex flex-col items-center justify-center cursor-pointer rounded-lg hover:bg-gray-50 transition-colors">
+                                      <span className={`text-[12px] font-semibold leading-none flex items-center justify-center ${isT ? "w-6 h-6 rounded-full bg-[#3486cf] text-white" : isSel ? "w-6 h-6 rounded-full border border-[#3486cf] text-[#3486cf]" : "text-[#0F172A]"}`}>
                                         {d.getDate()}
                                       </span>
                                       <div className="flex gap-0.5 mt-0.5 h-1.5">
@@ -2932,15 +2970,28 @@ export default function TeamPage() {
                 )}
               </div>
             </div>
-            <div className="seg">
-              {[
-                { key: "2wk",   label: "2 Wk" },
-                { key: "week",  label: "Week" },
-                { key: "month", label: "Month" },
-                { key: "day",   label: "Day" },
-              ].map(({ key, label }) => (
-                <button key={key} onClick={() => setCalView(key)} className={calView === key ? "seg-active" : ""}>{label}</button>
-              ))}
+            <div className="flex items-center gap-3">
+              {anyCalendarConnected && (
+                <span className="flex items-center gap-1.5 text-[11px] text-gray-400 whitespace-nowrap"
+                  title={lastCalendarSync
+                    ? `Google Calendar last synced ${lastCalendarSync.toLocaleString()}`
+                    : "Google Calendar connected — awaiting first sync"}>
+                  <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                  {lastCalendarSync ? `Synced ${formatRelTime(lastCalendarSync)}` : "Not yet synced"}
+                </span>
+              )}
+              <div className="seg">
+                {[
+                  { key: "2wk",   label: "2 Wk" },
+                  { key: "week",  label: "Week" },
+                  { key: "month", label: "Month" },
+                  { key: "day",   label: "Day" },
+                ].map(({ key, label }) => (
+                  <button key={key} onClick={() => setCalView(key)} className={calView === key ? "seg-active" : ""}>{label}</button>
+                ))}
+              </div>
             </div>
           </div>
           {/* Row 2: stats + photographer filter chips */}

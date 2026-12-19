@@ -71,7 +71,7 @@ const NAV = [
   },
   {
     href: "/dashboard/team",
-    label: "Team & Schedule",
+    label: "Team & Calendar",
     permKey: "canManageTeam",
     icon: (
       <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
