@@ -604,12 +604,7 @@ function CoreFields({ ctx }) {
       <div>
         <label className="label-field">Title</label>
         <input type="text" value={form.name} onChange={field("name")} className="input-field w-full" placeholder="Product name" />
-        <p className="text-xs text-gray-400 mt-1">Internal name. Used on bookings, invoices and reports.</p>
-      </div>
-      <div>
-        <label className="label-field">Storefront name <span className="text-gray-400 font-normal">(optional)</span></label>
-        <input type="text" value={form.displayName || ""} onChange={field("displayName")} className="input-field w-full" placeholder="Short name shown to clients, e.g. “Essentials”" />
-        <p className="text-xs text-gray-400 mt-1">Shown on the booking storefront. Leave blank to use the title.</p>
+        <p className="text-xs text-gray-400 mt-1">Shown to clients on the booking storefront, and used on bookings, invoices and reports.</p>
       </div>
       <div>
         <label className="label-field">Storefront summary <span className="text-gray-400 font-normal">(optional)</span></label>
