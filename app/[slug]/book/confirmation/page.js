@@ -14,13 +14,45 @@ function ConfirmationContent() {
   const searchParams = useSearchParams();
 
   const { bookingId, clientName, clientEmail, address, city, state, zip,
-          preferredDate, pricing, packageIds, serviceIds, addonIds, paidInFull, resetBooking, formSlug } = useBookingStore();
+          preferredDate, pricing, packageIds, serviceIds, addonIds, paidInFull, setBookingResult, resetBooking, formSlug } = useBookingStore();
 
   const bId = searchParams.get("bookingId") || bookingId;
+
+  // Stripe appends these to the return_url after a redirect-based / wallet payment
+  // (Link, bank debits, Apple/Google Pay fallbacks). We finalize such payments here
+  // — the card path already verified before routing, so these are only set on return.
+  const returnedPi       = searchParams.get("payment_intent");
+  const redirectStatus   = searchParams.get("redirect_status");
+  const processingFlag   = searchParams.get("processing") === "1";
+
+  // "processing" = delayed payment method still settling (shown as a distinct state).
+  const [processing, setProcessing] = useState(processingFlag || redirectStatus === "processing");
 
   // Is the chosen time confirmed instantly, or does it await team approval?
   // Real-availability tenants with no manual approval confirm on the spot.
   const [status, setStatus] = useState(null); // "confirmed" | "requested" | null (unknown)
+
+  // Finalize a redirect-returned payment server-side (idempotent; webhook also reconciles).
+  useEffect(() => {
+    if (isPreview || !bId || !returnedPi) return;
+    if (redirectStatus && redirectStatus !== "succeeded" && redirectStatus !== "processing") return;
+    let active = true;
+    fetch("/api/bookings/verify-payment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bookingId: bId, paymentIntentId: returnedPi }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!active || !d) return;
+        setProcessing(false);
+        setBookingResult(bId, d.paidInFull ?? paidInFull);
+      })
+      .catch(() => { /* webhook will reconcile */ });
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bId, returnedPi, redirectStatus]);
+
   useEffect(() => {
     const decide = (data) => {
       const av = data?.bookingConfig?.availability;
@@ -47,28 +79,40 @@ function ConfirmationContent() {
   const finalTotal  = pricing?.finalTotal ?? pricing?.subtotal ?? 0;
 
   const confirmed = status === "confirmed";
-  const heading   = confirmed ? "You're booked." : "Booking received.";
-  const subline   = confirmed
-    ? "Your shoot is confirmed."
+  const heading   = processing
+    ? "Payment Processing"
+    : confirmed ? "Your Shoot Is Confirmed" : "Booking Request Received";
+  const subline   = processing
+    ? "This can take a moment for some payment methods."
+    : confirmed ? "Your shoot is confirmed."
     : "We'll review your request and confirm your time within 24 hours.";
 
   return (
     <div className="step-container py-16">
       <div className="max-w-lg mx-auto">
-        {/* Success icon */}
+        {/* Status icon */}
         <div className="flex flex-col items-center text-center mb-10">
-          <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mb-5">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-            </svg>
-          </div>
+          {processing ? (
+            <div className="w-16 h-16 bg-[#3486cf]/10 rounded-full flex items-center justify-center mb-5">
+              <span className="w-6 h-6 border-2 border-[#3486cf]/30 border-t-[#3486cf] rounded-full animate-spin" />
+            </div>
+          ) : (
+            <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mb-5">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+            </div>
+          )}
           <h1 className="font-display text-4xl text-[#3486cf] mb-3">{heading}</h1>
           <p className="text-gray-500 max-w-sm">
-            {clientEmail
-              ? <>A confirmation has been sent to <span className="font-medium text-[#0F172A]">{clientEmail}</span>.</>
-              : "You'll receive an email confirmation shortly."
-            }
-            {" "}{subline}
+            {processing
+              ? <>We&apos;ll email <span className="font-medium text-[#0F172A]">{clientEmail || "you"}</span> as soon as your payment clears and your booking is finalized.</>
+              : <>
+                  {clientEmail
+                    ? <>A confirmation has been sent to <span className="font-medium text-[#0F172A]">{clientEmail}</span>.</>
+                    : "You'll receive an email confirmation shortly."}
+                  {" "}{subline}
+                </>}
           </p>
         </div>
 

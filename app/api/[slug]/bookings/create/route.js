@@ -509,6 +509,11 @@ export async function POST(req, { params }) {
       bookingId,
       clientSecret: paymentIntent?.client_secret || null,
       free: isFreeBooking,
+      // Server-authoritative amount actually being charged now (cents). The
+      // client uses this to reconcile the deferred PaymentElement amount before
+      // confirming, so Stripe never rejects on an amount mismatch.
+      amountDue: isFreeBooking ? 0 : chargeCents,
+      paymentType,
     });
   } catch (err) {
     console.error("Create booking error:", err);
