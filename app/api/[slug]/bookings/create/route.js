@@ -192,7 +192,15 @@ export async function POST(req, { params }) {
 
     // Apply discount to the total. Deposit can't exceed the discounted total.
     const effectiveTotal = Math.max(0, pricing.subtotal - totalDiscount);
-    const effDeposit     = Math.min(pricing.deposit || 0, effectiveTotal);
+    // Percentage deposits are calculated against the DISCOUNTED eligible total,
+    // not the pre-promo subtotal. pricing.deposit was computed on the raw
+    // subtotal (e.g. 50% of $600 = $300); recompute it here so a 50% deposit on
+    // a $350 post-promo total is $175, not $300. Fixed deposits are capped at
+    // the amount actually owed.
+    const depCfg = tenant.bookingConfig?.deposit || {};
+    const effDeposit = depCfg.type === "fixed"
+      ? Math.min(Number(depCfg.value) || 0, effectiveTotal)
+      : Math.min(roundMoney((effectiveTotal * (depCfg.value ?? 50)) / 100), effectiveTotal);
 
     // Determine payment type and amount.
     //  - Deposit type "none" = pay in full at booking.

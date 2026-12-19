@@ -17,17 +17,18 @@ const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)
 
 // ─── Scoped styles for the single-page checkout ────────────────────────────────
 const CO_CSS = `
-.co-wrap { max-width: 1150px; margin: 0 auto; padding: 24px 16px 56px; }
-@media (min-width: 640px) { .co-wrap { padding: 32px 24px 72px; } }
-.co-grid { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
-@media (min-width: 1024px) { .co-grid { grid-template-columns: 58fr 42fr; gap: 28px; } }
-.co-card { background: #fff; border: 1px solid #ECEBE7; border-radius: 16px; padding: 20px; }
-@media (min-width: 640px) { .co-card { padding: 22px; } }
-.co-card + .co-card { margin-top: 16px; }
+.co-wrap { max-width: 1150px; margin: 0 auto; padding: 14px 16px 36px; }
+@media (min-width: 640px) { .co-wrap { padding: 18px 24px 44px; } }
+.co-grid { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; }
+@media (min-width: 1024px) { .co-grid { grid-template-columns: 42fr 58fr; gap: 20px; } }
+.co-card { background: #fff; border: 1px solid #ECEBE7; border-radius: 16px; padding: 16px; }
+@media (min-width: 640px) { .co-card { padding: 18px; } }
+.co-card + .co-card { margin-top: 12px; }
 .co-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #9AA0A6; }
 .co-cardtitle { font-size: 15px; font-weight: 700; color: #181B20; letter-spacing: -.01em; }
-.co-field-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.co-field-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
 @media (min-width: 560px) { .co-field-grid.two { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 720px) { .co-field-grid.three { grid-template-columns: 1.15fr 1.3fr 1fr; } }
 .co-label { display:block; font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 6px; }
 .co-opt { color:#9AA0A6; font-weight: 400; }
 .co-err { font-size: 12px; color:#DC2626; margin-top: 5px; }
@@ -40,9 +41,9 @@ const CO_CSS = `
 .co-editlink:hover { text-decoration: underline; }
 .co-line { display:flex; justify-content:space-between; gap:12px; font-size: 13.5px; }
 .co-line + .co-line { margin-top: 7px; }
-.co-approval { background:#FFF8EC; border:1px solid #FBE4BC; border-radius: 11px; padding: 11px 13px; margin-top: 12px; }
-.co-approval b { display:block; font-size:12.5px; color:#9A6B11; margin-bottom:2px; }
-.co-approval span { font-size:12px; color:#A9801F; line-height:1.45; }
+.co-badge-pending { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.02em; color:#9A6B11; background:#FFF4E0; border:1px solid #F5D89A; border-radius:999px; padding:2px 9px; }
+.co-pending-note { font-size:11.5px; color:#9AA0A6; margin:5px 0 0; line-height:1.4; }
+.co-promo-row { display:flex; align-items:center; gap:8px; }
 .co-duebox { border-radius: 13px; padding: 14px 16px; background: color-mix(in srgb, var(--co-accent,#3486cf) 7%, #fff); border:1px solid color-mix(in srgb, var(--co-accent,#3486cf) 22%, #fff); }
 .co-duebox .lab { font-size: 12px; font-weight: 700; letter-spacing:.05em; text-transform:uppercase; color: var(--co-accent,#3486cf); }
 .co-duebox .amt { font-size: 28px; font-weight: 800; letter-spacing:-.02em; color:#181B20; line-height:1.1; margin-top:2px; }
@@ -177,6 +178,7 @@ function FinalActions({
 function PaymentPanel({
   accent, chargeCents, createBooking, onSuccess, onProcessing, onFailed,
   validate, requireAgreements, requireSmsPhone, finalActionsProps, submitLabel, slug,
+  billingEmail, billingPhone, billingName,
 }) {
   const stripe   = useStripe();
   const elements = useElements();
@@ -216,7 +218,19 @@ function PaymentPanel({
       const { error: payErr, paymentIntent } = await stripe.confirmPayment({
         elements,
         clientSecret: created.clientSecret,
-        confirmParams: { return_url: `${getAppUrl()}/${slug}/book/confirmation?bookingId=${created.bookingId}` },
+        confirmParams: {
+          return_url: `${getAppUrl()}/${slug}/book/confirmation?bookingId=${created.bookingId}`,
+          // Email/phone are collected once in Contact Details and suppressed in
+          // the PaymentElement (fields.billingDetails), so supply them here for
+          // the receipt + billing record instead of asking the customer twice.
+          payment_method_data: {
+            billing_details: {
+              ...(billingName  ? { name:  billingName }  : {}),
+              ...(billingEmail ? { email: billingEmail } : {}),
+              ...(billingPhone ? { phone: billingPhone } : {}),
+            },
+          },
+        },
         redirect: "if_required",
       });
       if (payErr) {
@@ -243,8 +257,17 @@ function PaymentPanel({
 
   return (
     <>
-      <div style={{ marginBottom: 16 }}>
-        <PaymentElement options={{ layout: "tabs", wallets: { applePay: "auto", googlePay: "auto" } }} />
+      <div style={{ marginBottom: 14 }}>
+        <PaymentElement options={{
+          layout: { type: "tabs" },
+          wallets: { applePay: "auto", googlePay: "auto" },
+          // Don't collect email/phone again (already in Contact Details) and
+          // don't surface the Link "save my info" enrollment prompt. Card
+          // number / expiry / CVC and country / ZIP keep Stripe's default
+          // inline rows; required billing fields are preserved.
+          fields: { billingDetails: { email: "never", phone: "never" } },
+          defaultValues: { billingDetails: { name: billingName || "" } },
+        }} />
       </div>
       <FinalActions {...finalActionsProps} accent={accent} submitting={submitting} locked={submitting}
         submitLabel={submitLabel} onSubmit={handleSubmit} submitError={err} disabled={!stripe} />
@@ -325,9 +348,14 @@ export default function CheckoutClient() {
   const partnerTotal   = Math.max(0, (pricing?.subtotal ?? 0) - (partner?.discount || 0));
   const effectiveTotal = partner?.discount ? Math.min(promoTotal, partnerTotal) : promoTotal;
   const formDepositPct = formPayMode === "deposit" ? (Number(formConfig?.payment?.depositPercent) || 50) : null;
-  const deposit      = noUpfront ? 0
+  // Percentage deposits are taken on the DISCOUNTED eligible total, not the raw
+  // subtotal (pricing.deposit was computed pre-promo). This mirrors the server:
+  // a 50% deposit on a $350 post-promo total is $175, not $300. Fixed deposits
+  // are capped at the amount actually owed.
+  const deposit = noUpfront ? 0
     : formDepositPct != null ? Math.min(roundMoney((effectiveTotal * formDepositPct) / 100), effectiveTotal)
-    : Math.min(pricing?.deposit ?? 0, effectiveTotal);
+    : depositConfig?.type === "fixed" ? Math.min(Number(depositConfig.value) || 0, effectiveTotal)
+    : Math.min(roundMoney((effectiveTotal * (depositConfig?.value ?? 50)) / 100), effectiveTotal);
   const effBalance   = Math.max(0, effectiveTotal - deposit);
   const effTip       = tipsEnabled ? tip : 0;
   const chargeAmount = roundMoney((effectivePayFull ? effectiveTotal : deposit) + effTip);
@@ -451,6 +479,20 @@ export default function CheckoutClient() {
     setPromoLoading(false);
   }
 
+  // Remove an applied promo (works even when it was auto-applied via a promo
+  // link). Clears it from the checkout session, restores the undiscounted total
+  // and lets the customer enter a different code. The server recomputes pricing
+  // on submit, so nothing here can under/over-charge. Promo usage counts are
+  // only incremented server-side once a booking is actually created, so an
+  // abandoned or removed code never consumes a use.
+  function removePromo() {
+    clearPromo();
+    setPromoInput("");
+    setPromoOpen(false);
+    setPromoMsg(null);
+    if (pricing) setPricing({ ...pricing, discount: 0, finalTotal: pricing.subtotal });
+  }
+
   function validate() {
     const errs = {};
     if (!clientName.trim())                  errs.clientName  = "Name is required";
@@ -568,11 +610,6 @@ export default function CheckoutClient() {
         : (hasScheduleStage ? "Submit Booking Request" : "Submit Order"));
 
   const heading = paymentRequired ? "Review & Pay" : "Review & Confirm";
-  const subhead = noUpfront
-    ? "Confirm your details below — we'll invoice you separately."
-    : paymentRequired
-      ? (effectivePayFull ? "Confirm your details, then pay in full to lock in your shoot." : "Confirm your details, then pay your deposit to reserve your shoot.")
-      : "Confirm your details below to submit your booking.";
 
   const dueSub = noUpfront ? "No payment is collected now"
     : effectivePayFull ? "Paid in full today"
@@ -626,23 +663,22 @@ export default function CheckoutClient() {
 
       <StepProgress current="checkout" />
       <div className="co-wrap animate-fade-up" style={{ "--co-accent": accent }}>
-        <div style={{ marginBottom: 20 }}>
-          <h1 style={{ fontWeight: 800, letterSpacing: "-0.03em", color: "#181B20", lineHeight: 1.1 }} className="text-[26px] sm:text-[30px]">{heading}</h1>
-          <p className="font-body text-gray-500" style={{ marginTop: 6 }}>{subhead}</p>
+        <div style={{ marginBottom: 14 }}>
+          <h1 style={{ fontWeight: 800, letterSpacing: "-0.03em", color: "#181B20", lineHeight: 1.1 }} className="text-[24px] sm:text-[28px]">{heading}</h1>
         </div>
 
         <div className="co-grid">
-          {/* ── Left column: contact + payment / confirm ── */}
-          <div style={{ order: 2 }} className="lg:[order:1]">
+          {/* ── Contact + payment / confirm → right column (58%) ── */}
+          <div style={{ order: 2 }} className="lg:[order:2]">
             {/* Contact Details */}
             <div className="co-card">
-              <div className="flex items-center justify-between" style={{ marginBottom: 16 }}>
+              <div className="flex items-center justify-between" style={{ marginBottom: 12 }}>
                 <p className="co-cardtitle">Contact Details</p>
                 {lookupState === "found" && (
                   <span className="text-xs px-2 py-0.5 bg-green-50 text-green-700 border border-green-200 rounded-xl font-medium">Welcome back!</span>
                 )}
               </div>
-              <div className="co-field-grid two">
+              <div className="co-field-grid three">
                 <div>
                   <label className="co-label">Full name <span style={{ color: "#DC2626" }}>*</span></label>
                   <input type="text" autoComplete="name" value={clientName}
@@ -659,13 +695,13 @@ export default function CheckoutClient() {
                   {fieldErrors.clientEmail && <p className="co-err">{fieldErrors.clientEmail}</p>}
                   {lookupState === "new" && <p className="co-hint">First time? We&apos;ll save your info for next time.</p>}
                 </div>
-              </div>
-              <div style={{ marginTop: 14 }}>
-                <label className="co-label">Phone <span className="co-opt">(optional)</span></label>
-                <input type="tel" inputMode="tel" autoComplete="tel" value={clientPhone}
-                  onChange={(e) => setClientInfo({ clientPhone: formatPhone(e.target.value) })} placeholder="(619) 555-0100"
-                  className={`input-field ${fieldErrors.clientPhone ? "border-red-300" : ""}`} />
-                {fieldErrors.clientPhone && <p className="co-err">{fieldErrors.clientPhone}</p>}
+                <div>
+                  <label className="co-label">Phone <span className="co-opt">(optional)</span></label>
+                  <input type="tel" inputMode="tel" autoComplete="tel" value={clientPhone}
+                    onChange={(e) => setClientInfo({ clientPhone: formatPhone(e.target.value) })} placeholder="(619) 555-0100"
+                    className={`input-field ${fieldErrors.clientPhone ? "border-red-300" : ""}`} />
+                  {fieldErrors.clientPhone && <p className="co-err">{fieldErrors.clientPhone}</p>}
+                </div>
               </div>
             </div>
 
@@ -679,7 +715,7 @@ export default function CheckoutClient() {
               </div>
             ) : (
               <div className="co-card">
-                <p className="co-cardtitle" style={{ marginBottom: 16 }}>{paymentRequired ? "Payment" : "Confirm & Submit"}</p>
+                <p className="co-cardtitle" style={{ marginBottom: 12 }}>{paymentRequired ? "Payment" : "Confirm & Submit"}</p>
 
                 {/* Pay-in-full toggle */}
                 {paymentRequired && !formPayMode && !noDeposit && deposit > 0 && deposit < effectiveTotal && (
@@ -730,11 +766,22 @@ export default function CheckoutClient() {
                       mode: "payment",
                       amount: Math.max(50, chargeCents),
                       currency: "usd",
-                      appearance: { theme: "stripe", variables: { colorPrimary: accent, fontFamily: "DM Sans, sans-serif", borderRadius: "10px", colorBackground: "#ffffff" } },
+                      // Compact spacing keeps the payment section short without
+                      // touching Stripe's iframe internals.
+                      appearance: {
+                        theme: "stripe",
+                        variables: {
+                          colorPrimary: accent, fontFamily: "DM Sans, sans-serif",
+                          borderRadius: "10px", colorBackground: "#ffffff",
+                          spacingUnit: "3px", fontSizeBase: "14px",
+                          gridRowSpacing: "10px", gridColumnSpacing: "10px",
+                        },
+                      },
                     }}>
                       <PaymentPanel
                         accent={accent} chargeCents={chargeCents} slug={params.slug}
                         createBooking={createBooking}
+                        billingEmail={clientEmail} billingPhone={clientPhone} billingName={clientName}
                         validate={validate} requireAgreements={requireAgreements} requireSmsPhone={requireSmsPhone}
                         submitLabel={payLabel} finalActionsProps={finalActionsProps}
                         onSuccess={(bid, piId, free) => finishBooking(bid, piId, free)}
@@ -753,8 +800,8 @@ export default function CheckoutClient() {
             <button onClick={() => router.push(prevStep("checkout"))} className="btn-outline" style={{ marginTop: 16 }}>← Back</button>
           </div>
 
-          {/* ── Right column: order summary ── */}
-          <div style={{ order: 1 }} className="lg:[order:2]">
+          {/* ── Order summary → left column (42%) ── */}
+          <div style={{ order: 1 }} className="lg:[order:1]">
             <div className="co-card co-stickybox">
               {/* Header — on mobile this toggles the detail sections */}
               <button type="button" className="co-mobsum lg:pointer-events-none" onClick={() => setDetailsOpen((o) => !o)}>
@@ -762,7 +809,7 @@ export default function CheckoutClient() {
                 <span className="cv lg:hidden">{detailsOpen ? "Hide details ▲" : "View details ▼"}</span>
               </button>
 
-              <div className={`${detailsOpen ? "block" : "hidden"} lg:block`} style={{ marginTop: 16 }}>
+              <div className={`${detailsOpen ? "block" : "hidden"} lg:block`} style={{ marginTop: 12 }}>
                 {/* Property */}
                 {fullAddress && (
                   <>
@@ -797,16 +844,16 @@ export default function CheckoutClient() {
                         <div style={{ minWidth: 0 }}>
                           <p className="co-eyebrow">Schedule</p>
                           <p style={{ fontSize: 13.5, fontWeight: 600, color: "#181B20", margin: "3px 0 0" }}>{scheduleLabel}</p>
+                          {pendingApproval && (
+                            <>
+                              <span className="co-badge-pending" style={{ marginTop: 6 }}>Pending approval</span>
+                              <p className="co-pending-note">We&apos;ll email you to confirm your requested time.</p>
+                            </>
+                          )}
                         </div>
                       </div>
                       <button className="co-editlink" onClick={() => router.push(stepHref("schedule"))}>Edit</button>
                     </div>
-                    {pendingApproval ? (
-                      <div className="co-approval">
-                        <b>Time Pending Approval</b>
-                        <span>We&apos;ll email you when we confirm your requested time or suggest another opening.</span>
-                      </div>
-                    ) : null}
                     <div className="co-divider" />
                   </>
                 )}
@@ -856,8 +903,13 @@ export default function CheckoutClient() {
                   {pricing?.travelFee > 0 && <div className="co-line" style={{ marginTop: 7 }}><span style={{ color: "#6B7280" }}>Travel fee</span><span style={{ color: "#374151" }}>{formatPrice(pricing.travelFee)}</span></div>}
                   {shownDiscount > 0 && (
                     <div className="co-line" style={{ marginTop: 7, color: "#16A34A" }}>
-                      <span>{usePartner ? `${partner.label} (${partner.percent}% off)` : `Promo${promoCode ? ` (${promoCode})` : ""}`}</span>
-                      <span>−{formatPrice(shownDiscount)}</span>
+                      <span>{usePartner ? `${partner.label} (${partner.percent}% off)` : (promoCode || "Promo")}</span>
+                      <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        −{formatPrice(shownDiscount)}
+                        {!usePartner && promoCode && (
+                          <button type="button" className="co-editlink" style={{ color: "#9AA0A6" }} onClick={removePromo}>Remove</button>
+                        )}
+                      </span>
                     </div>
                   )}
                   {effTip > 0 && <div className="co-line" style={{ marginTop: 7 }}><span style={{ color: "#6B7280" }}>Tip</span><span style={{ color: "#374151" }}>{formatPrice(effTip)}</span></div>}
@@ -867,28 +919,31 @@ export default function CheckoutClient() {
                   )}
                 </div>
 
-                {/* Promo (compact) */}
-                <div style={{ marginTop: 14 }}>
-                  {!promoOpen ? (
-                    <button type="button" className="co-editlink" onClick={() => setPromoOpen(true)}>+ Add promo code</button>
-                  ) : (
-                    <>
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <input type="text" value={promoInput} className="co-promo-input"
-                          onChange={(e) => { setPromoInput(e.target.value.toUpperCase()); if (promoMsg) { setPromoMsg(null); clearPromo(); } }}
-                          placeholder="Promo code" onKeyDown={(e) => e.key === "Enter" && applyPromo()} />
-                        <button type="button" onClick={applyPromo} disabled={promoLoading || !promoInput.trim()} className="btn-outline" style={{ fontSize: 13, padding: "0 14px", whiteSpace: "nowrap" }}>
-                          {promoLoading ? "…" : "Apply"}
-                        </button>
-                      </div>
-                      {promoMsg && <p style={{ fontSize: 12, marginTop: 6, color: promoMsg.ok ? "#16A34A" : "#DC2626" }}>{promoMsg.text}</p>}
-                    </>
-                  )}
-                </div>
+                {/* Promo (compact) — hidden once a code is applied; the applied
+                     code + Remove live on the discount line in the breakdown. */}
+                {!(promoCode && shownPromo > 0 && !usePartner) && (
+                  <div style={{ marginTop: 12 }}>
+                    {!promoOpen ? (
+                      <button type="button" className="co-editlink" onClick={() => setPromoOpen(true)}>+ Add promo code</button>
+                    ) : (
+                      <>
+                        <div className="co-promo-row">
+                          <input type="text" value={promoInput} className="co-promo-input" autoFocus
+                            onChange={(e) => { setPromoInput(e.target.value.toUpperCase()); if (promoMsg) { setPromoMsg(null); clearPromo(); } }}
+                            placeholder="Promo code" onKeyDown={(e) => e.key === "Enter" && applyPromo()} />
+                          <button type="button" onClick={applyPromo} disabled={promoLoading || !promoInput.trim()} className="btn-outline" style={{ fontSize: 13, padding: "0 14px", whiteSpace: "nowrap" }}>
+                            {promoLoading ? "…" : "Apply"}
+                          </button>
+                        </div>
+                        {promoMsg && <p style={{ fontSize: 12, marginTop: 6, color: promoMsg.ok ? "#16A34A" : "#DC2626" }}>{promoMsg.text}</p>}
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Due today — always visible (even when mobile details are collapsed) */}
-              <div className="co-duebox" style={{ "--co-accent": accent, marginTop: 16 }}>
+              <div className="co-duebox" style={{ "--co-accent": accent, marginTop: 12 }}>
                 <p className="lab">Due today</p>
                 <p className="amt">{formatPrice(noUpfront ? 0 : chargeAmount)}</p>
                 <p className="sub">{dueSub}{!noUpfront && !effectivePayFull && deposit > 0 && effBalance > 0 ? ` · ${formatPrice(effBalance)} due at delivery` : ""}</p>
