@@ -608,8 +608,11 @@ function CoreFields({ ctx }) {
       </div>
       <div>
         <label className="label-field">Storefront summary <span className="text-gray-400 font-normal">(optional)</span></label>
-        <input type="text" value={form.summary || ""} onChange={field("summary")} className="input-field w-full" maxLength={200} placeholder="One concise marketing line shown on the card" />
-        <p className="text-xs text-gray-400 mt-1">A short selling line for the card. Falls back to the description if blank.</p>
+        <input type="text" value={form.summary || ""} onChange={field("summary")} className="input-field w-full" maxLength={120} placeholder="One concise marketing line shown on the card" />
+        <div className="flex items-center justify-between gap-3 mt-1">
+          <p className="text-xs text-gray-400">A short selling line for the card. Falls back to the description if blank. Aim for one line — around 90 characters shows cleanly.</p>
+          <span className={`text-xs tabular-nums whitespace-nowrap ${(form.summary || "").length > 100 ? "text-amber-600" : "text-gray-400"}`}>{(form.summary || "").length} / 120</span>
+        </div>
       </div>
       <div>
         <label className="label-field">Description</label>

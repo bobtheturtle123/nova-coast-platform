@@ -314,21 +314,21 @@ const BKG_CSS = `
   --shadow-lg:0 18px 44px -22px rgba(17,24,39,0.18);
   background:#F8F9FA; color:var(--ink); }
 .bkg *{box-sizing:border-box;}
-.bkg .shell{max-width:var(--cw,1200px);margin:0 auto;padding:16px 24px 150px;}
+.bkg .shell{max-width:var(--cw,1200px);margin:0 auto;padding:8px 24px 150px;}
 .bkg .head h1{font-size:30px;font-weight:600;line-height:1.1;letter-spacing:-0.02em;max-width:720px;color:var(--ink);}
-.bkg .head p{color:var(--muted);font-size:15px;margin-top:10px;max-width:640px;line-height:1.55;}
-.bkg .backbtn{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--muted);background:none;border:none;cursor:pointer;padding:4px 0;margin-bottom:12px;}
+.bkg .head p{color:var(--muted);font-size:15px;margin-top:7px;max-width:640px;line-height:1.55;}
+.bkg .backbtn{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--muted);background:none;border:none;cursor:pointer;padding:4px 0;margin-bottom:8px;}
 .bkg .backbtn:hover{color:var(--ink);}
 .bkg .backbtn svg{width:15px;height:15px;}
 /* property summary — READ-ONLY on the Services step (§10); edits happen on the Property step */
 .bkg .sqftchip{font-size:12.5px;color:var(--muted);border:1px solid var(--line-2);background:#fff;border-radius:99px;padding:7px 14px;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;}
 .bkg .sqftchip svg{width:13px;height:13px;color:var(--muted-2);}
 /* segmented control — active tab in brand color */
-.bkg .segctl{display:inline-flex;background:#F1EFEA;border-radius:12px;padding:4px;margin-top:22px;gap:4px;}
+.bkg .segctl{display:inline-flex;background:#F1EFEA;border-radius:12px;padding:4px;margin-top:15px;gap:4px;}
 .bkg .segctl button{border:none;background:none;font-size:13.5px;font-weight:700;color:var(--muted);padding:9px 20px;border-radius:9px;cursor:pointer;transition:all .14s;}
 .bkg .segctl button.on{background:var(--brand);color:#fff;box-shadow:var(--shadow);}
 .bkg .block{margin-top:30px;}
-.bkg .block.first{margin-top:26px;}
+.bkg .block.first{margin-top:18px;}
 /* Complimentary-benefits merchandising strip (per-form, config-driven). Full
    width aligned to the grid; purely informational — no cart/price interaction. */
 .bkg .benefits{margin-top:28px;background:#fff;border:1px solid var(--line-2);border-radius:12px;padding:32px;}
@@ -373,6 +373,8 @@ const BKG_CSS = `
 .bkg .incl-pills{display:flex;flex-wrap:wrap;gap:6px;}
 .bkg .incl-pill{font-size:12.5px;font-weight:600;line-height:1.3;color:var(--ink-2);background:var(--brand-soft);border:1px solid var(--line-2);border-radius:999px;padding:4px 11px;}
 .bkg .pkg.on .incl-pill{border-color:var(--brand);}
+.bkg button.incl-pill.more{cursor:pointer;color:var(--brand);background:#fff;border:1px dashed var(--line-2);font-weight:700;transition:border-color .14s,background .14s;}
+.bkg button.incl-pill.more:hover{border-color:var(--brand);background:var(--brand-soft);}
 .bkg .pkg .cardspacer{flex:1;min-height:10px;}
 /* Details (secondary) on the left, Add-to-Booking (primary, fixed width) on the right */
 .bkg .cardactions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;}
@@ -466,7 +468,7 @@ const BKG_CSS = `
 .bkg .sheet .dep{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-top:4px;}
 .bkg .scrim{position:fixed;inset:0;z-index:58;background:rgba(24,27,32,0.28);}
 @media(max-width:620px){
-  .bkg .shell{padding:12px 16px 160px;}
+  .bkg .shell{padding:7px 16px 160px;}
   .bkg .head h1{font-size:25px;}
   .bkg .pkg .pn{font-size:20px;}
   .bkg .pkg .pprice{font-size:22px;}
@@ -579,6 +581,15 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
   // individual services. Read straight off the normalized form — no tenant-level
   // fallback and nothing hardcoded per tenant.
   const packageBenefits = form?.packageBenefits || null;
+
+  // Titles already surfaced in the "Complimentary with every package" section —
+  // used to drop duplicate pills from the package cards so the two sections never
+  // repeat the same item (spec: avoid repeating complimentary items). Only active
+  // when that section is actually shown. Config-driven; nothing tenant-specific.
+  const benefitTitleSet = (() => {
+    const items = packageBenefits?.enabled ? (packageBenefits.items || []) : [];
+    return new Set(items.map((it) => String(it?.title || "").trim().toLowerCase()).filter(Boolean));
+  })();
 
   // Storefront appearance (§1/§2/§15) — config-driven, premium defaults for every
   // tenant. These drive the CSS custom properties below; NOTHING is hardcoded to a
@@ -940,6 +951,13 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
           .map((sid) => (services.find((s) => s.id === sid) || addons.find((a) => a.id === sid))?.name)
           .filter(Boolean);
     const hasDetails = pk.description || getMedia(pk).length > 0;
+    // Card pills: at most 4 differentiating inclusions, in catalog order (stable
+    // across grouped variants), with complimentary-section duplicates removed. The
+    // full list always lives in the Details popup; "+N more" opens it.
+    const pillNames = names.filter((n) => !benefitTitleSet.has(String(n).trim().toLowerCase()));
+    const MAX_PILLS = 4;
+    const visiblePills = pillNames.slice(0, MAX_PILLS);
+    const moreCount = Math.max(0, pillNames.length - visiblePills.length);
     const heading = isGroup ? entry.label : displayName(pk);
     const summary = pk.summary || pk.tagline || (pk.description ? short(pk.description, 120) : "");
     // Multi-select packages: each card adds/removes independently. Variants within
@@ -975,11 +993,13 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
           )}
           {showSavings && (() => { const sv = savingsFor(pk); return sv > 0 ? <span className="save">Save {fmt(sv)} vs. à la carte</span> : null; })()}
           {!isGroup && <QtyOptionSelect item={pk} />}
-          {names.length > 0 && (
+          {(visiblePills.length > 0 || moreCount > 0) && (
             <div className="incl">
-              <span className="incl-lbl">{names.length} included</span>
               <div className="incl-pills">
-                {names.map((n, i) => <span key={i} className="incl-pill">{n}</span>)}
+                {visiblePills.map((n, i) => <span key={i} className="incl-pill">{n}</span>)}
+                {moreCount > 0 && (
+                  <button type="button" className="incl-pill more" onClick={() => openDetails(pk, true)}>+{moreCount} more</button>
+                )}
               </div>
             </div>
           )}
@@ -1015,13 +1035,13 @@ export default function TenantBookStep1Client({ slug: slugProp, tenantId, tenant
         )}
         <div className="head" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
           <div>
-            <h1>{form?.headline || "Choose your listing media."}</h1>
+            <h1>{form?.headline || "Choose Your Listing Media"}</h1>
             <p>{form?.intro || "Select a package or build your own."}</p>
           </div>
           {hasSqft && (
             <span className="sqftchip" title="Set on the Property step">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
-              {Number(sqft).toLocaleString()} {pricingMode === "photos" ? "photos" : pricingMode === "custom" ? customLabel : unitLabel}{tierLabel ? ` · ${tierLabel}` : ""}
+              {Number(sqft).toLocaleString()} {pricingMode === "photos" ? "photos" : pricingMode === "custom" ? customLabel : unitLabel}
             </span>
           )}
         </div>
