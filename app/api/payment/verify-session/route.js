@@ -1,11 +1,12 @@
 import { stripe } from "@/lib/stripe";
 import { adminDb } from "@/lib/firebase-admin";
 import { rateLimit } from "@/lib/rateLimit";
-import { getTenantById } from "@/lib/tenants";
+import { getTenantById, getTenantBySlug } from "@/lib/tenants";
 import { sendBookingCreatedNotifications } from "@/lib/email";
 import { sendAgentPortalEmail } from "@/lib/sendAgentPortal";
 import { sendBookingConfirmedSms } from "@/lib/sms";
 import { logPaymentActivity } from "@/lib/activityLog";
+import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
 
 // POST /api/payment/verify-session
 // Called from the /payment-success page as a belt-and-suspenders fallback
@@ -15,7 +16,7 @@ export async function POST(req) {
   if (rl.limited) return Response.json({ error: "Too many requests" }, { status: 429 });
 
   try {
-    const { sessionId, bookingId } = await req.json();
+    const { sessionId, bookingId, slug } = await req.json();
 
     if (!sessionId || !bookingId) {
       return Response.json({ error: "Missing required fields" }, { status: 400 });
@@ -27,7 +28,35 @@ export async function POST(req) {
       return Response.json({ error: "Invalid booking ID" }, { status: 400 });
     }
 
-    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    // ── Resolve architecture + Stripe account context ────────────────────────
+    // DIRECT checkout sessions (and their PaymentIntents) live on the tenant's
+    // CONNECTED account, so they must be retrieved there. We resolve the account
+    // from the BOOKING's own persisted context — never a client-supplied account
+    // id (§12). The storefront `slug` resolves server-side to the tenant; the
+    // booking tells us direct vs legacy. Missing slug/architecture → legacy
+    // platform retrieval (§5).
+    let session, tenantId, booking, bookingRef, type, sessionPi = null;
+    let directChargeAccount = null;
+
+    let preTenant = null, preBooking = null, preCtx = null;
+    if (slug && typeof slug === "string") {
+      preTenant = await getTenantBySlug(slug);
+      if (preTenant?.id) {
+        const ref = adminDb.collection("tenants").doc(preTenant.id)
+          .collection("bookings").doc(bookingId);
+        const snap = await ref.get();
+        if (snap.exists) {
+          preBooking = snap.data();
+          preCtx = resolveBookingPaymentContext(preBooking, preTenant);
+        }
+      }
+    }
+
+    const retrieveOpts = (preCtx && preCtx.architecture === "direct" && preCtx.connectedAccountId)
+      ? { stripeAccount: preCtx.connectedAccountId }
+      : undefined;
+
+    session = await stripe.checkout.sessions.retrieve(sessionId, retrieveOpts);
 
     // Security: verify the session metadata matches the claimed bookingId
     if (session.metadata?.bookingId !== bookingId) {
@@ -37,31 +66,73 @@ export async function POST(req) {
       return Response.json({ error: "Payment not completed", status: session.payment_status }, { status: 400 });
     }
 
-    const { tenantId, type } = session.metadata;
-    if (!tenantId) return Response.json({ error: "Missing tenantId in session metadata" }, { status: 400 });
+    type = session.metadata?.type;
 
-    const bookingRef = adminDb
+    if (retrieveOpts) {
+      // DIRECT — booking resolved from the trusted slug→tenant→booking path.
+      tenantId = preTenant.id;
+      booking = preBooking;
+      if (session.metadata?.tenantId && session.metadata.tenantId !== tenantId) {
+        return Response.json({ error: "Session mismatch" }, { status: 400 });
+      }
+    } else {
+      tenantId = session.metadata?.tenantId;
+      if (!tenantId) return Response.json({ error: "Missing tenantId in session metadata" }, { status: 400 });
+    }
+
+    bookingRef = adminDb
       .collection("tenants").doc(tenantId)
       .collection("bookings").doc(bookingId);
 
-    const bookingDoc = await bookingRef.get();
-    if (!bookingDoc.exists) return Response.json({ error: "Booking not found" }, { status: 404 });
-    const booking = bookingDoc.data();
+    if (!booking) {
+      const bookingDoc = await bookingRef.get();
+      if (!bookingDoc.exists) return Response.json({ error: "Booking not found" }, { status: 404 });
+      booking = bookingDoc.data();
+    }
 
     // Retrieve the session's PaymentIntent once — used for routing
-    // verification AND the activity entry.
-    let sessionPi = null;
+    // verification AND the activity entry. For direct charges it lives on the
+    // connected account, so retrieve it there too.
     try {
       if (session.payment_intent) {
         sessionPi = await stripe.paymentIntents.retrieve(
-          typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent.id
+          typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent.id,
+          retrieveOpts
         );
       }
     } catch {}
 
     // Routing verification — never finalize a tenant client payment that
     // didn't route to the tenant's verified connected account.
-    {
+    if (retrieveOpts) {
+      // DIRECT — the charge must live ON the connected account.
+      const { verifyDirectChargeRouting } = await import("@/lib/connect");
+      const routing = verifyDirectChargeRouting(sessionPi, {
+        expectedAccount: preCtx.connectedAccountId,
+        expectedFeeCents: null,
+        chargedAccount: preCtx.connectedAccountId,
+      });
+      if (!routing.ok) {
+        const { sendCriticalAlert } = await import("@/lib/alerts");
+        await sendCriticalAlert({
+          type: "direct_payment_routing_mismatch",
+          tenantId, bookingId, paymentId: sessionPi?.id || session.id,
+          expected: { account: preCtx.connectedAccountId },
+          actual:   { destination: sessionPi?.transfer_data?.destination || null, feeCents: sessionPi?.application_fee_amount ?? null },
+          amountCents: session.amount_total ?? 0,
+          message: `verify-session blocked (direct): ${routing.mismatches.join("; ")}`,
+        });
+        logPaymentActivity(tenantId, bookingId, {
+          paymentType: "blocked", status: "routing_failed",
+          grossCents: session.amount_total ?? 0,
+          piId: sessionPi?.id || null, sessionId: session.id,
+          source: "session verification (direct routing)",
+          idKey: `routingfail_${sessionPi?.id || session.id}`,
+        });
+        return Response.json({ error: "Payment could not be verified. Please contact the studio." }, { status: 409 });
+      }
+      directChargeAccount = preCtx.connectedAccountId;
+    } else {
       const routingTenantDoc = await adminDb.collection("tenants").doc(tenantId).get();
       const expectedAcct = routingTenantDoc.data()?.stripeConnectAccountId || null;
       const { verifyPiRouting } = await import("@/lib/connect");
@@ -103,7 +174,7 @@ export async function POST(req) {
         piId:       pi?.id || (typeof session.payment_intent === "string" ? session.payment_intent : null),
         sessionId:  session.id,
         chargeId:   typeof pi?.latest_charge === "string" ? pi.latest_charge : null,
-        connectedAccountId: pi?.transfer_data?.destination || null,
+        connectedAccountId: directChargeAccount || pi?.transfer_data?.destination || null,
         source:     "session verification",
         address:    booking.fullAddress || booking.address || null,
         method:     "card",
@@ -128,6 +199,7 @@ export async function POST(req) {
       if (shouldNotify) {
         console.log(`[verify-session] deposit confirmed bookingId=${bookingId}`);
         _sendNotifications(tenantId, bookingId, { ...booking, depositPaid: true });
+        _sendReceipt(tenantId, { ...booking, id: bookingId }, "deposit", sessionPi, session);
       } else {
         console.log(`[verify-session] deposit already recorded bookingId=${bookingId}`);
       }
@@ -158,6 +230,7 @@ export async function POST(req) {
       }
       if (shouldNotify) {
         console.log(`[verify-session] balance confirmed bookingId=${bookingId}`);
+        _sendReceipt(tenantId, { ...booking, id: bookingId }, "balance", sessionPi, session);
       } else {
         console.log(`[verify-session] balance already recorded bookingId=${bookingId}`);
       }
@@ -192,6 +265,7 @@ export async function POST(req) {
       if (shouldNotify) {
         console.log(`[verify-session] full payment confirmed bookingId=${bookingId}`);
         _sendNotifications(tenantId, bookingId, { ...booking, depositPaid: true, paidInFull: true });
+        _sendReceipt(tenantId, { ...booking, id: bookingId }, "full", sessionPi, session);
       }
       await logSess("full");
       return Response.json({ ok: true, type: "full" });
@@ -202,6 +276,29 @@ export async function POST(req) {
     console.error("[verify-session] error:", err);
     return Response.json({ error: "Verification failed" }, { status: 500 });
   }
+}
+
+// Tenant-branded receipt (§11), best-effort + de-duplicated in lib/receipts on
+// the PaymentIntent id (falls back to the session id), so the webhook and this
+// fallback never both send. Non-blocking.
+function _sendReceipt(tenantId, booking, type, sessionPi, session) {
+  const piId = sessionPi?.id
+    || (typeof session?.payment_intent === "string" ? session.payment_intent : null)
+    || session?.id;
+  const amountPaidCents = sessionPi?.amount_received ?? session?.amount_total ?? 0;
+  import("@/lib/receipts").then(({ sendReceiptOnce, receiptKindForType }) =>
+    sendReceiptOnce({
+      tenantId,
+      booking,
+      kind: receiptKindForType(type),
+      amountPaidCents,
+      dedupKey: `receipt_${type}_${piId}`,
+      paymentMethodBrand: "card",
+      paymentMethodLast4: "",
+      paymentDateISO: new Date().toISOString(),
+      chargeOrPiId: typeof sessionPi?.latest_charge === "string" ? sessionPi.latest_charge : piId,
+    })
+  ).catch((e) => console.error("[verify-session] receipt send failed (non-fatal):", e?.message || e));
 }
 
 async function _sendNotifications(tenantId, bookingId, booking) {

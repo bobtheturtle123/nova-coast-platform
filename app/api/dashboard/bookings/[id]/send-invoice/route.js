@@ -5,6 +5,7 @@ import { stripe } from "@/lib/stripe";
 import { getAppUrl } from "@/lib/appUrl";
 import { safeDate } from "@/lib/dateUtils";
 import { logBookingActivity } from "@/lib/activityLog";
+import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
 
 const EMAIL_COOLDOWN_MS = 4 * 60 * 60 * 1000; // 4 hours between invoice sends
 
@@ -77,12 +78,23 @@ export async function POST(req, { params }) {
 
   let paymentUrl = null;
 
+  // An invoice for an existing booking must route exactly like that booking's
+  // original charge (§5) — resolve architecture from the BOOKING, not the tenant.
+  const bookingCtx = resolveBookingPaymentContext(booking, tenant);
+
   if (amountDue >= 0.5) {
-    // Fail closed: a payable invoice link requires a verified Connect account.
+    // Fail closed: a payable invoice link requires a verified payment account.
     let connectedAccountId;
     try {
-      const { requireTenantPaymentAccount } = await import("@/lib/connect");
-      connectedAccountId = await requireTenantPaymentAccount(tenant);
+      const { requireTenantPaymentAccount, requireTenantDirectAccount } = await import("@/lib/connect");
+      if (bookingCtx.architecture === "direct") {
+        connectedAccountId = bookingCtx.connectedAccountId;
+        await requireTenantDirectAccount({
+          paymentMigration: { state: "direct_enabled", directAccountId: connectedAccountId, directAccountVerified: true },
+        });
+      } else {
+        connectedAccountId = await requireTenantPaymentAccount(tenant);
+      }
     } catch (e) {
       console.error(`[send-invoice] payment blocked — tenant=${ctx.tenantId} reason=${e?.reason || e?.message}`);
       const { tenantPaymentBlockedResponse } = await import("@/lib/connect");
@@ -104,7 +116,7 @@ export async function POST(req, { params }) {
           quantity: 1,
         }],
         customer_email: booking.clientEmail || undefined,
-        success_url: `${appUrl}/payment-success?bookingId=${params.id}&type=${paymentType}&session_id={CHECKOUT_SESSION_ID}`,
+        success_url: `${appUrl}/payment-success?bookingId=${params.id}&type=${paymentType}&slug=${encodeURIComponent(tenant.slug || "")}&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url:  `${appUrl}/${tenant.slug || ""}/book/payment?cancelled=true`,
         metadata: {
           bookingId:  params.id,
@@ -122,8 +134,9 @@ export async function POST(req, { params }) {
       };
 
       const { getEffectivePlan } = await import("@/lib/plans");
-      const { buildConnectedSessionPaymentData } = await import("@/lib/stripe");
-      const { paymentIntentData } = await buildConnectedSessionPaymentData({
+      const { buildTenantSessionPaymentData } = await import("@/lib/stripe");
+      const { paymentIntentData, requestOptions } = await buildTenantSessionPaymentData({
+        architecture: bookingCtx.architecture,
         amountCents: Math.round(amountDue * 100),
         connectedAccountId,
         planId: getEffectivePlan(tenant),
@@ -131,7 +144,7 @@ export async function POST(req, { params }) {
       });
       const session = await stripe.checkout.sessions.create(
         { ...sessionParams, payment_intent_data: paymentIntentData },
-        { idempotencyKey: `inv_${params.id}_${paymentType}_${Math.round(amountDue * 100)}` }
+        { idempotencyKey: `inv_${params.id}_${paymentType}_${Math.round(amountDue * 100)}`, ...(requestOptions || {}) }
       );
 
       paymentUrl = session.url;

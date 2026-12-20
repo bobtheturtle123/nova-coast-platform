@@ -1,8 +1,9 @@
 import { adminDb } from "@/lib/firebase-admin";
 import { getTenantBySlug } from "@/lib/tenants";
-import { createConnectedPaymentIntent, stripe, paymentDescription } from "@/lib/stripe";
+import { createTenantPaymentIntent, stripe, paymentDescription } from "@/lib/stripe";
 import { rateLimit } from "@/lib/rateLimit";
 import { getEffectivePlan } from "@/lib/plans";
+import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
 
 export async function POST(req, { params }) {
   try {
@@ -35,18 +36,34 @@ export async function POST(req, { params }) {
       return Response.json({ error: "Balance too low to charge" }, { status: 400 });
     }
 
+    // Resolve from the BOOKING's own persisted architecture — a balance must
+    // route exactly like its original deposit, even if the tenant has since
+    // migrated to direct charges (spec §5). Historical bookings with no stored
+    // architecture resolve to LEGACY (what they truly are).
+    const bookingCtx = resolveBookingPaymentContext(booking, tenant);
+
     // Fail closed: no platform-account fallback for tenant client payments.
     let connectedAccountId;
     try {
-      const { requireTenantPaymentAccount } = await import("@/lib/connect");
-      connectedAccountId = await requireTenantPaymentAccount(tenant);
+      if (bookingCtx.architecture === "direct") {
+        const { requireTenantDirectAccount } = await import("@/lib/connect");
+        // Validate the exact account the booking was created on (not whatever
+        // the tenant's current direct account is) — pin to the booking context.
+        connectedAccountId = bookingCtx.connectedAccountId;
+        if (!connectedAccountId) throw new Error("Booking has no direct account context");
+        await requireTenantDirectAccount({ paymentMigration: { state: "direct_enabled", directAccountId: connectedAccountId, directAccountVerified: true } });
+      } else {
+        const { requireTenantPaymentAccount } = await import("@/lib/connect");
+        connectedAccountId = await requireTenantPaymentAccount(tenant);
+      }
     } catch (e) {
-      console.error(`[balance-intent] payment blocked — tenant=${tenant.id} reason=${e?.reason || e?.message}`);
+      console.error(`[balance-intent] payment blocked — tenant=${tenant.id} arch=${bookingCtx.architecture} reason=${e?.reason || e?.message}`);
       const { customerPaymentBlockedResponse } = await import("@/lib/connect");
       return customerPaymentBlockedResponse();
     }
 
-    const paymentIntent = await createConnectedPaymentIntent({
+    const paymentIntent = await createTenantPaymentIntent({
+      architecture: bookingCtx.architecture,
       amountCents,
       connectedAccountId,
       metadata: { bookingId, type: "balance", tenantId: tenant.id },
@@ -56,7 +73,14 @@ export async function POST(req, { params }) {
       idempotencyKey: `bal_${bookingId}_${amountCents}`,
     });
 
-    return Response.json({ clientSecret: paymentIntent.client_secret });
+    return Response.json({
+      clientSecret: paymentIntent.client_secret,
+      architecture: bookingCtx.architecture,
+      // For DIRECT charges the client must initialize Stripe.js with
+      // { stripeAccount } so the PaymentElement confirms on the connected
+      // account. Null for legacy (confirmed on the platform account).
+      stripeAccount: bookingCtx.architecture === "direct" ? connectedAccountId : null,
+    });
   } catch (err) {
     console.error("Balance intent error:", err);
     return Response.json({ error: "Failed to create payment" }, { status: 500 });

@@ -568,7 +568,7 @@ export default function CheckoutClient() {
       try {
         const res = await fetch("/api/bookings/verify-payment", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ bookingId, paymentIntentId }),
+          body: JSON.stringify({ bookingId, paymentIntentId, slug: params?.slug }),
         });
         if (res.ok) paidInFull = (await res.json()).paidInFull ?? effectivePayFull;
       } catch { /* webhook will reconcile */ }

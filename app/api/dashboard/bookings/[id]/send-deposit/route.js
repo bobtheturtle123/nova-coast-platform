@@ -5,6 +5,7 @@ import { getAppUrl } from "@/lib/appUrl";
 import { safeDate } from "@/lib/dateUtils";
 import { sendDepositRequestEmail } from "@/lib/email";
 import { sanitizeAdditionalClients } from "@/lib/bookingContacts";
+import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -141,7 +142,7 @@ export async function POST(req, { params }) {
       quantity: 1,
     }],
     customer_email: booking.clientEmail || undefined,
-    success_url: `${appUrl}/payment-success?bookingId=${params.id}&type=deposit&session_id={CHECKOUT_SESSION_ID}`,
+    success_url: `${appUrl}/payment-success?bookingId=${params.id}&type=deposit&slug=${encodeURIComponent(tenant.slug || "")}&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url:  `${appUrl}/${tenant.slug || ""}/book/payment?cancelled=true`,
     metadata: {
       bookingId:  params.id,
@@ -158,11 +159,25 @@ export async function POST(req, { params }) {
     },
   };
 
-  // Fail closed: a payable deposit link requires a verified Connect account.
+  // This booking's payment architecture is fixed at creation (§5): a deposit
+  // link must route exactly like the booking's original charge, even if the
+  // tenant has since migrated. Resolve from the BOOKING, not the tenant.
+  const bookingCtx = resolveBookingPaymentContext(booking, tenant);
+
+  // Fail closed: a payable deposit link requires a verified payment account.
+  // Legacy → the tenant's Connect account (charge settles on the platform).
+  // Direct → the connected account the booking was created on (merchant of record).
   let connectedAccountId;
   try {
-    const { requireTenantPaymentAccount } = await import("@/lib/connect");
-    connectedAccountId = await requireTenantPaymentAccount(tenant);
+    const { requireTenantPaymentAccount, requireTenantDirectAccount } = await import("@/lib/connect");
+    if (bookingCtx.architecture === "direct") {
+      connectedAccountId = bookingCtx.connectedAccountId;
+      await requireTenantDirectAccount({
+        paymentMigration: { state: "direct_enabled", directAccountId: connectedAccountId, directAccountVerified: true },
+      });
+    } else {
+      connectedAccountId = await requireTenantPaymentAccount(tenant);
+    }
   } catch (e) {
     console.error(`[send-deposit] payment blocked — tenant=${ctx.tenantId} reason=${e?.reason || e?.message}`);
     const { tenantPaymentBlockedResponse } = await import("@/lib/connect");
@@ -172,8 +187,9 @@ export async function POST(req, { params }) {
   let session;
   try {
     const { getEffectivePlan } = await import("@/lib/plans");
-    const { buildConnectedSessionPaymentData } = await import("@/lib/stripe");
-    const { paymentIntentData } = await buildConnectedSessionPaymentData({
+    const { buildTenantSessionPaymentData } = await import("@/lib/stripe");
+    const { paymentIntentData, requestOptions } = await buildTenantSessionPaymentData({
+      architecture: bookingCtx.architecture,
       amountCents: Math.round(depositAmount * 100),
       connectedAccountId,
       planId: getEffectivePlan(tenant),
@@ -181,7 +197,7 @@ export async function POST(req, { params }) {
     });
     session = await stripe.checkout.sessions.create(
       { ...sessionParams, payment_intent_data: paymentIntentData },
-      { idempotencyKey: `dep_${params.id}_${Math.round(depositAmount * 100)}` }
+      { idempotencyKey: `dep_${params.id}_${Math.round(depositAmount * 100)}`, ...(requestOptions || {}) }
     );
   } catch (e) {
     console.error("[send-deposit] Stripe checkout failed:", e?.message);

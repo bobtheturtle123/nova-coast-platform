@@ -40,7 +40,7 @@ function ConfirmationContent() {
     fetch("/api/bookings/verify-payment", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ bookingId: bId, paymentIntentId: returnedPi }),
+      body: JSON.stringify({ bookingId: bId, paymentIntentId: returnedPi, slug: params?.slug }),
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {

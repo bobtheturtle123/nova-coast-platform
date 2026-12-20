@@ -26,6 +26,9 @@ const CREATE_ALLOWLIST = new Set([
   "app/api/billing/seats/route.js",
   "app/api/billing/agent-pro/route.js",
   "app/api/[slug]/agent/billing/route.js",
+  // Platform revenue — domain purchase funds the PLATFORM account (Vercel
+  // registrar resale), not a tenant-client connected charge.
+  "app/api/dashboard/listings/[id]/domain/route.js",
   // Tenant-client CHECKOUT SESSION creators — must also pass rule 2 below:
   "app/api/dashboard/bookings/[id]/send-invoice/route.js",
   "app/api/dashboard/bookings/[id]/send-reminder/route.js",

@@ -58,6 +58,56 @@ describe("historical reconciliation classification", () => {
   });
 });
 
+describe("direct-charge reconciliation classification", () => {
+  const direct = {
+    piId: "pi_d", tenantId: "t1", bookingId: "b1", type: "balance",
+    grossCents: 100000, currency: "usd",
+    architecture: "direct", chargeAccount: "acct_tenant", applicationFeeCents: 2000,
+    refundedCents: 0, disputed: false,
+  };
+
+  it("accepts a correctly routed direct charge (solo 2%) with no transfer expected", () => {
+    const r = classifyPayment(direct, { expectedDirectAccount: "acct_tenant", planId: "solo" });
+    expect(r.ok).toBe(true);
+    expect(r.flags).toEqual([]);
+    expect(r.architecture).toBe("direct");
+    expect(r.onConnectedAccount).toBe(true);
+    expect(r.retainedByPlatformCents).toBe(2000);      // platform keeps only the app fee
+    expect(r.actualTransferredCents).toBe(0);          // no platform→tenant transfer
+    expect(r.remainingOwedToTenantCents).toBe(0);
+  });
+
+  it("does NOT flag PLATFORM_ONLY_PAYMENT or MISSING_TRANSFER for a direct charge", () => {
+    const r = classifyPayment(direct, { expectedDirectAccount: "acct_tenant", planId: "solo" });
+    expect(r.flags).not.toContain("PLATFORM_ONLY_PAYMENT");
+    expect(r.flags).not.toContain("MISSING_TRANSFER");
+  });
+
+  it("flags a direct charge that landed on the wrong connected account", () => {
+    const r = classifyPayment({ ...direct, chargeAccount: "acct_other" },
+      { expectedDirectAccount: "acct_tenant", planId: "solo" });
+    expect(r.flags).toContain("WRONG_DIRECT_ACCOUNT");
+  });
+
+  it("flags a direct charge marked direct but missing account context", () => {
+    const r = classifyPayment({ ...direct, chargeAccount: null, destination: null },
+      { expectedDirectAccount: "acct_tenant", planId: "solo" });
+    expect(r.flags).toContain("DIRECT_MISSING_ACCOUNT");
+  });
+
+  it("flags an excessive application fee on a Scale tenant", () => {
+    const r = classifyPayment(direct, { expectedDirectAccount: "acct_tenant", planId: "scale" });
+    expect(r.authorizedFeeCents).toBe(1250);
+    expect(r.flags).toContain("EXCESS_PLATFORM_FEE");
+  });
+
+  it("defaults to legacy classification when no architecture is given", () => {
+    const r = classifyPayment({ piId: "pi_x", grossCents: 100000, destination: "acct_tenant", applicationFeeCents: 2000 },
+      { expectedDestination: "acct_tenant", planId: "solo" });
+    expect(r.architecture).toBe("legacy");
+  });
+});
+
 describe("reconciliation CSV", () => {
   it("emits headers + escaped rows without sensitive fields", () => {
     const csv = reconciliationCsv([{

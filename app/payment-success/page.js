@@ -9,6 +9,7 @@ function PaymentSuccessContent() {
   const bookingId  = params.get("bookingId");
   const type       = params.get("type");
   const sessionId  = params.get("session_id");
+  const slug       = params.get("slug") || undefined;
   const [status, setStatus] = useState("verifying"); // verifying | confirmed | already_paid | error
 
   useEffect(() => {
@@ -21,7 +22,7 @@ function PaymentSuccessContent() {
     fetch("/api/payment/verify-session", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, bookingId }),
+      body: JSON.stringify({ sessionId, bookingId, slug }),
     })
       .then((r) => r.json())
       .then((data) => {

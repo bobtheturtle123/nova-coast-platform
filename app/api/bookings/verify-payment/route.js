@@ -1,11 +1,12 @@
 import { stripe } from "@/lib/stripe";
 import { adminDb } from "@/lib/firebase-admin";
 import { rateLimit } from "@/lib/rateLimit";
-import { getTenantById } from "@/lib/tenants";
+import { getTenantById, getTenantBySlug } from "@/lib/tenants";
 import { sendBookingCreatedNotifications } from "@/lib/email";
 import { sendAgentPortalEmail } from "@/lib/sendAgentPortal";
 import { sendBookingConfirmedSms } from "@/lib/sms";
 import { logPaymentActivity } from "@/lib/activityLog";
+import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
 
 export async function POST(req) {
   // 20 attempts per IP per hour — prevents payment intent probing
@@ -13,7 +14,7 @@ export async function POST(req) {
   if (rl.limited) return Response.json({ error: "Too many requests" }, { status: 429 });
 
   try {
-    const { bookingId, paymentIntentId } = await req.json();
+    const { bookingId, paymentIntentId, slug } = await req.json();
     if (!bookingId || !paymentIntentId) {
       return Response.json({ error: "Missing required fields" }, { status: 400 });
     }
@@ -23,32 +24,93 @@ export async function POST(req) {
       return Response.json({ error: "Invalid parameters" }, { status: 400 });
     }
 
-    // Retrieve from Stripe — server-authoritative, metadata was set server-side
-    const pi = await stripe.paymentIntents.retrieve(paymentIntentId);
+    // ── Resolve architecture + Stripe account context ────────────────────────
+    // DIRECT charges live on the tenant's CONNECTED account, so the PI must be
+    // retrieved there. We resolve the account from the BOOKING's own persisted
+    // context — never a client-supplied account id (§12). The storefront `slug`
+    // (sent by the booking page) resolves server-side to the tenant; the booking
+    // itself tells us whether it is a direct or legacy charge. A missing slug or
+    // missing architecture metadata falls back to legacy platform retrieval —
+    // what every historical booking truly is (§5).
+    let pi, tenantId, booking, bookingRef, type;
+    let directChargeAccount = null;
 
-    // Verify PI belongs to this exact booking (set when PI was created)
-    if (pi.metadata?.bookingId !== bookingId) {
-      return Response.json({ error: "Payment intent mismatch" }, { status: 400 });
+    let preTenant = null, preBooking = null, preCtx = null;
+    if (slug && typeof slug === "string") {
+      preTenant = await getTenantBySlug(slug);
+      if (preTenant?.id) {
+        const ref = adminDb.collection("tenants").doc(preTenant.id)
+          .collection("bookings").doc(bookingId);
+        const snap = await ref.get();
+        if (snap.exists) {
+          preBooking = snap.data();
+          preCtx = resolveBookingPaymentContext(preBooking, preTenant);
+        }
+      }
     }
-    if (pi.status !== "succeeded") {
-      return Response.json({ error: "Payment not completed", piStatus: pi.status }, { status: 400 });
-    }
 
-    const { tenantId, type } = pi.metadata;
-    if (!tenantId) return Response.json({ error: "Missing tenantId in payment metadata" }, { status: 400 });
+    if (preCtx && preCtx.architecture === "direct" && preCtx.connectedAccountId) {
+      // DIRECT — retrieve the PI on the tenant's connected account.
+      tenantId = preTenant.id;
+      booking = preBooking;
+      bookingRef = adminDb.collection("tenants").doc(tenantId)
+        .collection("bookings").doc(bookingId);
+      pi = await stripe.paymentIntents.retrieve(paymentIntentId, { stripeAccount: preCtx.connectedAccountId });
+      if (pi.metadata?.bookingId !== bookingId ||
+          (pi.metadata?.tenantId && pi.metadata.tenantId !== tenantId)) {
+        return Response.json({ error: "Payment intent mismatch" }, { status: 400 });
+      }
+      if (pi.status !== "succeeded") {
+        return Response.json({ error: "Payment not completed", piStatus: pi.status }, { status: 400 });
+      }
+      type = pi.metadata?.type;
+      const { verifyDirectChargeRouting } = await import("@/lib/connect");
+      const routing = verifyDirectChargeRouting(pi, {
+        expectedAccount: preCtx.connectedAccountId,
+        expectedFeeCents: null,
+        chargedAccount: preCtx.connectedAccountId,
+      });
+      if (!routing.ok) {
+        const { sendCriticalAlert } = await import("@/lib/alerts");
+        await sendCriticalAlert({
+          type: "direct_payment_routing_mismatch",
+          tenantId, bookingId, paymentId: pi.id,
+          expected: { account: preCtx.connectedAccountId },
+          actual:   { destination: pi.transfer_data?.destination || null, feeCents: pi.application_fee_amount ?? null },
+          amountCents: pi.amount_received ?? pi.amount ?? 0,
+          message: `verify-payment blocked (direct): ${routing.mismatches.join("; ")}`,
+        });
+        logPaymentActivity(tenantId, bookingId, {
+          paymentType: "blocked", status: "routing_failed",
+          grossCents: pi.amount_received ?? pi.amount ?? 0,
+          piId: pi.id, source: "payment verification (direct routing)",
+          idKey: `routingfail_${pi.id}`,
+        });
+        return Response.json({ error: "Payment could not be verified. Please contact the studio." }, { status: 409 });
+      }
+      directChargeAccount = preCtx.connectedAccountId;
+    } else {
+      // LEGACY — retrieve on the platform account (historical + current legacy).
+      // Server-authoritative; metadata was set server-side at PI creation.
+      pi = await stripe.paymentIntents.retrieve(paymentIntentId);
+      if (pi.metadata?.bookingId !== bookingId) {
+        return Response.json({ error: "Payment intent mismatch" }, { status: 400 });
+      }
+      if (pi.status !== "succeeded") {
+        return Response.json({ error: "Payment not completed", piStatus: pi.status }, { status: 400 });
+      }
+      tenantId = pi.metadata?.tenantId;
+      type = pi.metadata?.type;
+      if (!tenantId) return Response.json({ error: "Missing tenantId in payment metadata" }, { status: 400 });
 
-    const bookingRef = adminDb
-      .collection("tenants").doc(tenantId)
-      .collection("bookings").doc(bookingId);
+      bookingRef = adminDb.collection("tenants").doc(tenantId)
+        .collection("bookings").doc(bookingId);
+      const bookingDoc = await bookingRef.get();
+      if (!bookingDoc.exists) return Response.json({ error: "Booking not found" }, { status: 404 });
+      booking = bookingDoc.data();
 
-    const bookingDoc = await bookingRef.get();
-    if (!bookingDoc.exists) return Response.json({ error: "Booking not found" }, { status: 404 });
-
-    const booking = bookingDoc.data();
-
-    // Routing verification — never finalize a tenant client payment that
-    // didn't route to the tenant's verified connected account.
-    {
+      // Routing verification — never finalize a tenant client payment that
+      // didn't route to the tenant's verified connected account.
       const routingTenantDoc = await adminDb.collection("tenants").doc(tenantId).get();
       const expectedAcct = routingTenantDoc.data()?.stripeConnectAccountId || null;
       const { verifyPiRouting } = await import("@/lib/connect");
@@ -85,7 +147,7 @@ export async function POST(req) {
       currency:   pi.currency || "usd",
       piId:       pi.id,
       chargeId:   typeof pi.latest_charge === "string" ? pi.latest_charge : null,
-      connectedAccountId: pi.transfer_data?.destination || null,
+      connectedAccountId: directChargeAccount || pi.transfer_data?.destination || null,
       source:     "payment verification",
       address:    booking.fullAddress || booking.address || null,
       method:     "card",
@@ -103,6 +165,7 @@ export async function POST(req) {
       if (shouldNotify) {
         console.log(`[verify-payment] deposit confirmed bookingId=${bookingId}`);
         _sendNotifications(tenantId, bookingId, { ...booking, depositPaid: true });
+        _sendReceipt(tenantId, { ...booking, id: bookingId }, "deposit", pi);
       } else {
         console.log(`[verify-payment] deposit already recorded bookingId=${bookingId}`);
       }
@@ -124,6 +187,7 @@ export async function POST(req) {
       if (shouldNotify) {
         console.log(`[verify-payment] full payment confirmed bookingId=${bookingId}`);
         _sendNotifications(tenantId, bookingId, { ...booking, depositPaid: true, paidInFull: true });
+        _sendReceipt(tenantId, { ...booking, id: bookingId }, "full", pi);
       } else {
         console.log(`[verify-payment] full payment already recorded bookingId=${bookingId}`);
       }
@@ -169,6 +233,7 @@ export async function POST(req) {
         console.log(`[verify-payment] balance confirmed bookingId=${bookingId}`);
         // Notify the tenant that the balance was paid.
         _notifyBalancePaid(tenantId, bookingId, booking, paidAmount);
+        _sendReceipt(tenantId, { ...booking, id: bookingId }, "balance", pi);
       } else {
         console.log(`[verify-payment] balance already recorded bookingId=${bookingId}`);
       }
@@ -181,6 +246,25 @@ export async function POST(req) {
     console.error("Verify payment error:", err);
     return Response.json({ error: "Verification failed" }, { status: 500 });
   }
+}
+
+// Fire a tenant-branded receipt best-effort (§11). De-duplicated in
+// lib/receipts on the PaymentIntent id, so the webhook and this fallback never
+// both send. Non-blocking — a receipt failure never affects the response.
+function _sendReceipt(tenantId, booking, type, pi) {
+  import("@/lib/receipts").then(({ sendReceiptOnce, receiptKindForType }) =>
+    sendReceiptOnce({
+      tenantId,
+      booking,
+      kind: receiptKindForType(type),
+      amountPaidCents: pi.amount_received ?? pi.amount ?? 0,
+      dedupKey: `receipt_${type}_${pi.id}`,
+      paymentMethodBrand: "card",
+      paymentMethodLast4: "",
+      paymentDateISO: new Date().toISOString(),
+      chargeOrPiId: typeof pi.latest_charge === "string" ? pi.latest_charge : pi.id,
+    })
+  ).catch((e) => console.error("[verify-payment] receipt send failed (non-fatal):", e?.message || e));
 }
 
 // Fire notifications best-effort. The Stripe webhook may have already sent them;

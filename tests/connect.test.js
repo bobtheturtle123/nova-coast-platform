@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   assessConnectAccount, verifyPiRouting, requireTenantPaymentAccount,
+  verifyDirectChargeRouting, assessDirectEligibility, requireTenantDirectAccount,
   PaymentSetupError, TENANT_PAYMENT_SETUP_INCOMPLETE,
   CUSTOMER_PAYMENT_UNAVAILABLE_MESSAGE,
 } from "@/lib/connect";
@@ -128,5 +129,90 @@ describe("verifyPiRouting (post-create + webhook gate)", () => {
   });
   it("a null PI is a routing failure, never a pass", () => {
     expect(verifyPiRouting(null, "acct_tenant").ok).toBe(false);
+  });
+});
+
+describe("verifyDirectChargeRouting (direct charge = no destination, on the connected account)", () => {
+  it("passes a clean direct charge on the expected account", () => {
+    const pi = { transfer_data: null, application_fee_amount: 150 };
+    const r = verifyDirectChargeRouting(pi, { expectedAccount: "acct_direct", expectedFeeCents: 150, chargedAccount: "acct_direct" });
+    expect(r.ok).toBe(true);
+  });
+  it("flags a direct charge that still carries a transfer destination (would be a platform charge)", () => {
+    const pi = { transfer_data: { destination: "acct_direct" } };
+    const r = verifyDirectChargeRouting(pi, { expectedAccount: "acct_direct", chargedAccount: "acct_direct" });
+    expect(r.ok).toBe(false);
+    expect(r.mismatches.join()).toMatch(/unexpected transfer destination/);
+  });
+  it("flags a missing connected-account context", () => {
+    const r = verifyDirectChargeRouting({ transfer_data: null }, { expectedAccount: "acct_direct", chargedAccount: null });
+    expect(r.ok).toBe(false);
+    expect(r.mismatches.join()).toMatch(/missing connected-account context/);
+  });
+  it("flags a charge created on the wrong account", () => {
+    const r = verifyDirectChargeRouting({ transfer_data: null }, { expectedAccount: "acct_direct", chargedAccount: "acct_someoneelse" });
+    expect(r.ok).toBe(false);
+    expect(r.mismatches.join()).toMatch(/does not match tenant direct account/);
+  });
+  it("a null PI is a routing failure, never a pass", () => {
+    expect(verifyDirectChargeRouting(null, { expectedAccount: "acct_direct", chargedAccount: "acct_direct" }).ok).toBe(false);
+  });
+  it("skips fee check when expectedFeeCents is null (webhook-time verification)", () => {
+    const pi = { transfer_data: null, application_fee_amount: 150 };
+    const r = verifyDirectChargeRouting(pi, { expectedAccount: "acct_direct", expectedFeeCents: null, chargedAccount: "acct_direct" });
+    expect(r.ok).toBe(true);
+  });
+});
+
+describe("assessDirectEligibility (who bears connected-account losses)", () => {
+  const base = {
+    id: "acct_direct",
+    charges_enabled: true,
+    payouts_enabled: true,
+    capabilities: { card_payments: "active" },
+    requirements: { disabled_reason: null, currently_due: [] },
+  };
+  it("reports Stripe assumes losses for a controller.losses.payments=stripe account", () => {
+    const r = assessDirectEligibility({ ...base, controller: { losses: { payments: "stripe" }, stripe_dashboard: { type: "full" } } });
+    expect(r.ok).toBe(true);
+    expect(r.lossesOwner).toBe("stripe");
+    expect(r.stripeAssumesLosses).toBe(true);
+    expect(r.dashboardType).toBe("full");
+  });
+  it("reports platform-liable for an Express/application-losses account", () => {
+    const r = assessDirectEligibility({ ...base, controller: { losses: { payments: "application" } } });
+    expect(r.lossesOwner).toBe("application");
+    expect(r.stripeAssumesLosses).toBe(false);
+  });
+  it("carries forward a not-ok base assessment", () => {
+    const r = assessDirectEligibility({ ...base, charges_enabled: false, controller: { losses: { payments: "stripe" } } });
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe("requireTenantDirectAccount (fail-closed; never falls back to platform)", () => {
+  const verifiedAccount = {
+    id: "acct_direct",
+    charges_enabled: true,
+    payouts_enabled: true,
+    capabilities: { card_payments: "active" },
+    requirements: { disabled_reason: null, currently_due: [] },
+  };
+  const stripeClient = { accounts: { retrieve: async () => verifiedAccount } };
+
+  it("returns the direct account id for a fully onboarded direct tenant", async () => {
+    const tenant = { paymentMigration: { state: "direct_enabled", directAccountId: "acct_direct", directAccountVerified: true } };
+    const acct = await requireTenantDirectAccount(tenant, { stripeClient });
+    expect(acct).toBe("acct_direct");
+  });
+  it("throws when the tenant has no direct account id", async () => {
+    await expect(requireTenantDirectAccount({ paymentMigration: {} }, { stripeClient })).rejects.toBeInstanceOf(PaymentSetupError);
+  });
+  it("throws when the live account is restricted (fail closed)", async () => {
+    // Distinct account id so the 5-min in-memory assessment cache from the
+    // passing case above can't mask this failure.
+    const restricted = { accounts: { retrieve: async () => ({ ...verifiedAccount, id: "acct_direct_restricted", charges_enabled: false }) } };
+    const tenant = { paymentMigration: { state: "direct_enabled", directAccountId: "acct_direct_restricted", directAccountVerified: true } };
+    await expect(requireTenantDirectAccount(tenant, { stripeClient: restricted })).rejects.toBeInstanceOf(PaymentSetupError);
   });
 });

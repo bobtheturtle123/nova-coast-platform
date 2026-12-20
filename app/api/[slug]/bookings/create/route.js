@@ -2,8 +2,9 @@ import crypto from "crypto";
 import { adminDb } from "@/lib/firebase-admin";
 import { getTenantBySlug, getTenantCatalog, getTenantForm } from "@/lib/tenants";
 import { calculateTenantPrice, getSqftTier, getItemPrice, clampMoney, roundMoney, getPricingMode } from "@/lib/catalogUtils";
-import { createConnectedPaymentIntent, paymentDescription } from "@/lib/stripe";
+import { createTenantPaymentIntent, paymentDescription } from "@/lib/stripe";
 import { sendBookingConfirmation } from "@/lib/email";
+import { resolveNewPaymentContext, paymentContextForRecord } from "@/lib/paymentArchitecture";
 import { v4 as uuidv4 } from "uuid";
 import { rateLimit } from "@/lib/rateLimit";
 import { getListingLimit, getEffectivePlan } from "@/lib/plans";
@@ -259,18 +260,33 @@ export async function POST(req, { params }) {
     // no money, so they proceed without a payment intent).
     const tenantPlanId = getEffectivePlan(tenant);
 
+    // Resolve the payment architecture for this NEW booking from the tenant's
+    // current migration state (LEGACY destination charge on the platform, or
+    // DIRECT charge on the tenant's own connected account). This is recorded on
+    // the booking so every later payment/refund against it routes identically,
+    // even after the tenant migrates (spec §5).
+    const paymentCtx = resolveNewPaymentContext(tenant);
+    const paymentCtxRecord = paymentContextForRecord(paymentCtx);
+
     let paymentIntent = null;
     if (!isFreeBooking) {
       let connectedAccountId;
       try {
-        const { requireTenantPaymentAccount } = await import("@/lib/connect");
-        connectedAccountId = await requireTenantPaymentAccount(tenant);
+        if (paymentCtx.architecture === "direct") {
+          const { requireTenantDirectAccount } = await import("@/lib/connect");
+          connectedAccountId = await requireTenantDirectAccount(tenant);
+        } else {
+          // Legacy destination charge — fail-closed Connect validation.
+          const { requireTenantPaymentAccount } = await import("@/lib/connect");
+          connectedAccountId = await requireTenantPaymentAccount(tenant);
+        }
       } catch (e) {
-        console.error(`[booking/create] payment blocked — tenant=${tenant.id} reason=${e?.reason || e?.message}`);
+        console.error(`[booking/create] payment blocked — tenant=${tenant.id} arch=${paymentCtx.architecture} reason=${e?.reason || e?.message}`);
         const { customerPaymentBlockedResponse } = await import("@/lib/connect");
         return customerPaymentBlockedResponse();
       }
-      paymentIntent = await createConnectedPaymentIntent({
+      paymentIntent = await createTenantPaymentIntent({
+        architecture:       paymentCtx.architecture,
         amountCents:        chargeCents,
         connectedAccountId,
         metadata: { bookingId, type: paymentType, tenantId: tenant.id, clientName, clientEmail },
@@ -418,6 +434,12 @@ export async function POST(req, { params }) {
         isFreeBooking,
 
         stripePaymentIntentId: paymentIntent?.id || null,
+        // Payment architecture context (spec §5) — self-describing forever so a
+        // balance/invoice/refund on this booking always routes like its deposit,
+        // even after the tenant migrates to direct charges.
+        paymentArchitecture:   paymentCtxRecord.paymentArchitecture,
+        stripeAccountId:       paymentCtxRecord.stripeAccountId,
+        chargeAccountMode:     paymentCtxRecord.chargeAccountMode,
 
         preferredDate:         preferredDate || null,
         preferredTime:         preferredTime || "morning",

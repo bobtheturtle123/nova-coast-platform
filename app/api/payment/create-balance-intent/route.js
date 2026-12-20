@@ -1,7 +1,8 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { createConnectedPaymentIntent, paymentDescription } from "@/lib/stripe";
+import { createTenantPaymentIntent, paymentDescription } from "@/lib/stripe";
 import { rateLimit } from "@/lib/rateLimit";
 import { getEffectivePlan } from "@/lib/plans";
+import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
 
 // Legacy gallery balance payment. The tenant is derived ENTIRELY from the
 // gallery's strong access token (galleryTokens/{token} -> tenantId, galleryId),
@@ -53,21 +54,32 @@ export async function POST(req) {
       return Response.json({ error: "Balance too low to charge" }, { status: 400 });
     }
 
-    // 5) fail closed: require a verified Connect account (no platform fallback)
+    // 5) fail closed: require a verified Connect account (no platform fallback).
+    // Resolve from the BOOKING's persisted architecture so a gallery balance on
+    // a pre-migration booking stays on its original legacy account (spec §5).
     const tenantDoc = await adminDb.collection("tenants").doc(tenantId).get();
     const tenant    = tenantDoc.exists ? tenantDoc.data() : null;
+    const bookingCtx = resolveBookingPaymentContext(booking, tenant);
     let connectedAccountId;
     try {
-      const { requireTenantPaymentAccount } = await import("@/lib/connect");
-      connectedAccountId = await requireTenantPaymentAccount(tenant);
+      if (bookingCtx.architecture === "direct") {
+        const { requireTenantDirectAccount } = await import("@/lib/connect");
+        connectedAccountId = bookingCtx.connectedAccountId;
+        if (!connectedAccountId) throw new Error("Booking has no direct account context");
+        await requireTenantDirectAccount({ paymentMigration: { state: "direct_enabled", directAccountId: connectedAccountId, directAccountVerified: true } });
+      } else {
+        const { requireTenantPaymentAccount } = await import("@/lib/connect");
+        connectedAccountId = await requireTenantPaymentAccount(tenant);
+      }
     } catch (e) {
-      console.error(`[legacy-balance-intent] payment blocked — tenant=${tenantId} reason=${e?.reason || e?.message}`);
+      console.error(`[legacy-balance-intent] payment blocked — tenant=${tenantId} arch=${bookingCtx.architecture} reason=${e?.reason || e?.message}`);
       const { customerPaymentBlockedResponse } = await import("@/lib/connect");
       return customerPaymentBlockedResponse();
     }
 
-    // 6) canonical per-plan fee + destination applied inside createConnectedPaymentIntent
-    const paymentIntent = await createConnectedPaymentIntent({
+    // 6) canonical per-plan fee + correct account context applied by the dispatcher
+    const paymentIntent = await createTenantPaymentIntent({
+      architecture: bookingCtx.architecture,
       amountCents: balanceCents,
       connectedAccountId,
       metadata: { bookingId, tenantId, galleryId, type: "balance" },
@@ -77,7 +89,11 @@ export async function POST(req) {
       idempotencyKey: `bal_${bookingId}_${balanceCents}`,
     });
 
-    return Response.json({ clientSecret: paymentIntent.client_secret });
+    return Response.json({
+      clientSecret: paymentIntent.client_secret,
+      architecture: bookingCtx.architecture,
+      stripeAccount: bookingCtx.architecture === "direct" ? connectedAccountId : null,
+    });
   } catch (err) {
     console.error("Balance intent error:", err);
     return Response.json({ error: "Failed to create payment" }, { status: 500 });

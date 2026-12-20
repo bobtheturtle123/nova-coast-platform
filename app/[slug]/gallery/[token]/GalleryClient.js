@@ -552,7 +552,7 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
       fetch("/api/bookings/verify-payment", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookingId: gallery.bookingId, paymentIntentId }),
+        body: JSON.stringify({ bookingId: gallery.bookingId, paymentIntentId, slug }),
       }).catch(() => {});
     }
     setTimeout(() => window.location.reload(), 3000);

@@ -11,7 +11,7 @@ import { logPaymentActivity } from "@/lib/activityLog";
 // Idempotent payment activity entry from a PaymentIntent (fire-and-forget —
 // deterministic doc key means webhook retries and the success-page fallback
 // all land on the same entry).
-function logPiActivity(tenantId, bookingId, booking, pi, paymentType, { sessionId = null, source = "stripe webhook" } = {}) {
+function logPiActivity(tenantId, bookingId, booking, pi, paymentType, { sessionId = null, source = "stripe webhook", connectedAccountId = null } = {}) {
   logPaymentActivity(tenantId, bookingId, {
     paymentType,
     payerName:  booking?.clientName  || pi.metadata?.clientName || null,
@@ -24,11 +24,35 @@ function logPiActivity(tenantId, bookingId, booking, pi, paymentType, { sessionI
     piId:       pi.id,
     sessionId,
     chargeId:   typeof pi.latest_charge === "string" ? pi.latest_charge : null,
-    connectedAccountId: pi.transfer_data?.destination || null,
+    // Legacy (destination) charges carry the connected account in transfer_data;
+    // DIRECT charges live ON the connected account, so the caller passes it in.
+    connectedAccountId: connectedAccountId || pi.transfer_data?.destination || null,
     source,
     address:    booking?.fullAddress || booking?.address || null,
     method:     "card",
   });
+}
+
+// Fire-and-forget branded receipt send. De-duplicated in Firestore by
+// sendReceiptOnce (same dedupKey as the verify-route fallback) so the webhook
+// and the success-page fallback never both email the customer. Never throws —
+// a receipt failure must not fail the webhook or block the booking update.
+async function sendReceiptBestEffort({ tenantId, booking, type, amountPaidCents, chargeOrPiId, dedupKey, paymentMethodBrand = null, paymentMethodLast4 = null }) {
+  try {
+    const { sendReceiptOnce, receiptKindForType } = await import("@/lib/receipts");
+    await sendReceiptOnce({
+      tenantId,
+      booking,
+      kind: receiptKindForType(type),
+      amountPaidCents,
+      dedupKey,
+      chargeOrPiId,
+      paymentMethodBrand,
+      paymentMethodLast4,
+    });
+  } catch (e) {
+    console.error(`[stripe/webhook] receipt send FAILED (type=${type}):`, e?.message || e);
+  }
 }
 
 export const dynamic     = "force-dynamic";
@@ -60,12 +84,28 @@ export async function POST(req) {
     return new Response("Webhook secret not configured", { status: 500 });
   }
 
-  let event;
-  try {
-    event = stripe.webhooks.constructEvent(rawBody, sig, process.env.STRIPE_WEBHOOK_SECRET);
-  } catch (err) {
-    console.error("[stripe/webhook] Signature verification failed:", err.message);
-    return new Response(`Webhook Error: ${err.message}`, { status: 400 });
+  // Verify the signature against the platform endpoint secret first. DIRECT
+  // charges fire connected-account events (event.account set); those may be
+  // delivered either to this same endpoint (if it listens on connected accounts)
+  // or to a dedicated Connect endpoint with its own secret
+  // (STRIPE_CONNECT_WEBHOOK_SECRET). We try both so either Stripe Dashboard
+  // webhook configuration works. Each secret is tried independently — a payload
+  // is only accepted if it verifies against one of our own trusted secrets, so
+  // a client can never forge a connected-account event.
+  const secrets = [process.env.STRIPE_WEBHOOK_SECRET, process.env.STRIPE_CONNECT_WEBHOOK_SECRET].filter(Boolean);
+  let event = null;
+  let lastErr = null;
+  for (const secret of secrets) {
+    try {
+      event = stripe.webhooks.constructEvent(rawBody, sig, secret);
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (!event) {
+    console.error("[stripe/webhook] Signature verification failed:", lastErr?.message);
+    return new Response(`Webhook Error: ${lastErr?.message || "signature verification failed"}`, { status: 400 });
   }
 
   // ── Idempotency ledger keyed on Stripe's immutable event.id ────────────────
@@ -126,23 +166,53 @@ export async function POST(req) {
         if (!bookingDoc.exists) break;
         const booking = bookingDoc.data();
 
-        // TENANT CLIENT PAYMENT ROUTING VERIFICATION — a succeeded payment
-        // without a verified transfer destination (or with the wrong one)
-        // must never mark work paid, unlock media, or reduce a balance.
+        // TENANT CLIENT PAYMENT ROUTING VERIFICATION — a succeeded payment that
+        // doesn't route exactly as the booking's architecture requires must never
+        // mark work paid, unlock media, or reduce a balance.
+        //   • LEGACY booking → destination charge on the platform: require a
+        //     verified transfer destination matching the tenant's Connect account.
+        //   • DIRECT booking → charge ON the connected account (event.account):
+        //     require NO transfer destination and the event account to match the
+        //     booking's direct account.
+        // The event's account family must also match the booking's architecture
+        // (a direct event must not finalize a legacy booking, or vice-versa).
+        const eventAccount = event.account || null;
+        let directChargeAccount = null;
         if (["deposit", "full", "balance"].includes(type)) {
           const routingTenant = await adminDb.collection("tenants").doc(tenantId).get();
-          const expectedAcct  = routingTenant.data()?.stripeConnectAccountId || null;
-          const { verifyPiRouting } = await import("@/lib/connect");
-          const routing = verifyPiRouting(pi, expectedAcct);
-          if (!routing.ok) {
+          const tenantData     = routingTenant.data() || {};
+          const { verifyPiRouting, verifyDirectChargeRouting } = await import("@/lib/connect");
+          const { resolveBookingPaymentContext, webhookMatchesBookingArchitecture } = await import("@/lib/paymentArchitecture");
+          const bctx = resolveBookingPaymentContext(booking, tenantData);
+          const archMatch = webhookMatchesBookingArchitecture({ eventAccount, booking, tenant: tenantData });
+
+          let routing;
+          if (bctx.architecture === "direct") {
+            directChargeAccount = bctx.connectedAccountId || eventAccount || null;
+            // Fee was asserted at creation; at webhook time we confirm it is a true
+            // direct charge (no destination) on the expected account.
+            routing = verifyDirectChargeRouting(pi, {
+              expectedAccount: bctx.connectedAccountId,
+              expectedFeeCents: null,
+              chargedAccount: eventAccount,
+            });
+          } else {
+            routing = verifyPiRouting(pi, tenantData.stripeConnectAccountId || null);
+          }
+
+          if (!archMatch || !routing.ok) {
+            const mismatches = [
+              ...(archMatch ? [] : [`event account ${eventAccount || "platform"} does not match booking architecture ${bctx.architecture}`]),
+              ...(routing?.mismatches || []),
+            ];
             const { sendCriticalAlert } = await import("@/lib/alerts");
             await sendCriticalAlert({
-              type: routing.destination ? "payment_destination_mismatch" : "platform_only_payment",
+              type: bctx.architecture === "direct" ? "direct_payment_routing_mismatch" : (routing.destination ? "payment_destination_mismatch" : "platform_only_payment"),
               tenantId, bookingId, paymentId: pi.id,
-              expected: { destination: expectedAcct },
-              actual:   { destination: routing.destination, feeCents: pi.application_fee_amount ?? null },
+              expected: { architecture: bctx.architecture, account: bctx.connectedAccountId || tenantData.stripeConnectAccountId || null },
+              actual:   { eventAccount, destination: pi.transfer_data?.destination ?? null, feeCents: pi.application_fee_amount ?? null },
               amountCents: pi.amount_received ?? pi.amount ?? 0,
-              message: `payment_intent.succeeded blocked from finalizing: ${routing.mismatches.join("; ")}`,
+              message: `payment_intent.succeeded blocked from finalizing: ${mismatches.join("; ")}`,
             });
             // Operational record only — NOT a completed customer payment.
             logPaymentActivity(tenantId, bookingId, {
@@ -173,7 +243,7 @@ export async function POST(req) {
             });
             shouldNotify = true;
           });
-          logPiActivity(tenantId, bookingId, booking, pi, "deposit");
+          logPiActivity(tenantId, bookingId, booking, pi, "deposit", { connectedAccountId: directChargeAccount });
           if (shouldNotify) {
             console.log(`[stripe/webhook] deposit payment_intent.succeeded — notifying bookingId=${bookingId}`);
             try {
@@ -196,6 +266,14 @@ export async function POST(req) {
                 } catch {}
               }
             } catch (e) { console.error("[stripe/webhook] deposit notification FAILED:", e?.message || e); }
+            await sendReceiptBestEffort({
+              tenantId,
+              booking: { ...booking, id: bookingId, depositPaid: true },
+              type: "deposit",
+              amountPaidCents: pi.amount_received ?? pi.amount ?? 0,
+              chargeOrPiId: typeof pi.latest_charge === "string" ? pi.latest_charge : pi.id,
+              dedupKey: `receipt_deposit_${pi.id}`,
+            });
           }
         }
 
@@ -219,7 +297,7 @@ export async function POST(req) {
               .collection("galleries").doc(galleryId)
               .update({ unlocked: true, unlockedAt: new Date() });
           }
-          logPiActivity(tenantId, bookingId, booking, pi, "full");
+          logPiActivity(tenantId, bookingId, booking, pi, "full", { connectedAccountId: directChargeAccount });
           if (shouldNotify) {
             console.log(`[stripe/webhook] full payment_intent.succeeded — notifying bookingId=${bookingId}`);
             try {
@@ -238,6 +316,14 @@ export async function POST(req) {
                 import("@/lib/notifyTeam").then((m) => m.notifyTeamOfNewBooking(tenantId, { ...booking, depositPaid: true }, tenant)).catch(() => {});
               }
             } catch (e) { console.error("[stripe/webhook] full payment notification FAILED:", e?.message || e); }
+            await sendReceiptBestEffort({
+              tenantId,
+              booking: { ...booking, id: bookingId, depositPaid: true, paidInFull: true, remainingBalance: 0 },
+              type: "full",
+              amountPaidCents: pi.amount_received ?? pi.amount ?? 0,
+              chargeOrPiId: typeof pi.latest_charge === "string" ? pi.latest_charge : pi.id,
+              dedupKey: `receipt_full_${pi.id}`,
+            });
           }
         }
 
@@ -263,7 +349,7 @@ export async function POST(req) {
               .collection("galleries").doc(balanceGalleryId)
               .update({ unlocked: true, unlockedAt: new Date() });
           }
-          logPiActivity(tenantId, bookingId, booking, pi, "balance");
+          logPiActivity(tenantId, bookingId, booking, pi, "balance", { connectedAccountId: directChargeAccount });
           if (balanceShouldNotify) {
             console.log(`[stripe/webhook] balance payment_intent.succeeded — bookingId=${bookingId}`);
             try {
@@ -273,6 +359,14 @@ export async function POST(req) {
                   .catch((e) => console.error("[stripe/webhook] balance SMS FAILED:", e?.message || e));
               }
             } catch (e) { console.error("[stripe/webhook] balance notification FAILED:", e?.message || e); }
+            await sendReceiptBestEffort({
+              tenantId,
+              booking: { ...booking, id: bookingId, balancePaid: true, paidInFull: true, remainingBalance: 0 },
+              type: "balance",
+              amountPaidCents: pi.amount_received ?? pi.amount ?? 0,
+              chargeOrPiId: typeof pi.latest_charge === "string" ? pi.latest_charge : pi.id,
+              dedupKey: `receipt_balance_${pi.id}`,
+            });
           }
         }
         break;
@@ -412,25 +506,51 @@ export async function POST(req) {
         const booking = bookingDoc.data();
 
         // Routing verification for checkout payments (deposit/balance links) —
-        // retrieve the PI once; block finalization on any routing mismatch.
+        // retrieve the PI once (on the connected account for a DIRECT session,
+        // where event.account is set) and block finalization on any mismatch.
+        const sessionEventAccount = event.account || null;
         let sessionPi = null;
+        let checkoutDirectAccount = null;
         if (["deposit", "balance"].includes(type)) {
           try {
-            if (session.payment_intent) sessionPi = await stripe.paymentIntents.retrieve(session.payment_intent);
+            if (session.payment_intent) {
+              sessionPi = sessionEventAccount
+                ? await stripe.paymentIntents.retrieve(session.payment_intent, { stripeAccount: sessionEventAccount })
+                : await stripe.paymentIntents.retrieve(session.payment_intent);
+            }
           } catch {}
           const routingTenant = await adminDb.collection("tenants").doc(tenantId).get();
-          const expectedAcct  = routingTenant.data()?.stripeConnectAccountId || null;
-          const { verifyPiRouting } = await import("@/lib/connect");
-          const routing = verifyPiRouting(sessionPi, expectedAcct);
-          if (!routing.ok) {
+          const tenantData     = routingTenant.data() || {};
+          const { verifyPiRouting, verifyDirectChargeRouting } = await import("@/lib/connect");
+          const { resolveBookingPaymentContext, webhookMatchesBookingArchitecture } = await import("@/lib/paymentArchitecture");
+          const bctx = resolveBookingPaymentContext(booking, tenantData);
+          const archMatch = webhookMatchesBookingArchitecture({ eventAccount: sessionEventAccount, booking, tenant: tenantData });
+
+          let routing;
+          if (bctx.architecture === "direct") {
+            checkoutDirectAccount = bctx.connectedAccountId || sessionEventAccount || null;
+            routing = verifyDirectChargeRouting(sessionPi, {
+              expectedAccount: bctx.connectedAccountId,
+              expectedFeeCents: null,
+              chargedAccount: sessionEventAccount,
+            });
+          } else {
+            routing = verifyPiRouting(sessionPi, tenantData.stripeConnectAccountId || null);
+          }
+
+          if (!archMatch || !routing.ok) {
+            const mismatches = [
+              ...(archMatch ? [] : [`event account ${sessionEventAccount || "platform"} does not match booking architecture ${bctx.architecture}`]),
+              ...(routing?.mismatches || []),
+            ];
             const { sendCriticalAlert } = await import("@/lib/alerts");
             await sendCriticalAlert({
-              type: routing.destination ? "payment_destination_mismatch" : "platform_only_payment",
+              type: bctx.architecture === "direct" ? "direct_payment_routing_mismatch" : (routing.destination ? "payment_destination_mismatch" : "platform_only_payment"),
               tenantId, bookingId, paymentId: sessionPi?.id || session.id,
-              expected: { destination: expectedAcct },
-              actual:   { destination: routing.destination, feeCents: sessionPi?.application_fee_amount ?? null },
+              expected: { architecture: bctx.architecture, account: bctx.connectedAccountId || tenantData.stripeConnectAccountId || null },
+              actual:   { eventAccount: sessionEventAccount, destination: sessionPi?.transfer_data?.destination ?? null, feeCents: sessionPi?.application_fee_amount ?? null },
               amountCents: session.amount_total ?? 0,
-              message: `checkout.session.completed blocked from finalizing: ${routing.mismatches.join("; ")}`,
+              message: `checkout.session.completed blocked from finalizing: ${mismatches.join("; ")}`,
             });
             logPaymentActivity(tenantId, bookingId, {
               paymentType: "blocked",
@@ -460,7 +580,7 @@ export async function POST(req) {
             });
             shouldNotify = true;
           });
-          if (sessionPi) logPiActivity(tenantId, bookingId, booking, sessionPi, "deposit", { sessionId: session.id, source: "stripe webhook (checkout)" });
+          if (sessionPi) logPiActivity(tenantId, bookingId, booking, sessionPi, "deposit", { sessionId: session.id, source: "stripe webhook (checkout)", connectedAccountId: checkoutDirectAccount });
           if (shouldNotify) {
             console.log(`[stripe/webhook] checkout deposit confirmed — bookingId=${bookingId}`);
             try {
@@ -475,6 +595,14 @@ export async function POST(req) {
                 sendBookingConfirmedSms({ booking, tenant }).catch(() => {});
               }
             } catch (e) { console.error("[stripe/webhook] deposit notification FAILED:", e); }
+            await sendReceiptBestEffort({
+              tenantId,
+              booking: { ...booking, id: bookingId, depositPaid: true },
+              type: "deposit",
+              amountPaidCents: session.amount_total ?? sessionPi?.amount_received ?? 0,
+              chargeOrPiId: (typeof sessionPi?.latest_charge === "string" ? sessionPi.latest_charge : null) || sessionPi?.id || session.payment_intent || session.id,
+              dedupKey: `receipt_deposit_${sessionPi?.id || session.payment_intent || session.id}`,
+            });
           }
           break;
         }
@@ -500,9 +628,17 @@ export async function POST(req) {
               .collection("galleries").doc(galleryId)
               .update({ unlocked: true, unlockedAt: new Date() });
           }
-          if (sessionPi) logPiActivity(tenantId, bookingId, booking, sessionPi, "balance", { sessionId: session.id, source: "stripe webhook (checkout)" });
+          if (sessionPi) logPiActivity(tenantId, bookingId, booking, sessionPi, "balance", { sessionId: session.id, source: "stripe webhook (checkout)", connectedAccountId: checkoutDirectAccount });
           if (shouldNotify) {
             console.log(`[stripe/webhook] checkout balance confirmed — bookingId=${bookingId}`);
+            await sendReceiptBestEffort({
+              tenantId,
+              booking: { ...booking, id: bookingId, balancePaid: true, paidInFull: true, remainingBalance: 0 },
+              type: "balance",
+              amountPaidCents: session.amount_total ?? sessionPi?.amount_received ?? 0,
+              chargeOrPiId: (typeof sessionPi?.latest_charge === "string" ? sessionPi.latest_charge : null) || sessionPi?.id || session.payment_intent || session.id,
+              dedupKey: `receipt_balance_${sessionPi?.id || session.payment_intent || session.id}`,
+            });
           }
           break;
         }
@@ -557,9 +693,21 @@ export async function POST(req) {
           currency:    charge.currency || "usd",
           piId:        typeof charge.payment_intent === "string" ? charge.payment_intent : null,
           chargeId:    charge.id,
-          connectedAccountId: charge.transfer_data?.destination || null,
+          // Legacy refunds settle against the platform/destination; DIRECT refunds
+          // settle on the connected account (event.account) where the charge lives.
+          connectedAccountId: charge.transfer_data?.destination || event.account || null,
           source:      "stripe webhook (refund)",
           address:     refundBooking.fullAddress || refundBooking.address || null,
+        });
+        await sendReceiptBestEffort({
+          tenantId,
+          booking: { ...refundBooking, id: bookingId },
+          type: "refund",
+          amountPaidCents: refundedCents,
+          chargeOrPiId: charge.id,
+          // Refund receipts are keyed on the cumulative refunded amount so that a
+          // later partial refund on the same charge sends a fresh receipt.
+          dedupKey: `receipt_refund_${charge.id}_${refundedCents}`,
         });
         break;
       }
