@@ -172,12 +172,21 @@ describe("assessDirectEligibility (who bears connected-account losses)", () => {
     capabilities: { card_payments: "active" },
     requirements: { disabled_reason: null, currently_due: [] },
   };
-  it("reports Stripe assumes losses for a controller.losses.payments=stripe account", () => {
-    const r = assessDirectEligibility({ ...base, controller: { losses: { payments: "stripe" }, stripe_dashboard: { type: "full" } } });
+  it("reports Stripe assumes losses + eligible for a fully-conformant controller config", () => {
+    // Eligibility now requires the FULL direct-charge controller contract
+    // (losses=stripe, fees.payer=account, dashboard=full), not just losses.
+    const r = assessDirectEligibility({ ...base, controller: { losses: { payments: "stripe" }, fees: { payer: "account" }, stripe_dashboard: { type: "full" }, requirement_collection: "stripe" } });
     expect(r.ok).toBe(true);
     expect(r.lossesOwner).toBe("stripe");
     expect(r.stripeAssumesLosses).toBe(true);
     expect(r.dashboardType).toBe("full");
+    expect(r.controllerConfigOk).toBe(true);
+  });
+  it("is NOT eligible when only losses.payments=stripe is set (fees/dashboard missing)", () => {
+    const r = assessDirectEligibility({ ...base, controller: { losses: { payments: "stripe" }, stripe_dashboard: { type: "full" } } });
+    expect(r.ok).toBe(false);               // fees.payer missing → controller mismatch
+    expect(r.controllerConfigOk).toBe(false);
+    expect(r.stripeAssumesLosses).toBe(true); // losses owner is still correctly reported
   });
   it("reports platform-liable for an Express/application-losses account", () => {
     const r = assessDirectEligibility({ ...base, controller: { losses: { payments: "application" } } });

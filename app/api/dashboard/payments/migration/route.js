@@ -151,7 +151,15 @@ export async function POST(req) {
       const eligibility = assessDirectEligibility(account);
       if (!eligibility.ok) {
         const view = await save({ state: MIGRATION_STATE.ONBOARDING_REQUIRED, directAccountVerified: false });
-        return Response.json({ ...view, eligibility, error: "The connected account is not ready to accept payments yet" }, { status: 409 });
+        // Distinguish an onboarding/capability gap from a controller-config gap so
+        // the owner knows exactly what to fix. Controller config (losses/fees/
+        // dashboard/requirement_collection) must match the direct-charges contract
+        // BEFORE activation (spec §6) — we never enable on a mis-configured account.
+        const controllerBad = eligibility.controllerConfigOk === false;
+        const error = controllerBad
+          ? `The connected account's controller configuration does not match the direct-charges requirements (${(eligibility.controllerMismatches || []).join("; ") || "controller mismatch"}). It cannot be activated.`
+          : "The connected account is not ready to accept payments yet";
+        return Response.json({ ...view, eligibility, error }, { status: 409 });
       }
       const view = await save({ state: MIGRATION_STATE.DIRECT_ENABLED, directAccountVerified: true, enabledAt: now, failedReason: null });
       return Response.json({ ...view, eligibility });

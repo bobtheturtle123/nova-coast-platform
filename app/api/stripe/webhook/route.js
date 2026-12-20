@@ -55,6 +55,158 @@ async function sendReceiptBestEffort({ tenantId, booking, type, amountPaidCents,
   }
 }
 
+// ── Dispute (chargeback) handling — spec "DISPUTE MANAGEMENT" ────────────────
+// Records the dispute for BOTH architectures (legacy=platform, direct=connected
+// account), updates the booking, and notifies the tenant + platform admin. It
+// NEVER accepts a dispute, submits evidence, or moves money. Out-of-order and
+// duplicate events are made safe via a Firestore dispute doc (status-rank +
+// event-time guard) and a per-transition notification claim. Never throws —
+// a notification failure must not fail the webhook (Stripe would retry).
+async function handleDisputeEvent(event) {
+  const dispute = event.data.object || {};
+  const eventAccount = event.account || null; // acct_… for DIRECT, null for LEGACY
+  const reqOpts = eventAccount ? { stripeAccount: eventAccount } : undefined;
+
+  const {
+    normalizeDisputeRecord, shouldApplyDisputeUpdate, disputeNotificationPlan, isTerminalDisputeStatus,
+  } = await import("@/lib/disputes");
+  const { resolveBookingPaymentContext } = await import("@/lib/paymentArchitecture");
+  const { externalSideEffectsAllowed } = await import("@/lib/sandboxGuard");
+
+  // Our booking/tenant metadata lives on the PaymentIntent; fall back to the
+  // charge. Retrieve on the correct account for DIRECT disputes.
+  let meta = {};
+  try {
+    const piId = typeof dispute.payment_intent === "string" ? dispute.payment_intent : dispute.payment_intent?.id;
+    if (piId) meta = (await stripe.paymentIntents.retrieve(piId, reqOpts))?.metadata || {};
+  } catch { /* fall through to charge */ }
+  if (!meta.bookingId || !meta.tenantId) {
+    try {
+      const chId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge?.id;
+      if (chId) meta = { ...((await stripe.charges.retrieve(chId, reqOpts))?.metadata || {}), ...meta };
+    } catch { /* ignore */ }
+  }
+  const bookingId = meta.bookingId || null;
+  const tenantId  = meta.tenantId  || null;
+  if (!bookingId || !tenantId) {
+    console.warn(`[stripe/webhook] ${event.type} could not resolve booking/tenant — dispute=${dispute.id} account=${eventAccount || "platform"}`);
+    return;
+  }
+
+  const bookingRef = adminDb.collection("tenants").doc(tenantId).collection("bookings").doc(bookingId);
+  const bookingSnap = await bookingRef.get();
+  const booking = bookingSnap.exists ? bookingSnap.data() : {};
+  const tenant  = (await adminDb.collection("tenants").doc(tenantId).get()).data() || {};
+  const bctx    = resolveBookingPaymentContext(booking, tenant);
+
+  const incoming = normalizeDisputeRecord({
+    dispute, eventType: event.type, eventAccount, eventCreated: event.created,
+    booking: { ...booking, id: bookingId }, tenantId, bookingId, architecture: bctx.architecture,
+  });
+  if (!incoming.disputeId) return;
+
+  const disputeRef = adminDb.collection("tenants").doc(tenantId).collection("disputes").doc(incoming.disputeId);
+
+  // Apply the update out-of-order safely; capture prevStatus + already-sent keys.
+  const applied = await adminDb.runTransaction(async (tx) => {
+    const cur = await tx.get(disputeRef);
+    const existing = cur.exists ? cur.data() : null;
+    if (!shouldApplyDisputeUpdate(existing, incoming)) {
+      return { ok: false, prevStatus: existing?.status || null };
+    }
+    tx.set(disputeRef, {
+      ...(existing || {}),
+      ...incoming,
+      prevStatus: existing?.status || null,
+      updatedAt: new Date(),
+      notifiedKeys: Array.isArray(existing?.notifiedKeys) ? existing.notifiedKeys : [],
+    }, { merge: true });
+    return { ok: true, prevStatus: existing?.status || null };
+  }).catch((e) => { console.error(`[stripe/webhook] dispute tx failed:`, e?.message); return { ok: false }; });
+
+  if (!applied.ok) return; // stale / duplicate / out-of-order → nothing more to do
+
+  // Reflect a compact dispute summary on the booking for dashboard visibility.
+  await bookingRef.set({
+    dispute: {
+      disputeId: incoming.disputeId,
+      status: incoming.status,
+      reason: incoming.reason,
+      amountCents: incoming.amountCents,
+      evidenceDueBy: incoming.evidenceDueBy,
+      architecture: incoming.architecture,
+      stripeAccountId: incoming.stripeAccountId,
+      open: !isTerminalDisputeStatus(incoming.status),
+      updatedAt: new Date(),
+    },
+    hasOpenDispute: !isTerminalDisputeStatus(incoming.status),
+  }, { merge: true }).catch(() => {});
+
+  // Notifications — only on meaningful transitions, claimed once per key.
+  const plan = disputeNotificationPlan({
+    eventType: event.type, prevStatus: applied.prevStatus, nextStatus: incoming.status, disputeId: incoming.disputeId,
+  });
+  if (!plan.notifyKey || (!plan.notifyTenant && !plan.notifyAdmin)) return;
+
+  // Claim the notification key transactionally so retries never double-notify.
+  const claimed = await adminDb.runTransaction(async (tx) => {
+    const cur = await tx.get(disputeRef);
+    const keys = Array.isArray(cur.data()?.notifiedKeys) ? cur.data().notifiedKeys : [];
+    if (keys.includes(plan.notifyKey)) return false;
+    tx.set(disputeRef, { notifiedKeys: [...keys, plan.notifyKey] }, { merge: true });
+    return true;
+  }).catch(() => false);
+  if (!claimed) return;
+
+  const amountStr = `$${(incoming.amountCents / 100).toFixed(2)}`;
+  const sideEffects = externalSideEffectsAllowed();
+
+  // Platform admin visibility — always recorded (_criticalAlerts); the email
+  // inside sendCriticalAlert is itself side-effect-gated.
+  if (plan.notifyAdmin) {
+    const { sendCriticalAlert } = await import("@/lib/alerts");
+    await sendCriticalAlert({
+      type: `dispute_${plan.kind}`,
+      tenantId, bookingId, paymentId: incoming.paymentIntentId || incoming.chargeId,
+      amountCents: incoming.amountCents,
+      expected: { architecture: incoming.architecture, account: incoming.stripeAccountId || "platform" },
+      actual: { status: incoming.status, reason: incoming.reason, evidenceDueBy: incoming.evidenceDueBy },
+      message: `${plan.summary} Booking ${bookingId} (${incoming.architecture}). ${incoming.evidenceDueBy ? `Respond by ${incoming.evidenceDueBy}. ` : ""}${incoming.architecture === "direct" ? "The tenant manages this dispute from their own Stripe Dashboard." : "This dispute is on the PLATFORM account — respond in the KyoriaOS Stripe Dashboard."}`,
+    }).catch(() => {});
+  }
+
+  // Tenant notification — best-effort email; suppressed during sandbox testing.
+  if (plan.notifyTenant && sideEffects) {
+    try {
+      const to = tenant.ownerEmail || tenant.email || null;
+      const key = process.env.RESEND_API_KEY;
+      if (to && key) {
+        const bizName = tenant.branding?.businessName || tenant.businessName || "your studio";
+        const whereToRespond = incoming.architecture === "direct"
+          ? "You can review and respond to this dispute in your own Stripe Dashboard (Payments → Disputes)."
+          : "This payment was processed by KyoriaOS on your behalf; our team will coordinate the response. Please reply with any supporting details.";
+        const { Resend } = await import("resend");
+        await new Resend(key).emails.send({
+          from: `KyoriaOS <${process.env.RESEND_FROM_EMAIL || "no-reply@mail.kyoriaos.com"}>`,
+          to,
+          subject: `Payment dispute on a ${bizName} booking (${amountStr})`,
+          html: `<div style="font-family:system-ui,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px">
+            <h2 style="margin:0 0 12px">${plan.summary}</h2>
+            <p style="font-size:14px;color:#334155">A customer disputed a payment of <b>${amountStr}</b> for booking <b>${bookingId}</b>.</p>
+            <table style="font-size:13px;color:#334155;border-collapse:collapse">
+              <tr><td style="padding:4px 12px 4px 0">Reason</td><td>${incoming.reason || "—"}</td></tr>
+              <tr><td style="padding:4px 12px 4px 0">Current status</td><td>${incoming.status}</td></tr>
+              ${incoming.evidenceDueBy ? `<tr><td style="padding:4px 12px 4px 0">Respond by</td><td>${incoming.evidenceDueBy}</td></tr>` : ""}
+            </table>
+            <p style="font-size:14px;color:#334155;margin-top:16px">${whereToRespond}</p>
+            <p style="font-size:12px;color:#94a3b8;margin-top:20px">KyoriaOS does not accept disputes, submit evidence, or move money automatically. No action has been taken on your behalf.</p>
+          </div>`,
+        }).catch(() => {});
+      }
+    } catch (e) { console.error("[stripe/webhook] dispute tenant email failed:", e?.message); }
+  }
+}
+
 export const dynamic     = "force-dynamic";
 export const maxDuration = 60;
 
@@ -835,8 +987,15 @@ export async function POST(req) {
       // new state immediately.
       case "account.updated": {
         const account = event.data.object;
-        const tSnap = await adminDb.collection("tenants")
+        // An account id can be stored either as the legacy connect account or as
+        // the direct-charges account (post-migration). Match BOTH so a direct
+        // tenant's status + validation cache stay truthful.
+        let tSnap = await adminDb.collection("tenants")
           .where("stripeConnectAccountId", "==", account.id).limit(1).get();
+        if (tSnap.empty) {
+          tSnap = await adminDb.collection("tenants")
+            .where("paymentMigration.directAccountId", "==", account.id).limit(1).get();
+        }
         if (tSnap.empty) break;
         const { assessConnectAccount, invalidateAccountCache } = await import("@/lib/connect");
         invalidateAccountCache(account.id);
@@ -861,6 +1020,20 @@ export async function POST(req) {
             message:  `Stripe account ${assessment.status}: ${assessment.reason || "see Stripe dashboard"} — online client payments are disabled for this tenant.`,
           }).catch(() => {});
         }
+        break;
+      }
+
+      // Dispute (chargeback) lifecycle — see handleDisputeEvent above. Covers
+      // BOTH legacy (platform, event.account null) and DIRECT (connected account,
+      // event.account = acct_…) charges. Records status/amount/reason/evidence
+      // deadline, updates the booking, notifies tenant + platform admin with
+      // dedup + out-of-order safety, and NEVER moves money or submits evidence.
+      case "charge.dispute.created":
+      case "charge.dispute.updated":
+      case "charge.dispute.closed":
+      case "charge.dispute.funds_withdrawn":
+      case "charge.dispute.funds_reinstated": {
+        await handleDisputeEvent(event);
         break;
       }
 
