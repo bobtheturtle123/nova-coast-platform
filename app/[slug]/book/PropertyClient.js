@@ -154,101 +154,126 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
   return (
     <>
       <StepProgress current="property" />
-      <div className="max-w-xl mx-auto px-5 py-10 animate-fade-up">
-        <div className="mb-7 text-center">
-          <h1 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", color: "#181B20", lineHeight: 1.08 }} className="mb-2.5">Let&apos;s book your shoot.</h1>
-          <p className="font-body text-gray-500">Tell us a little about your listing to get started.</p>
+      <div className="bkf-main animate-fade-up">
+        <div className="bkf-head">
+          <h1 className="bkf-h1">Let&apos;s book your shoot.</h1>
+          <p className="bkf-sub">Enter your property details to see services and pricing.</p>
         </div>
 
-        <div className="card space-y-5">
+        <div className="bkf-card">
           {/* Address — single autocomplete first, details reveal after a pick */}
           <div>
-            <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-              Property address {addressRequired && <span className="text-red-400">*</span>}
+            <label className="bkf-label">
+              Property address {addressRequired && <span className="bkf-req">*</span>}
             </label>
-            <PlacesAutocomplete
-              value={address}
-              onChange={(val) => setProperty({ address: val })}
-              onSelect={(parts) => {
-                setProperty({
-                  address: parts.address,
-                  city:    parts.city,
-                  state:   parts.state,
-                  zip:     parts.zip,
-                  lat:     parts.lat,
-                  lng:     parts.lng,
-                });
-                setZoneError(null);
-                setGeocodeError(false);
-                revealDetails();
-              }}
-              placeholder="Enter property address"
-            />
+            <div className="bkf-field">
+              <svg className="bkf-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" />
+                <circle cx="12" cy="10" r="3" />
+              </svg>
+              <PlacesAutocomplete
+                className="bkf-input bkf-input--pin"
+                value={address}
+                onChange={(val) => setProperty({ address: val })}
+                onSelect={(parts) => {
+                  setProperty({
+                    address: parts.address,
+                    city:    parts.city,
+                    state:   parts.state,
+                    zip:     parts.zip,
+                    lat:     parts.lat,
+                    lng:     parts.lng,
+                  });
+                  setZoneError(null);
+                  setGeocodeError(false);
+                  revealDetails();
+                }}
+                placeholder="Enter property address"
+              />
+            </div>
             {!detailsOpen && (
-              <button type="button" onClick={revealDetails}
-                className="text-xs font-medium mt-1.5 hover:underline"
-                style={{ color: "var(--color-primary, #3486cf)" }}>
-                Can&apos;t find it? Enter address manually
+              <button type="button" onClick={revealDetails} className="bkf-manual">
+                Enter address manually
               </button>
             )}
           </div>
 
-          {/* Revealed, pre-filled, editable detail fields */}
-          {detailsOpen && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 animate-fade-up">
-              <div className="col-span-2 sm:col-span-1">
-                <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                  Apt / Unit <span className="text-gray-400 font-normal">(opt.)</span>
-                </label>
-                <input name="unit" value={unit} onChange={handleChange} placeholder="Apt 4B" className="input-field" />
-              </div>
-              <div className="col-span-2 sm:col-span-1">
-                <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                  City {addressRequired && <span className="text-red-400">*</span>}
-                </label>
-                <input name="city" value={city} onChange={handleChange} placeholder="San Diego" className="input-field" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-[#0F172A] mb-1.5">{stateLabel}</label>
-                <input name="state" value={state} onChange={handleChange}
-                  placeholder={tenantCountry === "CA" ? "ON" : tenantCountry === "GB" ? "" : "CA"}
-                  maxLength={tenantCountry === "US" ? 2 : 50} className="input-field uppercase" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                  {zipLabel} {addressRequired && <span className="text-red-400">*</span>}
-                </label>
-                <input name="zip" value={zip} onChange={handleChange}
-                  placeholder={tenantCountry === "CA" ? "M5V 3A5" : tenantCountry === "GB" ? "SW1A 1AA" : tenantCountry === "AU" ? "2000" : "92101"}
-                  maxLength={tenantCountry === "US" ? 5 : 10} className="input-field" />
-              </div>
+          {/* Unit + square footage — two columns on desktop, stacked on mobile.
+              `unit` is the existing, single apt/suite field reused here (§6). */}
+          <div className="bkf-group bkf-row">
+            <div>
+              <label className="bkf-label">
+                Unit or suite <span className="bkf-opt">(optional)</span>
+              </label>
+              <input
+                name="unit"
+                value={unit}
+                onChange={handleChange}
+                placeholder="Apt, unit or suite"
+                className="bkf-input"
+              />
             </div>
+            {showSqft && (
+              <div>
+                <label className="bkf-label">
+                  {sizeLabel} {sqftRequired && <span className="bkf-req">*</span>}
+                </label>
+                <div className="bkf-field">
+                  <input
+                    name="squareFootage"
+                    value={squareFootage}
+                    onChange={handleChange}
+                    placeholder={sizePlaceholder}
+                    type="number"
+                    inputMode="numeric"
+                    className="bkf-input bkf-input--suffix"
+                  />
+                  <span className="bkf-suffix">{unitLabel}</span>
+                </div>
+              </div>
+            )}
+          </div>
+          {showSqft && (
+            <p className="bkf-help">
+              {needsSize
+                ? "We use the interior size to calculate your price."
+                : "Interior size — helps your photographer prepare for the shoot."}
+            </p>
           )}
 
-          {/* Square footage — always visible primary field, with unit suffix */}
-          {showSqft && (
-            <div>
-              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                {sizeLabel}{" "}
-                {sqftRequired && <span className="text-red-400">*</span>}
-              </label>
-              <div className="relative">
-                <input name="squareFootage" value={squareFootage} onChange={handleChange}
-                  placeholder={sizePlaceholder} type="number" inputMode="numeric"
-                  className="input-field pr-14" />
-                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-sm text-gray-400 font-medium pointer-events-none">
-                  {unitLabel}
-                </span>
+          {/* Revealed, pre-filled, editable address detail fields */}
+          {detailsOpen && (
+            <div className="bkf-group bkf-row animate-fade-up">
+              <div>
+                <label className="bkf-label">
+                  City {addressRequired && <span className="bkf-req">*</span>}
+                </label>
+                <input name="city" value={city} onChange={handleChange} placeholder="San Diego" className="bkf-input" />
               </div>
-              <p className="text-xs text-gray-400 mt-1">{needsSize ? "Interior size — we use this to show exact pricing on the next step." : "Interior size — helps your photographer prepare for the shoot."}</p>
+              <div className="bkf-row">
+                <div>
+                  <label className="bkf-label">{stateLabel}</label>
+                  <input name="state" value={state} onChange={handleChange}
+                    placeholder={tenantCountry === "CA" ? "ON" : tenantCountry === "GB" ? "" : "CA"}
+                    maxLength={tenantCountry === "US" ? 2 : 50} className="bkf-input bkf-upper" />
+                </div>
+                <div>
+                  <label className="bkf-label">
+                    {zipLabel} {addressRequired && <span className="bkf-req">*</span>}
+                  </label>
+                  <input name="zip" value={zip} onChange={handleChange}
+                    placeholder={tenantCountry === "CA" ? "M5V 3A5" : tenantCountry === "GB" ? "SW1A 1AA" : tenantCountry === "AU" ? "2000" : "92101"}
+                    maxLength={tenantCountry === "US" ? 5 : 10} className="bkf-input" />
+                </div>
+              </div>
             </div>
           )}
 
           {/* Optional, config-driven fields — only once an address is in play */}
           {detailsOpen && shownFields.propertyType && (
-            <div>
-              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">Property type</label>
-              <select name="propertyType" value={propertyType} onChange={handleChange} className="input-field">
+            <div className="bkf-group">
+              <label className="bkf-label">Property type</label>
+              <select name="propertyType" value={propertyType} onChange={handleChange} className="bkf-input">
                 {PROPERTY_TYPES.map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>
                 ))}
@@ -257,70 +282,76 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
           )}
 
           {detailsOpen && showApn && (
-            <div>
-              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                APN / Land Parcel number <span className="text-gray-400 font-normal ml-1">(optional)</span>
+            <div className="bkf-group">
+              <label className="bkf-label">
+                APN / Land Parcel number <span className="bkf-opt">(optional)</span>
               </label>
               <input name="apn" value={apn || ""} onChange={handleChange}
                 placeholder="Assessor's Parcel Number"
-                className="input-field" />
-              <p className="text-xs text-gray-400 mt-1">Helpful for land &amp; lot listings — leave blank if you don&apos;t have it.</p>
+                className="bkf-input" />
+              <p className="bkf-help">Helpful for land &amp; lot listings — leave blank if you don&apos;t have it.</p>
             </div>
           )}
 
           {detailsOpen && shownFields.notes && (
-            <div>
-              <label className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                Notes for the photographer <span className="text-gray-400 font-normal ml-1">(optional)</span>
+            <div className="bkf-group">
+              <label className="bkf-label">
+                Notes for the photographer <span className="bkf-opt">(optional)</span>
               </label>
               <textarea name="notes" value={notes} onChange={handleChange} rows={3}
                 placeholder="Gate code, parking instructions, anything we should know..."
-                className="input-field resize-none" />
+                className="bkf-input" style={{ height: "auto", minHeight: 84, padding: "12px 14px", resize: "none" }} />
             </div>
           )}
-        </div>
 
-        {geocodeError && (
-          <div className="mt-4 bg-amber-50 border border-amber-200 rounded-lg p-4">
-            <p className="text-sm font-medium text-amber-800">Address not recognized</p>
-            <p className="text-xs text-amber-700 mt-1">Please double-check the address and try again.</p>
-          </div>
-        )}
+          {geocodeError && (
+            <div className="bkf-alert bkf-alert--warn">
+              <p className="text-sm font-semibold text-amber-800">Address not recognized</p>
+              <p className="text-xs text-amber-700 mt-1">Please double-check the address and try again.</p>
+            </div>
+          )}
 
-        {zoneError && (
-          <div className="mt-4 bg-red-50 border border-red-200 rounded-lg p-5">
-            <p className="text-base font-semibold text-red-700 mb-1">Outside our service area</p>
-            <p className="text-sm text-red-600 mb-3">
-              Unfortunately, this address is outside the areas we currently serve. Please contact us to discuss your options.
-            </p>
-            {(zoneError.phone || zoneError.email) && (
-              <div className="flex flex-col gap-1">
-                {zoneError.phone && (
-                  <a href={`tel:${zoneError.phone}`} className="inline-flex items-center gap-2 text-sm font-medium text-red-700 hover:underline">
-                    {zoneError.phone}
-                  </a>
-                )}
-                {zoneError.email && (
-                  <a href={`mailto:${zoneError.email}`} className="inline-flex items-center gap-2 text-sm font-medium text-red-700 hover:underline">
-                    {zoneError.email}
-                  </a>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+          {zoneError && (
+            <div className="bkf-alert bkf-alert--err">
+              <p className="text-base font-semibold text-red-700 mb-1">Outside our service area</p>
+              <p className="text-sm text-red-600 mb-3">
+                Unfortunately, this address is outside the areas we currently serve. Please contact us to discuss your options.
+              </p>
+              {(zoneError.phone || zoneError.email) && (
+                <div className="flex flex-col gap-1">
+                  {zoneError.phone && (
+                    <a href={`tel:${zoneError.phone}`} className="inline-flex items-center gap-2 text-sm font-medium text-red-700 hover:underline">
+                      {zoneError.phone}
+                    </a>
+                  )}
+                  {zoneError.email && (
+                    <a href={`mailto:${zoneError.email}`} className="inline-flex items-center gap-2 text-sm font-medium text-red-700 hover:underline">
+                      {zoneError.email}
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
-        <div className="mt-7">
           <button
             onClick={handleContinue}
             disabled={!isValid || checking || !!zoneError}
-            className="btn-primary w-full flex items-center justify-center gap-2"
+            className="bkf-btn"
+            aria-busy={checking ? "true" : undefined}
           >
-            {checking && <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />}
-            {checking ? "Checking…" : "View Services →"}
+            {checking && <span className="bkf-btn-spin animate-spin" />}
+            {checking ? "Checking…" : "View Services & Pricing →"}
           </button>
-          <p className="text-center text-xs text-gray-400 mt-3">No account required. No payment until checkout.</p>
         </div>
+
+        <p className="bkf-trust">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 2l8 4v5c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V6z" />
+            <path d="M9 12l2 2 4-4" />
+          </svg>
+          No account required. No payment until checkout.
+        </p>
       </div>
     </>
   );

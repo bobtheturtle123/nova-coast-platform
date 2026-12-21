@@ -907,3 +907,131 @@ html { scroll-behavior: smooth; }
   .nb-v2 .input-field { font-size: 16px; }
   .nb-v2 .card { padding: 18px 16px; }
 }
+
+/* ════════════════════════════════════════════════════════════════════════════
+   PUBLIC BOOKING FLOW v2 — premium redesign (scoped .bkf-* / .bk-steps)
+   Shared across Property → Services → Schedule → Checkout. Brand-driven via the
+   tenant CSS vars set in app/[slug]/book/layout.js:
+     --color-primary  tenant brand color
+     --on-primary     accessible foreground (auto: white or dark) computed per
+                      tenant so text/number on the brand color always meets
+                      WCAG AA contrast, regardless of how light/dark the brand is.
+   None of these touch the app-wide .btn-primary/.card/.input-field classes.
+   ════════════════════════════════════════════════════════════════════════════ */
+.bkf-shell { min-height: 100vh; background: #F4F7FB; }
+
+/* ── Header (logo + business name · secure checkout) ───────────────────────── */
+.bkf-header { position: sticky; top: 0; z-index: 30; background: #fff; border-bottom: 1px solid #e2e9f1; }
+.bkf-header-in { max-width: 1100px; margin: 0 auto; height: 74px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 24px; }
+.bkf-brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.bkf-logo { height: 42px; width: auto; max-width: 220px; object-fit: contain; display: block; }
+.bkf-brand-badge { width: 42px; height: 42px; border-radius: 11px; display: grid; place-items: center; background: var(--color-primary, #145794); color: var(--on-primary, #fff); flex: none; }
+.bkf-brand-badge svg { width: 23px; height: 23px; }
+.bkf-brand-name { font-weight: 650; font-size: 19px; letter-spacing: -0.45px; color: #142a43; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bkf-secure { display: flex; align-items: center; gap: 7px; color: #52657a; font-size: 13.5px; font-weight: 500; white-space: nowrap; flex: none; }
+.bkf-secure svg { width: 16px; height: 16px; flex: none; }
+@media (max-width: 560px) {
+  .bkf-header-in { height: 60px; padding: 0 16px; }
+  .bkf-logo { height: 32px; }
+  .bkf-brand-badge { width: 32px; height: 32px; border-radius: 9px; }
+  .bkf-brand-badge svg { width: 18px; height: 18px; }
+  .bkf-brand-name { font-size: 16px; }
+  .bkf-secure { font-size: 12px; }
+}
+@media (max-width: 380px) { .bkf-secure .bkf-secure-txt { display: none; } }
+
+/* ── Shared 4-step progress indicator ─────────────────────────────────────── */
+.bk-steps-wrap { max-width: 630px; margin: 0 auto; padding: 26px 16px 8px; }
+.bk-steps { display: grid; }
+.bk-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 0 2px; }
+.bk-step + .bk-step::before {
+  content: ""; position: absolute; top: 16px; right: calc(50% + 24px);
+  width: calc(100% - 48px); height: 2px; background: #c5d1df; border-radius: 2px;
+  transition: background .3s;
+}
+.bk-step[data-fill="1"]::before { background: var(--color-primary, #145794); }
+.bk-dot {
+  width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  background: #fff; border: 1.5px solid #879BB0; color: #506176;
+  font-size: 14px; font-weight: 600; line-height: 1;
+  transition: background .25s, border-color .25s, box-shadow .25s, color .25s;
+}
+.bk-dot svg { width: 15px; height: 12px; }
+.bk-dot[data-state="done"], .bk-dot[data-state="active"] {
+  background: var(--color-primary, #145794); border-color: var(--color-primary, #145794); color: var(--on-primary, #fff);
+}
+.bk-dot[data-state="active"] { box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-primary, #145794) 16%, #fff); }
+.bk-label { font-size: 14px; font-weight: 550; color: #506176; letter-spacing: -0.1px; line-height: 1.2; }
+.bk-step[data-state="active"] .bk-label { color: var(--color-primary, #145794); font-weight: 700; }
+.bk-step[data-clickable="1"] { cursor: pointer; }
+.bk-step[data-clickable="1"]:hover .bk-dot { filter: brightness(.95); }
+@media (max-width: 560px) {
+  .bk-steps-wrap { padding: 18px 8px 4px; }
+  .bk-label { font-size: 12px; }
+  .bk-step + .bk-step::before { top: 16px; right: calc(50% + 22px); width: calc(100% - 44px); }
+}
+
+/* ── Property screen ──────────────────────────────────────────────────────── */
+.bkf-main { width: min(580px, calc(100% - 32px)); margin: 10px auto 44px; }
+.bkf-head { text-align: center; margin: 6px 0 22px; }
+.bkf-h1 { font-size: 34px; font-weight: 800; letter-spacing: -1.1px; line-height: 1.15; color: #142a43; margin: 0; }
+.bkf-sub { font-size: 16px; color: #506176; margin: 9px 0 0; }
+@media (max-width: 560px) {
+  .bkf-main { margin-top: 2px; }
+  .bkf-h1 { font-size: 27px; letter-spacing: -0.7px; }
+  .bkf-sub { font-size: 15px; }
+}
+
+.bkf-card { background: #fff; border: 1px solid #dae3ee; border-radius: 18px; padding: 28px 30px;
+  box-shadow: 0 8px 24px rgba(24,59,96,.05), 0 2px 4px rgba(24,59,96,.03); }
+@media (max-width: 560px) { .bkf-card { padding: 20px 18px; } }
+
+.bkf-label { display: flex; align-items: center; gap: 5px; font-size: 15px; font-weight: 600; color: #142a43; margin: 0 0 8px; }
+.bkf-req { color: #c0392b; }
+.bkf-opt { color: #667a90; font-weight: 400; font-size: 13px; }
+.bkf-group { margin-top: 18px; }
+
+.bkf-field { position: relative; }
+.bkf-input {
+  width: 100%; height: 52px; background: #fff; border: 1px solid #99acc0; border-radius: 10px;
+  padding: 0 14px; font-size: 16px; color: #102844; outline: none; font-family: inherit;
+  transition: border-color .15s, box-shadow .15s;
+}
+.bkf-input::placeholder { color: #6a7d90; }
+.bkf-input:focus { border-color: var(--color-primary, #145794); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary, #145794) 18%, #fff); }
+.bkf-input--pin { padding-left: 42px; }
+.bkf-input--suffix { padding-right: 56px; }
+.bkf-input.bkf-upper { text-transform: uppercase; }
+.bkf-input[type=number]::-webkit-outer-spin-button,
+.bkf-input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.bkf-input[type=number] { -moz-appearance: textfield; }
+.bkf-pin { position: absolute; left: 14px; top: 26px; transform: translateY(-50%); width: 19px; height: 19px; color: #64788c; pointer-events: none; }
+.bkf-suffix { position: absolute; right: 14px; top: 26px; transform: translateY(-50%); font-size: 14px; color: #64788c; font-weight: 500; pointer-events: none; }
+.bkf-manual { margin-top: 9px; font-size: 14px; font-weight: 500; color: var(--color-primary, #145794); background: none; border: none; padding: 0; cursor: pointer; }
+.bkf-manual:hover { text-decoration: underline; }
+.bkf-help { font-size: 13px; color: #667a90; margin: 7px 0 0; }
+
+.bkf-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 560px) { .bkf-row { grid-template-columns: 1fr; gap: 14px; } }
+
+.bkf-btn {
+  width: 100%; min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 10px;
+  border: none; border-radius: 10px; cursor: pointer; margin-top: 24px;
+  font-size: 16px; font-weight: 600; font-family: inherit; letter-spacing: -0.1px;
+  color: var(--on-primary, #fff); background: var(--color-primary, #145794);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--color-primary, #145794) 30%, transparent);
+  transition: filter .15s, transform .05s, box-shadow .15s, opacity .15s;
+}
+.bkf-btn svg { width: 20px; height: 20px; flex: none; }
+.bkf-btn:hover:not(:disabled) { filter: brightness(.93); }
+.bkf-btn:active:not(:disabled) { transform: scale(.99); }
+.bkf-btn:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+.bkf-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--color-primary, #145794) 55%, #fff); outline-offset: 3px; }
+.bkf-btn-spin { width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--on-primary, #fff) 40%, transparent); border-top-color: var(--on-primary, #fff); }
+
+.bkf-trust { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 18px; color: #52657a; font-size: 13.5px; }
+.bkf-trust svg { width: 16px; height: 16px; flex: none; }
+.bkf-alert { margin-top: 16px; border-radius: 12px; padding: 16px 18px; }
+.bkf-alert--warn { background: #fff8ec; border: 1px solid #f3dca6; }
+.bkf-alert--err { background: #fdecec; border: 1px solid #f3b4b4; }
