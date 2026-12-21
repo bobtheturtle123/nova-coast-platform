@@ -5,8 +5,11 @@ import {
   calculatePlatformFee,
   isSuperAdminEmail,
   isUnlimitedTenant,
+  isFeeExemptTenantId,
   getEffectivePlan,
 } from "@/lib/plans";
+
+const NOVA_COAST_TENANT_ID = "JGCgGm6SBcf40Y5oIKUg";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PLATFORM FEE AUTHORIZATION  (spec "PLATFORM FEES")
@@ -97,6 +100,53 @@ describe("exemption authority — not reachable via client-controlled fields", (
     // does not allow permanentPlan. A fabricated plan id falls back to solo fees.
     expect(getEffectivePlan({ email: "x@y.com", permanentPlan: "totally-free" })).toBe("totally-free");
     expect(calculatePlatformFee(25000, "totally-free")).toBe(500); // unknown → solo (2%)
+  });
+});
+
+describe("owner fee exemption — Nova Coast, keyed on immutable tenant id", () => {
+  it("recognizes the built-in exempt tenant id (and rejects others)", () => {
+    expect(isFeeExemptTenantId(NOVA_COAST_TENANT_ID)).toBe(true);
+    expect(isFeeExemptTenantId("some-other-tenant")).toBe(false);
+    expect(isFeeExemptTenantId(null)).toBe(false);
+    expect(isFeeExemptTenantId("")).toBe(false);
+  });
+
+  it("exempts by tenant id even with NO superadmin email (the public-booking case)", () => {
+    // A public client booking carries the tenant object (with its id) but no
+    // authenticated superadmin email — exemption must still hold.
+    const nova = { id: NOVA_COAST_TENANT_ID, subscriptionPlan: "solo", email: "" };
+    expect(isUnlimitedTenant(nova)).toBe(true);
+    expect(getEffectivePlan(nova)).toBe("unlimited");
+  });
+
+  it("gives ZERO fee on every payment path (deposit, balance, invoice, full) including sub-floor charges", () => {
+    const nova = { id: NOVA_COAST_TENANT_ID, subscriptionPlan: "scale" };
+    const plan = getEffectivePlan(nova);
+    for (const amt of [0, 1, 100, 150, 12000, 28000, 40000, 250000, 1000000]) {
+      expect(calculatePlatformFee(amt, plan)).toBe(0);
+    }
+  });
+
+  it("does NOT auto-exempt other Scale or lifetime-priced accounts", () => {
+    // A different tenant on the Scale plan pays the real 1.25% — exemption is per
+    // explicit id, never by plan tier.
+    const scaleTenant = { id: "another-paying-studio", subscriptionPlan: "scale", email: "studio@brokerage.com" };
+    expect(isUnlimitedTenant(scaleTenant)).toBe(false);
+    expect(getEffectivePlan(scaleTenant)).toBe("scale");
+    expect(calculatePlatformFee(25000, getEffectivePlan(scaleTenant))).toBe(313);
+  });
+
+  it("existing exemption authorities remain intact (superadmin email + server-stamped flag)", () => {
+    expect(isUnlimitedTenant({ email: "complexdesign123@gmail.com" })).toBe(true);
+    expect(isUnlimitedTenant({ unlimited: true, email: "x@y.com" })).toBe(true);
+  });
+
+  it("a paying tenant cannot reach exemption by spoofing a different id", () => {
+    // Tenant ids are system-assigned and immutable; a tenant on its own id pays
+    // the real fee no matter what plan/email it claims.
+    const paying = { id: "paying-tenant-xyz", subscriptionPlan: "pro", email: "agent@brokerage.com" };
+    expect(isUnlimitedTenant(paying)).toBe(false);
+    expect(calculatePlatformFee(25000, getEffectivePlan(paying))).toBe(375);
   });
 });
 
