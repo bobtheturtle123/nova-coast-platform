@@ -821,6 +821,40 @@ export async function POST(req) {
         break;
       }
 
+      // Hosted checkout expired before the client paid. Record it for the
+      // activity trail only — NEVER cancel the booking, alter balances, or touch a
+      // booking that is already paid. Tenant-isolated via session metadata;
+      // idempotent via the stored session id (+ the global event ledger).
+      case "checkout.session.expired": {
+        const session = event.data.object;
+        const { bookingId, tenantId } = session.metadata || {};
+        if (!tenantId || !bookingId) {
+          console.warn(`[stripe/webhook] checkout.session.expired missing metadata — session=${session.id}`);
+          break;
+        }
+        const expRef = adminDb
+          .collection("tenants").doc(tenantId)
+          .collection("bookings").doc(bookingId);
+        const expSnap = await expRef.get();
+        if (!expSnap.exists) break;
+        const expBooking = expSnap.data();
+        if (expBooking.lastCheckoutExpiredId !== session.id) {
+          await expRef.update({ lastCheckoutExpiredAt: new Date(), lastCheckoutExpiredId: session.id }).catch(() => {});
+          logPaymentActivity(tenantId, bookingId, {
+            paymentType: "checkout_expired",
+            status:      "expired",
+            payerName:   expBooking.clientName  || null,
+            payerEmail:  expBooking.clientEmail || null,
+            grossCents:  session.amount_total ?? 0,
+            currency:    session.currency || "usd",
+            source:      "stripe webhook (checkout expired)",
+            idKey:       `expired_${session.id}`,
+            address:     expBooking.fullAddress || expBooking.address || null,
+          });
+        }
+        break;
+      }
+
       case "payment_intent.payment_failed": {
         const pi = event.data.object;
         const { bookingId, tenantId } = pi.metadata;
@@ -834,6 +868,30 @@ export async function POST(req) {
         await failedRef.update({ status: "payment_failed" });
         const failedBooking = (await failedRef.get()).data() || null;
         logPiActivity(tenantId, bookingId, failedBooking, pi, "failed");
+        break;
+      }
+
+      // A PaymentIntent was canceled (never captured funds). Record it for the
+      // activity trail only — never reverse money, change balances, or downgrade a
+      // booking that already has a succeeded payment. Tenant-isolated via PI
+      // metadata; idempotent via the stored intent id (+ the global event ledger).
+      case "payment_intent.canceled": {
+        const pi = event.data.object;
+        const { bookingId, tenantId } = pi.metadata || {};
+        if (!bookingId || !tenantId) {
+          console.warn(`[stripe/webhook] payment_intent.canceled missing metadata — pi=${pi.id}`);
+          break;
+        }
+        const canceledRef = adminDb
+          .collection("tenants").doc(tenantId)
+          .collection("bookings").doc(bookingId);
+        const canceledSnap = await canceledRef.get();
+        if (!canceledSnap.exists) break;
+        const canceledBooking = canceledSnap.data();
+        if (canceledBooking.lastPaymentCanceledIntentId !== pi.id) {
+          await canceledRef.update({ lastPaymentCanceledAt: new Date(), lastPaymentCanceledIntentId: pi.id }).catch(() => {});
+          logPiActivity(tenantId, bookingId, canceledBooking, pi, "canceled");
+        }
         break;
       }
 
@@ -1081,6 +1139,55 @@ export async function POST(req) {
             expected: { status: "connected" },
             actual:   { status: assessment.status, accountId, accountRole: matchedField },
             message:  `Stripe ${matchedField} account ${accountId} is now ${assessment.status}: ${assessment.reason || "see Stripe dashboard"}.`,
+          }).catch(() => {});
+        }
+        break;
+      }
+
+      // A connected account was disconnected from the platform. event.account is
+      // the deauthorized account id. CRITICAL (audit §4/§9): disconnecting a
+      // LEGACY account must NOT disable an active DIRECT account (and vice-versa).
+      // We match ONE account family and touch only that family's fields.
+      case "account.application.deauthorized": {
+        const deauthId = event.account || event.data?.object?.id || null;
+        if (!deauthId) break;
+
+        // Match the DIRECT account first (post-migration active account), then legacy.
+        let dSnap = await adminDb.collection("tenants")
+          .where("paymentMigration.directAccountId", "==", deauthId).limit(1).get();
+        let field = "direct";
+        if (dSnap.empty) {
+          dSnap = await adminDb.collection("tenants")
+            .where("stripeConnectAccountId", "==", deauthId).limit(1).get();
+          field = "legacy";
+        }
+        if (dSnap.empty) {
+          console.log(`[stripe/webhook] account.application.deauthorized: no tenant for ${deauthId}`);
+          break;
+        }
+        const dDoc = dSnap.docs[0];
+        const dTenant = dDoc.data() || {};
+
+        // planDeauthUpdate enforces field isolation: a legacy deauth returns ONLY
+        // legacy connect fields; a direct deauth returns ONLY paymentMigration
+        // fields — so a legacy disconnect can never disable an active direct
+        // account (and vice-versa). null = already in the target state (idempotent).
+        const { planDeauthUpdate, invalidateAccountCache } = await import("@/lib/connect");
+        const plan = planDeauthUpdate(field, dTenant);
+        if (plan) {
+          const tsKey = plan.scope === "legacy" ? "stripeConnectUpdatedAt" : "paymentMigration.updatedAt";
+          await dDoc.ref.update({ ...plan.update, [tsKey]: new Date() });
+        }
+        if (field === "direct") {
+          // Direct account disconnected → direct charges will fail. We've already
+          // failed closed above; invalidate the cache and alert.
+          invalidateAccountCache(deauthId);
+          const { sendCriticalAlert } = await import("@/lib/alerts");
+          sendCriticalAlert({
+            type: "connect_account_deauthorized",
+            tenantId: dDoc.id,
+            actual:   { accountId: deauthId, accountRole: "direct" },
+            message:  `Direct Stripe account ${deauthId} was deauthorized — direct charges are disabled for this tenant until reconnected.`,
           }).catch(() => {});
         }
         break;

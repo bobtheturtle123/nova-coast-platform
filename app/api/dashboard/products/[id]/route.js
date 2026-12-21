@@ -1,6 +1,7 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { stripTags } from "@/lib/rateLimit";
 import { stripe } from "@/lib/stripe";
+import { syncRetainerProduct, archiveRetainerProduct } from "@/lib/tenantProducts";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -13,12 +14,6 @@ async function getCtx(req) {
 }
 
 const ALLOWED_TYPES = ["packages", "services", "addons", "retainers"];
-
-function stripeInterval(billingInterval) {
-  if (billingInterval === "year")    return { interval: "year",  interval_count: 1 };
-  if (billingInterval === "quarter") return { interval: "month", interval_count: 3 };
-  return { interval: "month", interval_count: 1 };
-}
 
 // Whitelist quantity options → [{ label, price }]. Drops empty rows; null if none.
 function sanitizeQuantityOptions(raw) {
@@ -155,40 +150,18 @@ export async function PATCH(req, { params }) {
   const body = await req.json();
   const item = { ...sanitizeItem(body, type), id: params.id };
 
-  // For retainers: keep Stripe Product in sync and archive+recreate Price if price/interval changed
+  // For retainers: keep the Stripe Product/Price in sync on the account the
+  // tenant's payments route to. Idempotent — updates the existing account-scoped
+  // mapping in place and only archives+recreates the price when it actually
+  // changed. Historical IDs (legacy flat fields / prior account refs) preserved.
   if (type === "retainers" && process.env.STRIPE_SECRET_KEY) {
     try {
-      // Read existing doc to compare
       const existing = (await adminDb
         .collection("tenants").doc(ctx.tenantId)
         .collection(type).doc(params.id).get()).data() || {};
-
-      if (existing.stripeProductId) {
-        // Update product name/description
-        await stripe.products.update(existing.stripeProductId, {
-          name:        item.name,
-          description: item.description || "",
-        });
-        item.stripeProductId = existing.stripeProductId;
-
-        const priceChanged = item.price !== existing.price || item.billingInterval !== existing.billingInterval;
-        if (priceChanged && existing.stripePriceId) {
-          // Archive old price
-          await stripe.prices.update(existing.stripePriceId, { active: false });
-        }
-        if (priceChanged || !existing.stripePriceId) {
-          const { interval, interval_count } = stripeInterval(item.billingInterval);
-          const newPrice = await stripe.prices.create({
-            product:    existing.stripeProductId,
-            unit_amount: Math.round(item.price * 100),
-            currency:   "usd",
-            recurring:  { interval, interval_count },
-            metadata:   { tenantId: ctx.tenantId, productId: params.id },
-          });
-          item.stripePriceId = newPrice.id;
-        } else {
-          item.stripePriceId = existing.stripePriceId;
-        }
+      if (existing.stripeProductId || existing.stripeRefs) {
+        const tenant = (await adminDb.collection("tenants").doc(ctx.tenantId).get()).data() || {};
+        await syncRetainerProduct({ stripe, tenant, item, existing, tenantId: ctx.tenantId });
       }
     } catch (e) {
       console.error("Stripe retainer update failed:", e.message);
@@ -211,14 +184,14 @@ export async function DELETE(req, { params }) {
   const type = new URL(req.url).searchParams.get("type");
   if (!ALLOWED_TYPES.includes(type)) return Response.json({ error: "Invalid type" }, { status: 400 });
 
-  // Archive Stripe product + price on retainer delete
+  // Archive Stripe product + price on retainer delete — on whichever account(s)
+  // each mapping was created on (connected and/or platform). Never deletes.
   if (type === "retainers" && process.env.STRIPE_SECRET_KEY) {
     try {
       const doc = (await adminDb
         .collection("tenants").doc(ctx.tenantId)
         .collection(type).doc(params.id).get()).data() || {};
-      if (doc.stripePriceId)   await stripe.prices.update(doc.stripePriceId,   { active: false });
-      if (doc.stripeProductId) await stripe.products.update(doc.stripeProductId, { active: false });
+      await archiveRetainerProduct({ stripe, item: doc });
     } catch (e) {
       console.error("Stripe retainer archive failed:", e.message);
     }

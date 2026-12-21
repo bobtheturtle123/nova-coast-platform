@@ -46,8 +46,10 @@ describe("integer-cent handling and deterministic rounding", () => {
   it("rounds half up consistently", () => {
     expect(calculatePlatformFee(12525, "solo")).toBe(Math.max(251, MIN_PLATFORM_FEE_CENTS)); // 250.5 → 251
   });
-  it("clamps negative/garbage amounts to 0 (then floor rules apply)", () => {
-    expect(calculatePlatformFee(-5000, "solo")).toBe(MIN_PLATFORM_FEE_CENTS);
+  it("clamps negative/garbage amounts to 0 → no fee (floor never exceeds the amount)", () => {
+    // A negative/garbage amount clamps to 0, and no fee is charged on $0 — the
+    // $1.50 floor must never produce a fee greater than the amount being charged.
+    expect(calculatePlatformFee(-5000, "solo")).toBe(0);
     expect(calculatePlatformFee(NaN, "unlimited")).toBe(0);
   });
 });

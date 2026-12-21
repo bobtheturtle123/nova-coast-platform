@@ -33,20 +33,23 @@ describe("fee matrix per plan", () => {
     expect(calculatePlatformFee(25000, "scale")).toBe(313);  // 1.25% → 312.5 rounds to 313
   });
 
-  it("enforces the $1.50 minimum floor on tiny paid charges", () => {
-    // 2% of $1.00 = 2¢ → floored to 150¢.
-    expect(calculatePlatformFee(100, "solo")).toBe(MIN_PLATFORM_FEE_CENTS);
-    expect(calculatePlatformFee(100, "pro")).toBe(MIN_PLATFORM_FEE_CENTS);
+  it("enforces the $1.50 minimum floor on tiny paid charges (floor ≤ amount)", () => {
+    // 2% of $1.00 = 2¢ → floored toward 150¢, but the fee can NEVER exceed the
+    // charge (Stripe rejects application_fee_amount > amount), so a $1.00 charge
+    // is capped at $1.00. At/above the floor amount it reaches the full 150¢.
+    expect(calculatePlatformFee(100, "solo")).toBe(100); // capped at the $1.00 charge
+    expect(calculatePlatformFee(100, "pro")).toBe(100);
+    expect(calculatePlatformFee(200, "solo")).toBe(MIN_PLATFORM_FEE_CENTS); // $2.00 → floor $1.50
   });
 
-  it("floors a paid-plan fee to $1.50 even at $0 (documented edge — no $0 PI is created in practice)", () => {
-    // Known behavior: for a PAID plan the minimum floor applies regardless of
-    // amount, so a $0 amount yields 150¢. Real PaymentIntents are always > $0,
-    // so this never fires in production, but we lock the behavior in deliberately.
-    expect(calculatePlatformFee(0, "solo")).toBe(MIN_PLATFORM_FEE_CENTS);
-    expect(calculatePlatformFee(-500, "solo")).toBe(MIN_PLATFORM_FEE_CENTS);
-    expect(calculatePlatformFee(NaN, "solo")).toBe(MIN_PLATFORM_FEE_CENTS);
-    // The fee-exempt plan stays $0 at every amount — the floor never resurrects it.
+  it("never charges a fee on a $0/negative amount, and never exceeds the amount", () => {
+    // A fee is only ever collected on money actually charged. A $0 (or clamped
+    // garbage/negative) amount yields no fee — the floor never manufactures a fee
+    // larger than the charge.
+    expect(calculatePlatformFee(0, "solo")).toBe(0);
+    expect(calculatePlatformFee(-500, "solo")).toBe(0);
+    expect(calculatePlatformFee(NaN, "solo")).toBe(0);
+    // The fee-exempt plan stays $0 at every amount.
     expect(calculatePlatformFee(0, "unlimited")).toBe(0);
   });
 });

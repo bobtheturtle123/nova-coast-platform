@@ -2,6 +2,7 @@ import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { v4 as uuidv4 } from "uuid";
 import { stripTags } from "@/lib/rateLimit";
 import { stripe } from "@/lib/stripe";
+import { syncRetainerProduct } from "@/lib/tenantProducts";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -54,26 +55,19 @@ export async function POST(req) {
   const item = sanitizeItem(body, type);
   item.id = id;
 
-  // For retainers, create Stripe Product + recurring Price
+  // For retainers, sync the Stripe Product + recurring Price onto the account the
+  // tenant's payments route to (direct-enabled → connected account; else platform).
+  // Idempotent: reuses an existing account-scoped mapping instead of duplicating.
   if (type === "retainers" && process.env.STRIPE_SECRET_KEY) {
     try {
-      const { interval, interval_count } = stripeInterval(item.billingInterval);
-      const stripeProduct = await stripe.products.create({
-        name:        item.name,
-        description: item.description || undefined,
-        metadata:    { tenantId: ctx.tenantId, productId: id },
-      });
-      const stripePrice = await stripe.prices.create({
-        product:    stripeProduct.id,
-        unit_amount: Math.round(item.price * 100),
-        currency:   "usd",
-        recurring:  { interval, interval_count },
-        metadata:   { tenantId: ctx.tenantId, productId: id },
-      });
-      item.stripeProductId = stripeProduct.id;
-      item.stripePriceId   = stripePrice.id;
+      const tenantSnap = await adminDb.collection("tenants").doc(ctx.tenantId).get();
+      const tenant = tenantSnap.data() || {};
+      const existing = (await adminDb
+        .collection("tenants").doc(ctx.tenantId)
+        .collection(type).doc(id).get()).data() || {};
+      await syncRetainerProduct({ stripe, tenant, item, existing, tenantId: ctx.tenantId });
     } catch (e) {
-      console.error("Stripe retainer create failed:", e.message);
+      console.error("Stripe retainer sync failed:", e.message);
     }
   }
 
@@ -83,12 +77,6 @@ export async function POST(req) {
     .set(item);
 
   return Response.json({ item });
-}
-
-function stripeInterval(billingInterval) {
-  if (billingInterval === "year")    return { interval: "year",  interval_count: 1 };
-  if (billingInterval === "quarter") return { interval: "month", interval_count: 3 };
-  return { interval: "month", interval_count: 1 };
 }
 
 // Whitelist quantity options → [{ label, price }]. Drops empty rows; null if none.

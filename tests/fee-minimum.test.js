@@ -67,8 +67,24 @@ describe("rounding is deterministic (round half up) and integer-cent", () => {
       }
     }
   });
-  it("garbage/negative amounts clamp to 0 then the floor rules apply", () => {
-    expect(calculatePlatformFee(-5000, "solo")).toBe(MIN); // clamped to 0 → floored
+  it("garbage/negative/zero amounts produce no fee (never floored above the amount)", () => {
+    expect(calculatePlatformFee(-5000, "solo")).toBe(0);    // clamped to 0 → no fee
+    expect(calculatePlatformFee(0, "solo")).toBe(0);        // no fee on $0
     expect(calculatePlatformFee(NaN, "unlimited")).toBe(0); // exempt stays 0
+  });
+});
+
+describe("the fee can NEVER exceed the charged amount (Stripe rejects fee > amount)", () => {
+  it("a charge below the $1.50 floor caps the fee at the charge itself", () => {
+    expect(calculatePlatformFee(100, "solo")).toBe(100);   // $1.00 charge → fee capped at $1.00
+    expect(calculatePlatformFee(149, "pro")).toBe(149);    // $1.49 charge → capped at $1.49
+    expect(calculatePlatformFee(1, "scale")).toBe(1);      // 1¢ charge → capped at 1¢
+  });
+  it("at exactly the floor the fee equals the floor (not capped)", () => {
+    expect(calculatePlatformFee(150, "solo")).toBe(MIN);   // $1.50 charge → $1.50 fee
+  });
+  it("above the floor normal percentage/floor rules apply", () => {
+    expect(calculatePlatformFee(200, "solo")).toBe(MIN);   // $2.00 @ 2% = $0.04 → floored to $1.50 (< amount)
+    expect(calculatePlatformFee(10000, "solo")).toBe(200); // $100 → $2.00
   });
 });
