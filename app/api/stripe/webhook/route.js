@@ -1008,38 +1008,79 @@ export async function POST(req) {
       // invalidate the payment-validation cache so fail-closed checks see the
       // new state immediately.
       case "account.updated": {
-        const account = event.data.object;
+        // NOTE: event.data.object is a FROZEN snapshot captured when Stripe first
+        // created the event. Resending/retrying a historical event replays its
+        // OLD payload — so we must NEVER trust it for eligibility or alerts. We
+        // use it only to identify the account, then re-fetch the LIVE account.
+        const eventAccountObj = event.data.object || {};
+        const accountId = eventAccountObj.id;
+        if (!accountId) break;
+
         // An account id can be stored either as the legacy connect account or as
-        // the direct-charges account (post-migration). Match BOTH so a direct
-        // tenant's status + validation cache stay truthful.
+        // the direct-charges account (post-migration). Match BOTH, and remember
+        // which field matched so a legacy event can't be mistaken for direct.
         let tSnap = await adminDb.collection("tenants")
-          .where("stripeConnectAccountId", "==", account.id).limit(1).get();
+          .where("stripeConnectAccountId", "==", accountId).limit(1).get();
+        let matchedField = "legacy";
         if (tSnap.empty) {
           tSnap = await adminDb.collection("tenants")
-            .where("paymentMigration.directAccountId", "==", account.id).limit(1).get();
+            .where("paymentMigration.directAccountId", "==", accountId).limit(1).get();
+          matchedField = "direct";
         }
         if (tSnap.empty) break;
+        const tenantDoc = tSnap.docs[0];
+        const tenant = tenantDoc.data() || {};
+
+        // ── Out-of-order / replay guard ──────────────────────────────────────
+        // event.created is frozen at the ORIGINAL creation time; a resend reuses
+        // it. Skip when we've already processed an event at least this recent for
+        // this account — blocks both stale replays and out-of-order delivery.
+        const eventCreated = Number(event.created) || 0;
+        const lastProcessed = Number(tenant.stripeConnectEventAt) || 0;
+        if (eventCreated && lastProcessed && eventCreated <= lastProcessed) {
+          console.log(`[stripe/webhook] account.updated skipped (stale/replayed) acct=${accountId} created=${eventCreated} <= last=${lastProcessed}`);
+          break;
+        }
+
+        // ── Always assess the LIVE account, never the (possibly stale) payload ─
         const { assessConnectAccount, invalidateAccountCache } = await import("@/lib/connect");
-        invalidateAccountCache(account.id);
-        const assessment = assessConnectAccount(account);
-        await tSnap.docs[0].ref.update({
-          stripeConnectChargesEnabled: account.charges_enabled === true,
-          stripeConnectPayoutsEnabled: account.payouts_enabled === true,
+        let liveAccount = null;
+        try {
+          liveAccount = await stripe.accounts.retrieve(accountId);
+        } catch (e) {
+          // Can't confirm live status → never downgrade eligibility or alert.
+          console.warn(`[stripe/webhook] account.updated could not retrieve live account ${accountId}: ${e?.message} — skipping state change/alert`);
+          break;
+        }
+        invalidateAccountCache(accountId);
+        const assessment = assessConnectAccount(liveAccount);
+
+        const prevOk = tenant.stripeConnectOnboarded === true;
+
+        const update = {
+          stripeConnectChargesEnabled: liveAccount.charges_enabled === true,
+          stripeConnectPayoutsEnabled: liveAccount.payouts_enabled === true,
           stripeConnectStatus:         assessment.status,
           stripeConnectStatusReason:   assessment.reason || null,
           // Keep the legacy boolean truthful — it must never claim "onboarded"
           // for an account that can't charge or receive payouts.
           stripeConnectOnboarded:      assessment.ok,
           stripeConnectUpdatedAt:      new Date(),
-        });
-        if (!assessment.ok) {
+        };
+        if (eventCreated) update.stripeConnectEventAt = eventCreated;
+        await tenantDoc.ref.update(update);
+
+        // ── Alert ONLY on a genuine ok → not-ok transition (dedup) ───────────
+        // Repeated/stale restricted events for an already-known-bad account no
+        // longer spam alerts; a live-enabled account never alerts.
+        if (!assessment.ok && prevOk) {
           const { sendCriticalAlert } = await import("@/lib/alerts");
           sendCriticalAlert({
             type: "connect_account_restricted",
-            tenantId: tSnap.docs[0].id,
+            tenantId: tenantDoc.id,
             expected: { status: "connected" },
-            actual:   { status: assessment.status },
-            message:  `Stripe account ${assessment.status}: ${assessment.reason || "see Stripe dashboard"} — online client payments are disabled for this tenant.`,
+            actual:   { status: assessment.status, accountId, accountRole: matchedField },
+            message:  `Stripe ${matchedField} account ${accountId} is now ${assessment.status}: ${assessment.reason || "see Stripe dashboard"}.`,
           }).catch(() => {});
         }
         break;
