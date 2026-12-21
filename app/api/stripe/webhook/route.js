@@ -1037,13 +1037,13 @@ export async function POST(req) {
         // this account — blocks both stale replays and out-of-order delivery.
         const eventCreated = Number(event.created) || 0;
         const lastProcessed = Number(tenant.stripeConnectEventAt) || 0;
-        if (eventCreated && lastProcessed && eventCreated <= lastProcessed) {
+        const { assessConnectAccount, invalidateAccountCache, isStaleAccountEvent, shouldAlertAccountRestricted } = await import("@/lib/connect");
+        if (isStaleAccountEvent(eventCreated, lastProcessed)) {
           console.log(`[stripe/webhook] account.updated skipped (stale/replayed) acct=${accountId} created=${eventCreated} <= last=${lastProcessed}`);
           break;
         }
 
         // ── Always assess the LIVE account, never the (possibly stale) payload ─
-        const { assessConnectAccount, invalidateAccountCache } = await import("@/lib/connect");
         let liveAccount = null;
         try {
           liveAccount = await stripe.accounts.retrieve(accountId);
@@ -1073,7 +1073,7 @@ export async function POST(req) {
         // ── Alert ONLY on a genuine ok → not-ok transition (dedup) ───────────
         // Repeated/stale restricted events for an already-known-bad account no
         // longer spam alerts; a live-enabled account never alerts.
-        if (!assessment.ok && prevOk) {
+        if (shouldAlertAccountRestricted(prevOk, assessment)) {
           const { sendCriticalAlert } = await import("@/lib/alerts");
           sendCriticalAlert({
             type: "connect_account_restricted",
