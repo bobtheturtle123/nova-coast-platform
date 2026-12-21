@@ -17,37 +17,33 @@ export default function TenantBookHeader({ tenant }) {
     }
   }, [searchParams]);
 
-  const primary = tenant.branding?.primaryColor || "#3486cf";
-  const accent  = tenant.branding?.accentColor  || "#c9a96e";
   const name    = tenant.branding?.businessName || tenant.businessName || "Your Photographer";
-  const tagline = tenant.branding?.tagline || "";
+  const logoUrl = tenant.branding?.logoUrl;
 
   if (isEmbed) return null;
 
   return (
-    <header className="bg-white/95 backdrop-blur-md sticky top-0 z-30" style={{ borderBottom: "1px solid var(--border-subtle)", boxShadow: "0 1px 3px 0 rgb(0 0 0/0.04)" }}>
-      <div className="max-w-[1200px] mx-auto px-5 sm:px-6 py-3.5 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          {tenant.branding?.logoUrl ? (
-            <img src={tenant.branding.logoUrl} alt={name} className="h-7 w-auto object-contain" />
-          ) : null}
-          <div>
-            <span className="font-display text-base tracking-widest" style={{ color: primary }}>
-              {name}
+    <header className="bkf-header">
+      <div className="bkf-header-in">
+        <div className="bkf-brand">
+          {logoUrl ? (
+            <img src={logoUrl} alt={name} className="bkf-logo" />
+          ) : (
+            <span className="bkf-brand-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 9l9-6 9 6v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                <path d="M9 21V12h6v9" />
+              </svg>
             </span>
-            {tagline && (
-              <p className="text-[11px] hidden sm:block tracking-wider" style={{ color: accent }}>
-                {tagline}
-              </p>
-            )}
-          </div>
+          )}
+          <span className="bkf-brand-name">{name}</span>
         </div>
-        <div className="flex items-center gap-1.5 text-[11px] text-gray-400 tracking-wide">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <div className="bkf-secure">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
             <path d="M7 11V7a5 5 0 0110 0v4"/>
           </svg>
-          Secure checkout
+          <span className="bkf-secure-txt">Secure checkout</span>
         </div>
       </div>
     </header>
