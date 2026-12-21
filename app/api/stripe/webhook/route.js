@@ -244,20 +244,42 @@ export async function POST(req) {
   // webhook configuration works. Each secret is tried independently — a payload
   // is only accepted if it verifies against one of our own trusted secrets, so
   // a client can never forge a connected-account event.
-  const secrets = [process.env.STRIPE_WEBHOOK_SECRET, process.env.STRIPE_CONNECT_WEBHOOK_SECRET].filter(Boolean);
+  // .trim() each secret: a trailing newline/space pasted into the env var is a
+  // common cause of "No signatures found" and must never break verification.
+  const secretDefs = [
+    { name: "platform", value: String(process.env.STRIPE_WEBHOOK_SECRET || "").trim() },
+    { name: "connect",  value: String(process.env.STRIPE_CONNECT_WEBHOOK_SECRET || "").trim() },
+  ].filter((s) => s.value);
   let event = null;
   let lastErr = null;
-  for (const secret of secrets) {
+  let matchedSecret = null;
+  for (const secret of secretDefs) {
     try {
-      event = stripe.webhooks.constructEvent(rawBody, sig, secret);
+      event = stripe.webhooks.constructEvent(rawBody, sig, secret.value);
+      matchedSecret = secret.name;
       break;
     } catch (err) {
       lastErr = err;
     }
   }
   if (!event) {
-    console.error("[stripe/webhook] Signature verification failed:", lastErr?.message);
+    // Value-free diagnostic: which secrets are configured, their lengths, and a
+    // NON-reversible fingerprint (sha256 prefix) so a wrong/duplicated secret is
+    // identifiable from logs without ever exposing the secret itself.
+    let fp;
+    try {
+      const { createHash } = await import("node:crypto");
+      fp = (v) => (v ? createHash("sha256").update(v).digest("hex").slice(0, 8) : null);
+    } catch { fp = () => null; }
+    console.error(
+      "[stripe/webhook] Signature verification failed:", lastErr?.message,
+      "| secrets tried:", secretDefs.map((s) => `${s.name}(len=${s.value.length},fp=${fp(s.value)})`).join(",") || "NONE",
+      "| livemode(sig present)=", !!sig
+    );
     return new Response(`Webhook Error: ${lastErr?.message || "signature verification failed"}`, { status: 400 });
+  }
+  if (matchedSecret === "connect") {
+    console.log(`[stripe/webhook] verified via CONNECT secret — event=${event.type} account=${event.account || "?"}`);
   }
 
   // ── Idempotency ledger keyed on Stripe's immutable event.id ────────────────
