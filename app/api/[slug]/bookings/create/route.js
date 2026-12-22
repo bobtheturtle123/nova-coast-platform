@@ -520,7 +520,7 @@ export async function POST(req, { params }) {
     if (isFreeBooking) {
       // Resolve service/package/add-on names + a clean address so the emails
       // render complete details (Issues #3 + #6), not blank "Services" rows.
-      const notifyBooking = normalizeBookingForEmail(bookingData, catalog);
+      const notifyBooking = normalizeBookingForEmail(bookingData, catalog, bookingForm?.customFields || null);
       (async () => {
         // 1 — Client confirmation + owner/admin booking email (the critical
         // missing piece). sendBookingCreatedNotifications awaits the provider,
