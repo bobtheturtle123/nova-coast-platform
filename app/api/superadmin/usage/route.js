@@ -1,5 +1,6 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { isSuperAdminVerified, getSuperAdminCtx } from "@/lib/superadmin";
+import { requireAdmin } from "@/lib/superadmin";
+import { CAPS } from "@/lib/adminRoles";
 import { resolveRange } from "@/lib/dateRange";
 import { toCsv, csvResponse } from "@/lib/csv";
 import { logAdminAction } from "@/lib/auditLog";
@@ -11,7 +12,8 @@ const FIELDS = ["aiCalls", "aiTokensEst", "aiFallbackCalls", "smsSent", "emailsS
 // _platformStats counters. Sub-month ranges are tagged estimated because the
 // counters only have calendar-month granularity.
 export async function GET(req) {
-  if (!(await isSuperAdminVerified(req))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await requireAdmin(req, CAPS.USAGE_VIEW);
+  if (!gate.ok) return gate.response;
 
   const url = new URL(req.url);
   const range = resolveRange(url.searchParams.get("range"), {
@@ -34,8 +36,7 @@ export async function GET(req) {
     totals.uploadsMb = Math.round((totals.uploadBytes || 0) / 1024 / 1024);
 
     if (wantCsv) {
-      const ctx = await getSuperAdminCtx(req);
-      await logAdminAction({ action: "export.csv", actor: ctx, target: { report: "usage", range: range.key }, req });
+      await logAdminAction({ action: "export.csv", actor: gate.admin, target: { report: "usage", range: range.key }, req });
       const cols = [{ key: "month", label: "Month" }, ...FIELDS.map((f) => ({ key: f, label: f })), { key: "uploadsMb", label: "uploadsMb" }];
       return csvResponse(toCsv([...months, totals], cols), `usage-${range.key}.csv`);
     }

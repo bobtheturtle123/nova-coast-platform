@@ -1,5 +1,6 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { isSuperAdminVerified } from "@/lib/superadmin";
+import { requireAdmin } from "@/lib/superadmin";
+import { CAPS } from "@/lib/adminRoles";
 import { resolveRange } from "@/lib/dateRange";
 import { getEffectivePlan } from "@/lib/plans";
 import { aggregateMrr, estimateBookingFeeUsd, amountCollectedUsd } from "@/lib/platformEconomics";
@@ -13,7 +14,8 @@ const BOOKING_SCAN_CAP = 5000;
 // Every figure carries a basis so measured / estimated / unavailable are never
 // conflated, and unknown costs are never treated as zero.
 export async function GET(req) {
-  if (!(await isSuperAdminVerified(req))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await requireAdmin(req, CAPS.FINANCE_VIEW);
+  if (!gate.ok) return gate.response;
 
   const url = new URL(req.url);
   const range = resolveRange(url.searchParams.get("range"), {

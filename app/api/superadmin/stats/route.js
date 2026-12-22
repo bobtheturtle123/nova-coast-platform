@@ -1,9 +1,11 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { isSuperAdminVerified } from "@/lib/superadmin";
+import { requireAdmin } from "@/lib/superadmin";
+import { CAPS } from "@/lib/adminRoles";
 import { aggregateMrr } from "@/lib/platformEconomics";
 
 export async function GET(req) {
-  if (!await isSuperAdminVerified(req)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await requireAdmin(req, CAPS.FINANCE_VIEW);
+  if (!gate.ok) return gate.response;
 
   const tenantsSnap = await adminDb.collection("tenants").limit(2000).get();
   const tenants = tenantsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));

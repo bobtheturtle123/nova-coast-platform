@@ -1,17 +1,29 @@
-import { getSuperAdminCtx } from "@/lib/superadmin";
+import { resolveAdmin, isSuperAdminVerified } from "@/lib/superadmin";
+import { ROLE_LABELS } from "@/lib/adminRoles";
+
+export const dynamic = "force-dynamic";
 
 // GET /api/superadmin/me
-// Server-side authorization check for the superadmin UI gate. Honors the FULL
-// authorization model (email allowlist OR role claim + UID allowlist) via
-// getSuperAdminCtx — NOT a client-side email comparison. The client layout uses
-// this only to decide whether to render the shell; 2FA (SuperadminMfaGate) and
-// per-route isSuperAdminVerified still protect all actual data.
+// Server-side authorization + role/capability resolution for the superadmin UI.
+// Honors the FULL model (owner allowlist OR stored _platformAdmins role) via
+// resolveAdmin — NOT a client-side email comparison. The client layout uses the
+// returned caps only to decide which nav/pages to render; 2FA and per-route
+// requireAdmin(cap) still enforce every action server-side.
 export async function GET(req) {
-  const ctx = await getSuperAdminCtx(req);
-  if (!ctx) return Response.json({ authorized: false }, { status: 403 });
+  const admin = await resolveAdmin(req);
+  if (!admin) return Response.json({ authorized: false }, { status: 403 });
+  if (admin.status !== "active") {
+    return Response.json({ authorized: false, suspended: true }, { status: 403 });
+  }
+  const verified = await isSuperAdminVerified(req);
   return Response.json({
     authorized: true,
-    email: ctx.email || null,
-    uid: ctx.uid || null,
+    email: admin.email || null,
+    uid: admin.uid || null,
+    role: admin.role,
+    roleLabel: ROLE_LABELS[admin.role] || admin.role,
+    isOwner: !!admin.isOwner,
+    caps: [...admin.caps],
+    verified,
   });
 }

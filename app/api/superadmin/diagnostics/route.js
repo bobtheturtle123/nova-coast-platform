@@ -1,5 +1,6 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { isSuperAdminVerified } from "@/lib/superadmin";
+import { requireAdmin } from "@/lib/superadmin";
+import { CAPS } from "@/lib/adminRoles";
 
 const STALE_HOURS = 24;
 
@@ -9,7 +10,8 @@ const STALE_HOURS = 24;
 // delinquent tenants. Read-only — surfaces data that already exists but had no
 // screen. Each section degrades to an error string rather than a silent zero.
 export async function GET(req) {
-  if (!(await isSuperAdminVerified(req))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await requireAdmin(req, CAPS.DIAGNOSTICS_VIEW);
+  if (!gate.ok) return gate.response;
 
   const out = {};
 

@@ -1,9 +1,11 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { isSuperAdminVerified, getSuperAdminCtx } from "@/lib/superadmin";
+import { requireAdmin } from "@/lib/superadmin";
+import { CAPS } from "@/lib/adminRoles";
 import { logAdminAction } from "@/lib/auditLog";
 
 export async function GET(req) {
-  if (!await isSuperAdminVerified(req)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await requireAdmin(req, CAPS.TENANTS_VIEW);
+  if (!gate.ok) return gate.response;
 
   const snap = await adminDb.collection("tenants").orderBy("createdAt", "desc").limit(500).get();
 
@@ -27,7 +29,8 @@ export async function GET(req) {
 
 // PATCH /api/superadmin/tenants — set permanentPlan (or any safe field) on a tenant
 export async function PATCH(req) {
-  if (!await isSuperAdminVerified(req)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await requireAdmin(req, CAPS.TENANTS_EDIT);
+  if (!gate.ok) return gate.response;
 
   const body = await req.json();
   const { tenantId, permanentPlan, subscriptionStatus } = body;
@@ -47,10 +50,9 @@ export async function PATCH(req) {
 
   await adminDb.collection("tenants").doc(tenantId).update(update);
 
-  const ctx = await getSuperAdminCtx(req);
   await logAdminAction({
     action: "tenant.plan_change",
-    actor: ctx,
+    actor: gate.admin,
     target: { tenantId },
     details: update,
     req,

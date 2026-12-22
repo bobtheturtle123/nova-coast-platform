@@ -1,6 +1,7 @@
 import { adminDb } from "@/lib/firebase-admin";
 import { stripe } from "@/lib/stripe";
-import { isSuperAdminVerified } from "@/lib/superadmin";
+import { requireAdmin } from "@/lib/superadmin";
+import { CAPS } from "@/lib/adminRoles";
 import { getEffectivePlan } from "@/lib/plans";
 import { classifyPayment, reconciliationCsv } from "@/lib/reconcile";
 
@@ -21,8 +22,10 @@ export const maxDuration = 300;
 export async function GET(req) {
   const auth = req.headers.get("Authorization");
   const secretOk = process.env.ADMIN_SECRET && auth === `Bearer ${process.env.ADMIN_SECRET}`;
-  if (!secretOk && !(await isSuperAdminVerified(req))) {
-    return new Response("Unauthorized", { status: 401 });
+  if (!secretOk) {
+    // Owner-only: reconciliation is a reserved financial capability.
+    const gate = await requireAdmin(req, CAPS.FINANCE_RECONCILE);
+    if (!gate.ok) return gate.response;
   }
 
   const url    = new URL(req.url);

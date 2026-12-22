@@ -1,12 +1,14 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { isSuperAdminVerified, getSuperAdminCtx } from "@/lib/superadmin";
+import { requireAdmin } from "@/lib/superadmin";
+import { CAPS } from "@/lib/adminRoles";
 import { resolveRange } from "@/lib/dateRange";
 import { getCostConfig, saveCostConfig, computeCosts, PROVIDER_DEFS } from "@/lib/platformCosts";
 import { logAdminAction } from "@/lib/auditLog";
 
 // GET /api/superadmin/costs?range=30d — config + computed cost lines for the window.
 export async function GET(req) {
-  if (!(await isSuperAdminVerified(req))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await requireAdmin(req, CAPS.FINANCE_VIEW);
+  if (!gate.ok) return gate.response;
 
   const url = new URL(req.url);
   const range = resolveRange(url.searchParams.get("range"), {
@@ -51,8 +53,9 @@ export async function GET(req) {
 // PATCH /api/superadmin/costs — save the owner-configured cost model.
 // Body: { providers: {key:{monthlyFixed, perUnit}}, manual: [{id,label,monthlyAmount,note}] }
 export async function PATCH(req) {
-  const ctx = await getSuperAdminCtx(req);
-  if (!ctx || !(await isSuperAdminVerified(req))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await requireAdmin(req, CAPS.FINANCE_CONFIG_EDIT);
+  if (!gate.ok) return gate.response;
+  const ctx = gate.admin;
 
   try {
     const body = await req.json();

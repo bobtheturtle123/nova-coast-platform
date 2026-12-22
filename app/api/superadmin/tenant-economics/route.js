@@ -1,5 +1,6 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { isSuperAdminVerified, getSuperAdminCtx } from "@/lib/superadmin";
+import { requireAdmin } from "@/lib/superadmin";
+import { CAPS } from "@/lib/adminRoles";
 import { resolveRange } from "@/lib/dateRange";
 import { getEffectivePlan } from "@/lib/plans";
 import { tenantMrr, estimateBookingFeeUsd, amountCollectedUsd } from "@/lib/platformEconomics";
@@ -15,7 +16,8 @@ const BOOKING_SCAN_CAP = 8000;
 // are platform-wide counters not attributable per tenant → shown as unavailable
 // per tenant, never zeroed into the margin silently.
 export async function GET(req) {
-  if (!(await isSuperAdminVerified(req))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await requireAdmin(req, CAPS.FINANCE_VIEW);
+  if (!gate.ok) return gate.response;
 
   const url = new URL(req.url);
   const range = resolveRange(url.searchParams.get("range"), {
@@ -77,8 +79,7 @@ export async function GET(req) {
     }).sort((a, b) => (b.revenue || b.subscriptionRevenueRange || 0) - (a.revenue || a.subscriptionRevenueRange || 0));
 
     if (wantCsv) {
-      const ctx = await getSuperAdminCtx(req);
-      await logAdminAction({ action: "export.csv", actor: ctx, target: { report: "tenant-economics", range: range.key }, req });
+      await logAdminAction({ action: "export.csv", actor: gate.admin, target: { report: "tenant-economics", range: range.key }, req });
       const csv = toCsv(rows, [
         { key: "tenantId", label: "Tenant ID" },
         { key: "businessName", label: "Business" },

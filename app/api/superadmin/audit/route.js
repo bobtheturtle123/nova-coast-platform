@@ -1,4 +1,5 @@
-import { isSuperAdminVerified, getSuperAdminCtx } from "@/lib/superadmin";
+import { requireAdmin } from "@/lib/superadmin";
+import { CAPS } from "@/lib/adminRoles";
 import { resolveRange } from "@/lib/dateRange";
 import { listAuditLogs, logAdminAction } from "@/lib/auditLog";
 import { toCsv, csvResponse } from "@/lib/csv";
@@ -6,7 +7,8 @@ import { toCsv, csvResponse } from "@/lib/csv";
 // GET /api/superadmin/audit?range=30d[&action=&actor=&format=csv]
 // Administrative audit trail of privileged platform-admin actions.
 export async function GET(req) {
-  if (!(await isSuperAdminVerified(req))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await requireAdmin(req, CAPS.AUDIT_VIEW);
+  if (!gate.ok) return gate.response;
 
   const url = new URL(req.url);
   const range = resolveRange(url.searchParams.get("range"), {
@@ -39,8 +41,7 @@ export async function GET(req) {
   }));
 
   if (wantCsv) {
-    const ctx = await getSuperAdminCtx(req);
-    await logAdminAction({ action: "export.csv", actor: ctx, target: { report: "audit", range: range.key }, req });
+    await logAdminAction({ action: "export.csv", actor: gate.admin, target: { report: "audit", range: range.key }, req });
     return csvResponse(toCsv(rows, [
       { key: "at", label: "Time" }, { key: "action", label: "Action" },
       { key: "actorEmail", label: "Actor" }, { key: "actorUid", label: "Actor UID" },

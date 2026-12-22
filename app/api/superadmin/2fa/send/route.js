@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { adminDb } from "@/lib/firebase-admin";
-import { getSuperAdminCtx } from "@/lib/superadmin";
+import { resolveAdmin } from "@/lib/superadmin";
 import { Resend } from "resend";
 
 export const dynamic = "force-dynamic";
@@ -13,8 +13,9 @@ const hashCode = (code, uid) =>
 
 // Send a 6-digit verification code to the superadmin's email.
 export async function POST(req) {
-  const ctx = await getSuperAdminCtx(req);
+  const ctx = await resolveAdmin(req);
   if (!ctx) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (ctx.status !== "active") return Response.json({ error: "Your administrator access has been suspended." }, { status: 403 });
 
   const email = ctx.email;
   if (!email) return Response.json({ error: "No email on this account." }, { status: 400 });
@@ -29,8 +30,13 @@ export async function POST(req) {
 
   if (resend) {
     try {
+      // Use the same VERIFIED sending identity as every other email flow
+      // (lib/email.js): RESEND_FROM_EMAIL on the verified mail.kyoriaos.com
+      // subdomain. The old `RESEND_FROM`/noreply@kyoriaos.com root-domain
+      // sender was never a verified Resend identity, so sends were rejected.
+      const fromEmail = process.env.RESEND_FROM_EMAIL || "no-reply@mail.kyoriaos.com";
       await resend.emails.send({
-        from: process.env.RESEND_FROM || "KyoriaOS <noreply@kyoriaos.com>",
+        from: `KyoriaOS <${fromEmail}>`,
         to: email,
         subject: `Your KyoriaOS superadmin code: ${code}`,
         html:

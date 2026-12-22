@@ -1,5 +1,6 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { isSuperAdminVerified } from "@/lib/superadmin";
+import { requireAdmin } from "@/lib/superadmin";
+import { CAPS } from "@/lib/adminRoles";
 
 const ADMIN_SECRET = process.env.ADMIN_SECRET;
 
@@ -11,8 +12,9 @@ const ADMIN_SECRET = process.env.ADMIN_SECRET;
 export async function GET(req) {
   const auth = req.headers.get("Authorization");
   const secretOk = ADMIN_SECRET && auth === `Bearer ${ADMIN_SECRET}`;
-  if (!secretOk && !(await isSuperAdminVerified(req))) {
-    return new Response("Unauthorized", { status: 401 });
+  if (!secretOk) {
+    const gate = await requireAdmin(req, CAPS.FINANCE_VIEW);
+    if (!gate.ok) return gate.response;
   }
 
   const now       = new Date();
