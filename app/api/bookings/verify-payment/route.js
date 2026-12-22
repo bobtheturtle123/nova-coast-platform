@@ -2,9 +2,7 @@ import { stripe } from "@/lib/stripe";
 import { adminDb } from "@/lib/firebase-admin";
 import { rateLimit } from "@/lib/rateLimit";
 import { getTenantById, getTenantBySlug } from "@/lib/tenants";
-import { sendBookingCreatedNotifications } from "@/lib/email";
-import { sendAgentPortalEmail } from "@/lib/sendAgentPortal";
-import { sendBookingConfirmedSms } from "@/lib/sms";
+import { deliverBookingCreated } from "@/lib/bookingNotifications";
 import { logPaymentActivity } from "@/lib/activityLog";
 import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
 
@@ -154,26 +152,23 @@ export async function POST(req) {
     });
 
     if (type === "deposit") {
-      let shouldNotify = false;
       await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(bookingRef);
         if (!snap.exists || snap.data().depositPaid) return;
         tx.update(bookingRef, { depositPaid: true, status: "requested", stripeDepositIntentId: pi.id });
-        shouldNotify = true;
       });
       logPi("deposit");
-      if (shouldNotify) {
-        console.log(`[verify-payment] deposit confirmed bookingId=${bookingId}`);
-        _sendNotifications(tenantId, bookingId, { ...booking, depositPaid: true });
-        _sendReceipt(tenantId, { ...booking, id: bookingId }, "deposit", pi);
-      } else {
-        console.log(`[verify-payment] deposit already recorded bookingId=${bookingId}`);
-      }
+      // Notifications are gated by the independent claim guard (lib/notificationGuard),
+      // NOT the depositPaid flag, so a prior path (webhook/verify-session) that
+      // marked the booking paid but FAILED to send is recovered and retried here
+      // instead of being permanently suppressed (Q6/Q7). _sendReceipt dedups on
+      // the PaymentIntent id; logPi merges on the same key — both safe to re-run.
+      deliverBookingCreated({ tenantId, bookingRef, booking: { ...booking, depositPaid: true }, logPrefix: "verify-payment" });
+      _sendReceipt(tenantId, { ...booking, id: bookingId }, "deposit", pi);
       return Response.json({ ok: true, paidInFull: false });
     }
 
     if (type === "full") {
-      let shouldNotify = false;
       await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(bookingRef);
         if (!snap.exists || snap.data().paidInFull) return;
@@ -181,16 +176,11 @@ export async function POST(req) {
           depositPaid: true, balancePaid: true, paidInFull: true,
           remainingBalance: 0, status: "requested", stripeDepositIntentId: pi.id,
         });
-        shouldNotify = true;
       });
       logPi("full");
-      if (shouldNotify) {
-        console.log(`[verify-payment] full payment confirmed bookingId=${bookingId}`);
-        _sendNotifications(tenantId, bookingId, { ...booking, depositPaid: true, paidInFull: true });
-        _sendReceipt(tenantId, { ...booking, id: bookingId }, "full", pi);
-      } else {
-        console.log(`[verify-payment] full payment already recorded bookingId=${bookingId}`);
-      }
+      // See the deposit block: notifications are claim-guarded, not flag-gated.
+      deliverBookingCreated({ tenantId, bookingRef, booking: { ...booking, depositPaid: true, paidInFull: true }, logPrefix: "verify-payment" });
+      _sendReceipt(tenantId, { ...booking, id: bookingId }, "full", pi);
       return Response.json({ ok: true, paidInFull: true });
     }
 
@@ -267,27 +257,9 @@ function _sendReceipt(tenantId, booking, type, pi) {
   ).catch((e) => console.error("[verify-payment] receipt send failed (non-fatal):", e?.message || e));
 }
 
-// Fire notifications best-effort. The Stripe webhook may have already sent them;
-// idempotency is handled by checking depositPaid before calling this.
-async function _sendNotifications(tenantId, bookingId, booking) {
-  try {
-    const tenant = await getTenantById(tenantId);
-    if (!tenant) return;
-    console.log(`[verify-payment] sending notifications for bookingId=${bookingId}`);
-    await sendBookingCreatedNotifications({
-      booking,
-      tenant,
-      adminEmail: tenant.email || null,
-    });
-    sendAgentPortalEmail({ tenantId, booking, tenant, reason: "booking" })
-      .catch((e) => console.error("[verify-payment] agent portal email FAILED:", e?.message || e));
-    sendBookingConfirmedSms({ booking, tenant })
-      .then(() => console.log(`[verify-payment] SMS fired for bookingId=${bookingId}`))
-      .catch((e) => console.error("[verify-payment] SMS FAILED:", e?.message || e));
-  } catch (e) {
-    console.error("[verify-payment] _sendNotifications error (non-fatal):", e?.message || e);
-  }
-}
+// (Booking-created notifications are delivered via the shared, claim-guarded
+// deliverBookingCreated() in lib/bookingNotifications — see the deposit/full
+// handlers above.)
 
 // Notify the tenant that a client/agent paid their balance. (The activity-log
 // entry is written by logPi("balance") with an idempotent key — no keyless

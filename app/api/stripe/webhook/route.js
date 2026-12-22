@@ -2,10 +2,9 @@ import { stripe, ADDON_PRICE_IDS } from "@/lib/stripe";
 import { adminDb } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { getTenantById } from "@/lib/tenants";
-import { sendBookingCreatedNotifications } from "@/lib/email";
 import { notifyTenant } from "@/lib/notify";
-import { sendAgentPortalEmail } from "@/lib/sendAgentPortal";
 import { sendBookingConfirmedSms } from "@/lib/sms";
+import { deliverBookingCreated } from "@/lib/bookingNotifications";
 import { getTenantByStripeCustomerId, triggerReferralReward, applyPendingReferralCredits } from "@/lib/referral";
 import { logPaymentActivity } from "@/lib/activityLog";
 
@@ -424,10 +423,14 @@ export async function POST(req) {
             try {
               const tenant = await getTenantById(tenantId);
               if (tenant) {
-                await withTimeout(sendBookingCreatedNotifications({
+                // Claim-guarded + normalized booking-created bundle (client +
+                // owner email, agent-portal email, SMS). Shared across all paid
+                // paths so a failed send here is retryable by verify-payment /
+                // verify-session instead of being silently suppressed (Q6/Q7).
+                await withTimeout(deliverBookingCreated({
+                  tenantId, bookingRef,
                   booking: { ...booking, depositPaid: true },
-                  tenant,
-                  adminEmail: tenant.email || null,
+                  logPrefix: "stripe/webhook", tenant,
                 }));
                 // In-app dashboard bell notification for the owner/team.
                 notifyTenant(tenantId, {
@@ -436,11 +439,6 @@ export async function POST(req) {
                   body: `${booking.clientName || "A client"} — ${booking.fullAddress || booking.address || "new property"}`,
                   link: `/dashboard/bookings/${bookingId}`,
                 }).catch(() => {});
-                sendAgentPortalEmail({ tenantId, booking, tenant, reason: "booking" })
-                  .catch((e) => console.error("[stripe/webhook] agent portal FAILED:", e?.message || e));
-                sendBookingConfirmedSms({ booking, tenant })
-                  .then(() => console.log(`[stripe/webhook] SMS sent for bookingId=${bookingId}`))
-                  .catch((e) => console.error("[stripe/webhook] SMS FAILED:", e?.message || e));
                 import("@/lib/notifyTeam").then((m) => m.notifyTeamOfNewBooking(tenantId, { ...booking, depositPaid: true }, tenant)).catch(() => {});
                 try {
                   const { dispatchZapier, bookingWebhookData } = await import("@/lib/zapier");
@@ -485,10 +483,11 @@ export async function POST(req) {
             try {
               const tenant = await getTenantById(tenantId);
               if (tenant) {
-                await withTimeout(sendBookingCreatedNotifications({
-                  booking: { ...booking, depositPaid: true },
-                  tenant,
-                  adminEmail: tenant.email || null,
+                // Claim-guarded + normalized booking-created bundle (see deposit).
+                await withTimeout(deliverBookingCreated({
+                  tenantId, bookingRef,
+                  booking: { ...booking, depositPaid: true, paidInFull: true },
+                  logPrefix: "stripe/webhook", tenant,
                 }));
                 // In-app dashboard bell notification for the owner/team.
                 notifyTenant(tenantId, {
@@ -497,11 +496,6 @@ export async function POST(req) {
                   body: `${booking.clientName || "A client"} — ${booking.fullAddress || booking.address || "new property"}`,
                   link: `/dashboard/bookings/${bookingId}`,
                 }).catch(() => {});
-                sendAgentPortalEmail({ tenantId, booking, tenant, reason: "booking" })
-                  .catch((e) => console.error("[stripe/webhook] agent portal FAILED:", e?.message || e));
-                sendBookingConfirmedSms({ booking, tenant })
-                  .then(() => console.log(`[stripe/webhook] SMS sent for bookingId=${bookingId}`))
-                  .catch((e) => console.error("[stripe/webhook] SMS FAILED:", e?.message || e));
                 import("@/lib/notifyTeam").then((m) => m.notifyTeamOfNewBooking(tenantId, { ...booking, depositPaid: true }, tenant)).catch(() => {});
               }
             } catch (e) { console.error("[stripe/webhook] full payment notification FAILED:", e?.message || e); }
@@ -775,13 +769,12 @@ export async function POST(req) {
             try {
               const tenant = await getTenantById(tenantId);
               if (tenant) {
-                await withTimeout(sendBookingCreatedNotifications({
+                // Claim-guarded + normalized booking-created bundle (see above).
+                await withTimeout(deliverBookingCreated({
+                  tenantId, bookingRef,
                   booking: { ...booking, depositPaid: true },
-                  tenant,
-                  adminEmail: tenant.email || null,
+                  logPrefix: "stripe/webhook", tenant,
                 }));
-                sendAgentPortalEmail({ tenantId, booking, tenant, reason: "booking" }).catch(() => {});
-                sendBookingConfirmedSms({ booking, tenant }).catch(() => {});
               }
             } catch (e) { console.error("[stripe/webhook] deposit notification FAILED:", e); }
             await sendReceiptBestEffort({
