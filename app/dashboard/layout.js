@@ -169,6 +169,7 @@ export default function DashboardLayout({ children }) {
   const [subscriptionLapsed, setSubscriptionLapsed] = useState(false);
   const [deactivated,        setDeactivated]        = useState(false);
   const [reactivating,       setReactivating]       = useState(false);
+  const [isPlatformAdmin,    setIsPlatformAdmin]    = useState(false);
 
   const hadRealUser   = useRef(false);
   const resumeTried   = useRef(false);
@@ -319,6 +320,22 @@ export default function DashboardLayout({ children }) {
     );
   }, [user, userRole, pathname]);
 
+  // Determine whether this user is an authorized PLATFORM super-admin, via a
+  // SERVER call (/api/superadmin/me runs the full email-allowlist OR role+UID
+  // model) — never a client-side email comparison. Only then do we reveal the
+  // Super Admin switch link. Skipped in demo.
+  useEffect(() => {
+    if (!user || isDemo()) { setIsPlatformAdmin(false); return; }
+    let alive = true;
+    user.getIdToken().then((tok) =>
+      fetch("/api/superadmin/me", { headers: { Authorization: `Bearer ${tok}` } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (alive) setIsPlatformAdmin(!!d?.authorized); })
+        .catch(() => { if (alive) setIsPlatformAdmin(false); })
+    );
+    return () => { alive = false; };
+  }, [user]);
+
   // Re-fetch revision badge whenever the user navigates — clears stale counts after viewing
   useEffect(() => {
     if (!user) return;
@@ -440,6 +457,25 @@ export default function DashboardLayout({ children }) {
           );
         })}
       </nav>
+
+      {/* Super Admin switch — platform owner only (server-verified). Switches
+          from this Nova Coast tenant dashboard to platform management. */}
+      {isPlatformAdmin && (
+        <Link
+          href="/superadmin"
+          onClick={() => setSidebarOpen(false)}
+          className="mx-3 mb-2 flex items-center gap-2 px-3 py-2 rounded-md text-[12.5px] font-semibold text-white transition-opacity hover:opacity-90"
+          style={{ background: "#3486cf" }}
+        >
+          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9" className="flex-shrink-0">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l7 4v5c0 4.418-3.134 7.582-7 9-3.866-1.418-7-4.582-7-9V7l7-4z" />
+          </svg>
+          <span className="flex-1">Super Admin</span>
+          <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" className="flex-shrink-0 opacity-70">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </Link>
+      )}
 
       {/* Upgrade CTA — hidden on top-tier plan */}
       {(() => {

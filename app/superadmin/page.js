@@ -1,53 +1,78 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { auth } from "@/lib/firebase";
+import { useState } from "react";
 import Link from "next/link";
+import { useAuthedData, PageHeader, Spinner, BasisBadge, fmtUsd, fmtNum, fmtBytes } from "./_ui";
+
+function Stat({ label, value, sub, badge }) {
+  return (
+    <div className="bg-white rounded-sm border border-gray-200 p-5">
+      <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">{label}</p>
+      <p className="text-2xl font-bold font-display text-[#3486cf]">{value}</p>
+      <div className="flex items-center gap-2 mt-1">
+        {sub && <p className="text-xs text-gray-400">{sub}</p>}
+        {badge && <BasisBadge basis={badge} />}
+      </div>
+    </div>
+  );
+}
 
 export default function SuperadminDashboard() {
-  const [stats,   setStats]   = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    auth.currentUser?.getIdToken().then(async (token) => {
-      const res = await fetch("/api/superadmin/stats", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) setStats(await res.json());
-      setLoading(false);
-    });
-  }, []);
+  const [range, setRange] = useState("30d");
+  const { data, loading, error } = useAuthedData(() => `/api/superadmin/overview?range=${range}`, [range]);
 
   return (
     <div className="p-8">
-      <h1 className="font-display text-2xl text-[#3486cf] mb-2">Platform Overview</h1>
-      <p className="text-gray-500 text-sm mb-8">KyoriaOS platform metrics.</p>
+      <PageHeader title="Platform Overview" subtitle="KyoriaOS business KPIs" range={range} onRange={setRange} />
 
-      {loading ? (
-        <div className="flex justify-center py-16">
-          <div className="w-5 h-5 border-2 border-[#3486cf]/30 border-t-[#3486cf] rounded-full animate-spin" />
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[
-            { label: "Total Accounts",  value: stats?.totalTenants ?? 0 },
-            { label: "Active (Trialing or Paid)", value: stats?.activeTenants ?? 0 },
-            { label: "Total Bookings",  value: stats?.totalBookings ?? 0 },
-            { label: "MRR",             value: `$${(stats?.mrr ?? 0).toLocaleString()}` },
-          ].map((s) => (
-            <div key={s.label} className="bg-white rounded-sm border border-gray-200 p-5">
-              <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">{s.label}</p>
-              <p className="text-2xl font-bold font-display text-[#3486cf]">{s.value}</p>
+      {error && <div className="mb-4 p-3 rounded-sm bg-red-50 border border-red-200 text-sm text-red-700">{error}</div>}
+      {loading ? <Spinner /> : data && (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+            <Stat label="Total Accounts" value={fmtNum(data.accounts.total)}
+              sub={`${data.accounts.active} active · ${data.accounts.trialing} trial`} />
+            <Stat label="MRR" value={fmtUsd(data.revenue.mrr)}
+              sub={data.revenue.trialingPipeline ? `+${fmtUsd(data.revenue.trialingPipeline)} trial pipeline` : null} />
+            <Stat label={`Fee Revenue (${data.range.label})`} value={fmtUsd(data.revenue.feeRevenue)} badge={data.revenue.feeRevenueBasis} />
+            <Stat label={`Bookings (${data.range.label})`} value={fmtNum(data.bookings.inRange)}
+              sub={data.bookings.gmvCollected != null ? `${fmtUsd(data.bookings.gmvCollected)} collected` : null} />
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+            <Stat label={`Operating Costs (${data.range.label})`} value={fmtUsd(data.costs.totalKnownUsd)}
+              sub={data.costs.hasUnavailable ? "excludes unconfigured" : "all configured"} badge={data.costs.hasUnavailable ? "estimated" : undefined} />
+            <Stat label={`Contribution Margin (${data.range.label})`} value={fmtUsd(data.margin.contributionMargin)} badge={data.margin.basis} />
+            <Stat label="Storage Used" value={fmtBytes(data.storage.totalBytes)} />
+            <Stat label={`Emails / SMS (${data.range.label})`} value={`${fmtNum(data.usage.emailsSent)} / ${fmtNum(data.usage.smsSent)}`} badge={data.usage.basis} />
+          </div>
+
+          {data.margin.note && (
+            <p className="text-xs text-gray-400 mb-6 italic">{data.margin.note}</p>
+          )}
+          {data.bookings.scanTruncated && (
+            <p className="text-xs text-amber-600 mb-6">Booking scan hit its cap — totals may be partial for this range.</p>
+          )}
+
+          <div className="bg-white rounded-sm border border-gray-200 p-5 mb-6">
+            <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">Accounts by plan</p>
+            <div className="flex flex-wrap gap-4">
+              {Object.keys(data.accounts.byPlan || {}).length === 0 && <span className="text-sm text-gray-400">No paid accounts.</span>}
+              {Object.entries(data.accounts.byPlan || {}).map(([plan, amt]) => (
+                <div key={plan} className="text-sm">
+                  <span className="capitalize text-gray-600">{plan}</span>
+                  <span className="ml-2 font-semibold text-[#3486cf]">{fmtUsd(amt)}/mo</span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      )}
+          </div>
 
-      <div className="mt-8">
-        <Link href="/superadmin/tenants" className="btn-primary px-6 py-2 text-sm inline-block">
-          View All Accounts →
-        </Link>
-      </div>
+          <div className="flex flex-wrap gap-3">
+            <Link href="/superadmin/tenants" className="btn-primary px-6 py-2 text-sm inline-block">View Accounts →</Link>
+            <Link href="/superadmin/economics" className="px-6 py-2 text-sm inline-block border border-gray-200 rounded-sm hover:border-[#3486cf]/40">Tenant Economics →</Link>
+            <Link href="/superadmin/costs" className="px-6 py-2 text-sm inline-block border border-gray-200 rounded-sm hover:border-[#3486cf]/40">Operating Costs →</Link>
+          </div>
+        </>
+      )}
     </div>
   );
 }
