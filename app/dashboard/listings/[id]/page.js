@@ -4244,8 +4244,8 @@ if (loading) return (
                         try {
                           const token = await auth.currentUser?.getIdToken();
                           const h = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-                          const r = await fetch(`/api/dashboard/bookings/${id}/notify-reschedule`, { method: "POST", headers: h });
-                          if (r.ok) toast(`Customer notified of the new date & time.${feeMsg}${gcalWarn}`); else toast("Rescheduled (notification could not be sent).", "error");
+                          const r = await fetch(`/api/dashboard/bookings/${id}/notify-reschedule`, { method: "POST", headers: h, body: JSON.stringify({ initial: isSettingPrimary }) });
+                          if (r.ok) toast(`Customer notified of the ${isSettingPrimary ? "scheduled" : "new"} date & time.${feeMsg}${gcalWarn}`); else toast("Saved (notification could not be sent).", "error");
                         } catch { toast("Rescheduled (notification could not be sent).", "error"); }
                       } else {
                         toast(`${isSettingPrimary ? "Appointment set." : isAdd ? "Appointment added." : "Rescheduled."}${feeMsg}${gcalWarn}`);
