@@ -11,6 +11,9 @@ import {
 } from "@/lib/retention";
 import { MAX_INLINE_TRANSCODE_BYTES } from "@/lib/videoTranscode";
 import { PLANS } from "@/lib/plans";
+import { scanTenantR2, tenantR2Prefixes, r2Configured } from "@/lib/r2";
+import { R2_UPCOMING_USD_PER_GB_MONTH } from "@/lib/storage";
+import { allAddonMargins, PROPOSED_PLAN_ALLOWANCE_BYTES, STORAGE_ADDON_TIERS } from "@/lib/storageAddons";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -34,12 +37,21 @@ const PLAN_MIX = { solo: 0.40, studio: 0.35, pro: 0.20, scale: 0.05 };
 // the full-res file held for the 1-year window; "web" is the optimized image /
 // 1080p version kept long-term.
 const PER_LISTING_GB = {
-  light: { original: 0.8, web: 0.17 }, // typical real estate shoot, modest video
-  heavy: { original: 8.0, web: 0.26 }, // 4K / drone, video-heavy listings
+  light:      { original: 0.8, web: 0.17 }, // typical real estate shoot, modest video
+  heavy:      { original: 8.0, web: 0.26 }, // 4K / drone, video-heavy listings
+  photoHeavy: { original: 2.2, web: 0.30 }, // many high-res stills, little/no video
+  videoHeavy: { original: 12.0, web: 0.35 }, // multiple 4K walkthroughs per listing
+  luxury:     { original: 18.0, web: 0.45 }, // drone + 4K video + large photo sets
 };
 
 // Listing-cap utilization per scenario.
-const UTIL = { typical: 0.5, heavy: 1.0 };
+const UTIL = { typical: 0.5, heavy: 1.0, photoHeavy: 0.75, videoHeavy: 0.75, luxury: 1.0 };
+
+// Which media profile each named scenario draws from.
+const SCENARIO_PROFILE = {
+  typical: "light", heavy: "heavy",
+  photoHeavy: "photoHeavy", videoHeavy: "videoHeavy", luxury: "luxury",
+};
 
 // Storage % of revenue → health verdict.
 function marginVerdict(ratio) {
@@ -53,8 +65,8 @@ function marginVerdict(ratio) {
 // accumulate, modeled here at ~2 years of retention for a mature account.
 function perSubscriberGB(plan, scenario) {
   const cap = PLANS[plan]?.activeListings || 0;
-  const listings = cap * UTIL[scenario];
-  const profile = scenario === "heavy" ? PER_LISTING_GB.heavy : PER_LISTING_GB.light;
+  const listings = cap * (UTIL[scenario] ?? UTIL.typical);
+  const profile = PER_LISTING_GB[SCENARIO_PROFILE[scenario] || "light"];
   return listings * (profile.original + profile.web * 2);
 }
 
@@ -94,13 +106,22 @@ function buildProjections(perGbRate) {
       planCaps:   Object.fromEntries(Object.keys(PLAN_MIX).map((p) => [p, PLANS[p]?.activeListings ?? null])),
       perGbMonthUsd: perGbRate,
       blendedMrrPerSub: +blendedMrr.toFixed(2),
-      typical: { utilization: UTIL.typical, perListingGB: PER_LISTING_GB.light,
+      typical:    { utilization: UTIL.typical,    perListingGB: PER_LISTING_GB.light,
         note: "≈50% of listing limits, mostly light listings." },
-      heavy:   { utilization: UTIL.heavy, perListingGB: PER_LISTING_GB.heavy,
+      heavy:      { utilization: UTIL.heavy,      perListingGB: PER_LISTING_GB.heavy,
         note: "Near listing limits, video-heavy listings." },
+      photoHeavy: { utilization: UTIL.photoHeavy, perListingGB: PER_LISTING_GB.photoHeavy,
+        note: "High-res photo-led listings, little or no video." },
+      videoHeavy: { utilization: UTIL.videoHeavy, perListingGB: PER_LISTING_GB.videoHeavy,
+        note: "Multiple 4K walkthroughs per listing." },
+      luxury:     { utilization: UTIL.luxury,     perListingGB: PER_LISTING_GB.luxury,
+        note: "Drone + 4K video + large photo sets near listing limits." },
     },
-    typical: scenario("typical"),
-    heavy:   scenario("heavy"),
+    typical:    scenario("typical"),
+    heavy:      scenario("heavy"),
+    photoHeavy: scenario("photoHeavy"),
+    videoHeavy: scenario("videoHeavy"),
+    luxury:     scenario("luxury"),
   };
 }
 
@@ -233,7 +254,11 @@ export async function GET(req) {
     const scannedTotal = byType.photoOriginal + byType.webImage + byType.videoOriginal +
       byType.webVideo + byType.floorPlan + byType.document + byType.preparedZip;
     const usedBytes = Math.max(counterTotal, scannedTotal);
-    byType.other = Math.max(0, usedBytes - scannedTotal); // reconcile untracked bytes
+    const otherBytes = Math.max(0, usedBytes - scannedTotal); // reconcile untracked bytes
+    byType.other = otherBytes;
+    // Bytes the gallery-media scan could attribute to R2's galleries/ prefix
+    // (everything except prepared ZIPs, which live under gallery-zips/).
+    const scannedMediaBytes = scannedTotal - byType.preparedZip;
 
     const eligibleBytes = eligiblePhotoBytes + eligibleVideoBytes;
     const afterCleanupBytes = Math.max(0, usedBytes - eligibleBytes);
@@ -266,6 +291,12 @@ export async function GET(req) {
       costAfter: +costAfter.toFixed(2),
       oversizedBytes, oversized: fmtBytes(oversizedBytes),
       action,
+      otherBytes, other: fmtBytes(otherBytes),
+      scannedMediaBytes,
+      // Explains the "Other" bucket (counter − attributed scan) without needing R2.
+      otherNote: otherBytes > 0
+        ? "Counter bytes the gallery-media scan did not attribute (watermarked previews, orphaned objects from deleted galleries, or counter-only entries). Run ?r2=1 for the R2 prefix split."
+        : null,
       byType: Object.fromEntries(Object.entries(byType).map(([k, v]) => [k, { bytes: v, pretty: fmtBytes(v) }])),
     });
   }
@@ -279,8 +310,18 @@ export async function GET(req) {
   try {
     const runSnap = await adminDb.collection("retentionRuns").orderBy("at", "desc").limit(25).get();
     const runs = runSnap.docs.map((d) => d.data());
+    // Firestore Timestamps must be converted to ISO strings; passing a raw
+    // Timestamp object to the page's `new Date(run.at)` yields "Invalid Date".
+    const toIso = (v) => {
+      if (!v) return null;
+      if (typeof v === "string") return v;
+      if (typeof v.toDate === "function") { try { return v.toDate().toISOString(); } catch { return null; } }
+      if (typeof v.seconds === "number") return new Date(v.seconds * 1000).toISOString();
+      const d = new Date(v);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    };
     const norm = (r) => r && ({
-      mode: r.mode, at: r.at,
+      mode: r.mode, at: toIso(r.at),
       eligibleFiles: r.eligibleFiles || 0, eligible: fmtBytes(r.eligibleBytes || 0),
       removedFiles: r.removedFiles || 0, removed: fmtBytes(r.removedBytes || 0),
       videosSkippedLarge: r.videosSkippedLarge || 0, errors: r.errors || 0,
@@ -289,6 +330,77 @@ export async function GET(req) {
     lastDryRun  = norm(runs.find((r) => r.mode === "DRY_RUN"));
     lastExecute = norm(runs.find((r) => r.mode === "EXECUTE"));
   } catch { /* single-field index auto-created; ignore if missing */ }
+
+  // ── Optional read-only R2 prefix diagnostic ────────────────────────────────
+  // Attributes each tenant's "Other" gap to real R2 object prefixes. READ-ONLY:
+  // it only lists objects (ListObjectsV2) and never writes or deletes anything.
+  // Gated behind ?r2=1 (all tenants) or ?r2=<tenantId> (one) because listing is
+  // slow at scale and R2 creds are only present on the preview deployment.
+  let r2Diag = null;
+  const r2Param = new URL(req.url).searchParams.get("r2");
+  if (r2Param) {
+    if (!r2Configured()) {
+      r2Diag = { available: false, reason: "R2 not configured in this environment." };
+    } else {
+      const targets = r2Param === "1"
+        ? tenants
+        : tenants.filter((t) => t.tenantId === r2Param);
+      const perTenant = [];
+      const totals = { galleries: 0, previews: 0, zips: 0, orphaned: 0, unaccounted: 0, objects: 0 };
+      let scanned = 0, errors = 0;
+      for (const t of targets) {
+        const pfx = tenantR2Prefixes(t.tenantId);
+        const [galPfx, prevPfx, zipPfx] = pfx;
+        try {
+          const scan = await scanTenantR2(t.tenantId);
+          const galBytes  = scan.byPrefix[galPfx]?.bytes || 0;
+          const prevBytes = scan.byPrefix[prevPfx]?.bytes || 0;
+          const zipBytes  = scan.byPrefix[zipPfx]?.bytes || 0;
+          // Objects in galleries/ beyond what the Firestore media scan attributed
+          // are orphans from galleries deleted in Firestore but left in R2.
+          const orphaned = Math.max(0, galBytes - (t.scannedMediaBytes || 0));
+          // Anything the counter claims beyond what R2 actually holds (or vice
+          // versa) that the above categories don't explain.
+          const r2Total = scan.totalBytes;
+          const unaccounted = Math.max(0, t.usedBytes - r2Total);
+          totals.galleries += galBytes; totals.previews += prevBytes; totals.zips += zipBytes;
+          totals.orphaned += orphaned; totals.unaccounted += unaccounted; totals.objects += scan.objectCount;
+          scanned += 1;
+          perTenant.push({
+            tenantId: t.tenantId, name: t.name,
+            counterBytes: t.usedBytes, counter: fmtBytes(t.usedBytes),
+            r2TotalBytes: r2Total, r2Total: fmtBytes(r2Total),
+            objects: scan.objectCount,
+            galleriesBytes: galBytes, galleries: fmtBytes(galBytes),
+            previewsBytes: prevBytes, previews: fmtBytes(prevBytes),
+            zipsBytes: zipBytes, zips: fmtBytes(zipBytes),
+            orphanedBytes: orphaned, orphaned: fmtBytes(orphaned),
+            unaccountedBytes: unaccounted, unaccounted: fmtBytes(unaccounted),
+          });
+        } catch (e) {
+          errors += 1;
+          perTenant.push({ tenantId: t.tenantId, name: t.name, error: String(e?.message || e) });
+        }
+      }
+      perTenant.sort((a, b) => (b.r2TotalBytes || 0) - (a.r2TotalBytes || 0));
+      r2Diag = {
+        available: true,
+        scope: r2Param === "1" ? "all" : r2Param,
+        scannedTenants: scanned, errors,
+        totals: {
+          ...Object.fromEntries(
+            ["galleries", "previews", "zips", "orphaned", "unaccounted"].map((k) => [k, { bytes: totals[k], pretty: fmtBytes(totals[k]) }]),
+          ),
+          objects: totals.objects,
+        },
+        note:
+          "Read-only ListObjectsV2 across each tenant's galleries/ previews/ gallery-zips/ prefixes. " +
+          "'previews' and 'orphaned' are the usual contents of the 'Other' bucket; 'unaccounted' is counter " +
+          "bytes R2 no longer holds. Nothing was modified or deleted.",
+        tenants: perTenant,
+      };
+    }
+  }
 
   // Platform totals.
   const platformCostNow   = monthlyStorageCostUsd(platformBytes);
@@ -323,6 +435,23 @@ export async function GET(req) {
       byType: Object.fromEntries(Object.entries(platformByType).map(([k, v]) => [k, { bytes: v, pretty: fmtBytes(v) }])),
     },
     projections: buildProjections(R2_STORAGE_USD_PER_GB_MONTH),
+    // Forward-looking scenario at the upcoming R2 rate. Clearly separate from
+    // actuals: no reported cost figure above uses this rate.
+    projectionsUpcoming: {
+      perGbMonthUsd: R2_UPCOMING_USD_PER_GB_MONTH,
+      note: "Scenario only — models the upcoming R2 rate. Actual cost figures stay at the current rate.",
+      ...buildProjections(R2_UPCOMING_USD_PER_GB_MONTH),
+    },
+    storageAddons: {
+      note: "Proposed definitions only — not enforced. The flat 10 TB cap is unchanged.",
+      proposedPlanAllowanceBytes: PROPOSED_PLAN_ALLOWANCE_BYTES,
+      proposedPlanAllowance: Object.fromEntries(
+        Object.entries(PROPOSED_PLAN_ALLOWANCE_BYTES).map(([p, b]) => [p, fmtBytes(b)]),
+      ),
+      tiers: STORAGE_ADDON_TIERS.map((t) => ({ ...t, pretty: fmtBytes(t.bytes) })),
+      margins: allAddonMargins(),
+    },
+    r2Diagnostic: r2Diag,
     tenants,
     oversizedVideos,
     topFiles: largestFiles.slice(0, 20).map((f) => ({ ...f, size: fmtBytes(f.sizeBytes) })),

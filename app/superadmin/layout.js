@@ -15,6 +15,7 @@ const NAV = [
   { href: "/superadmin",               label: "Overview",         icon: "⬛", cap: "finance.view" },
   { href: "/superadmin/accounts",      label: "Accounts",         icon: "🏢", cap: "tenants.view" },
   { href: "/superadmin/tenants",       label: "Account Plans",    icon: "🧾", cap: "tenants.view" },
+  { href: "/superadmin/billing",       label: "Billing",          icon: "💳", cap: "finance.view" },
   { href: "/superadmin/economics",     label: "Tenant Economics", icon: "📊", cap: "finance.view" },
   { href: "/superadmin/costs",         label: "Operating Costs",  icon: "💸", cap: "finance.view" },
   { href: "/superadmin/usage",         label: "Usage",            icon: "📈", cap: "usage.view" },

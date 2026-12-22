@@ -38,7 +38,7 @@ export async function GET(req) {
     const trialing = tenants.filter((t) => t.subscriptionStatus === "trialing").length;
     const past_due = tenants.filter((t) => t.subscriptionStatus === "past_due").length;
     const canceled = tenants.filter((t) => t.subscriptionStatus === "canceled").length;
-    const { mrr, trialingPipeline, byPlan } = aggregateMrr(tenants);
+    const { mrr, trialingPipeline, byPlan, excludedMrr, excludedCount } = aggregateMrr(tenants);
 
     // ── Bookings in range (collection-group across all tenants) ───────────────
     let bookingsInRange = 0, gmvCollected = 0, feeRevenue = 0, scanTruncated = false;
@@ -95,6 +95,9 @@ export async function GET(req) {
       accounts: { total: tenants.length, active, trialing, past_due, canceled, byPlan },
       revenue: {
         mrr,
+        mrrBasis: "estimated",            // plan-based; see /billing for Stripe-verified actuals
+        excludedMrr,                      // active subs excluded as non-paying (internal/test/demo/complimentary)
+        excludedCount,
         trialingPipeline,
         subscriptionRevenueRange,
         feeRevenue,                       // estimated; null if scan failed
