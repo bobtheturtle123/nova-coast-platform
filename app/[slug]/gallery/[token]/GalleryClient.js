@@ -1295,25 +1295,59 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
 
         {/* ── Agent portal signup callout (bottom, optional upsell) ───────── */}
         {showSignupCallout && activeTab === "all" && (
-          <div className="rounded-2xl border border-gray-200 bg-white px-5 py-5 text-center">
-            <p className="font-semibold text-gray-900 mb-1">
-              {requireAgentPortal ? "Ready to download?" : "Keep this gallery at your fingertips"}
-            </p>
-            <p className="text-sm text-gray-500 mb-4">
-              {requireAgentPortal
-                ? "Create your free agent account to download full-resolution files for this listing."
-                : "Sign up for a free agent portal to revisit this gallery, get social captions, a QR code, and more."}
-            </p>
-            <a href={`/${slug}/agent/register?returnTo=/${slug}/gallery/${token}`}
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold text-white transition-opacity hover:opacity-90"
-              style={{ background: primary }}>
-              {requireAgentPortal ? "Create Account →" : "Sign Up Free →"}
-            </a>
-            <p className="text-xs text-gray-400 mt-3">
-              Already have an account?{" "}
-              <a href={`/${slug}/agent/login?returnTo=/${slug}/gallery/${token}`} className="hover:underline" style={{ color: primary }}>Sign in</a>
-            </p>
-          </div>
+          requireAgentPortal ? (
+            <div className="rounded-2xl border border-gray-200 bg-white px-5 py-5 text-center">
+              <p className="font-semibold text-gray-900 mb-1">Ready to download?</p>
+              <p className="text-sm text-gray-500 mb-4">
+                Create your free agent account to download full-resolution files for this listing.
+              </p>
+              <a href={`/${slug}/agent/register?returnTo=/${slug}/gallery/${token}`}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                style={{ background: primary }}>
+                Create Account →
+              </a>
+              <p className="text-xs text-gray-400 mt-3">
+                Already have an account?{" "}
+                <a href={`/${slug}/agent/login?returnTo=/${slug}/gallery/${token}`} className="hover:underline" style={{ color: primary }}>Sign in</a>
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-gray-200 bg-white px-5 py-6">
+              <p className="font-semibold text-gray-900 mb-1 text-center">Keep every shoot in one place</p>
+              <p className="text-sm text-gray-500 mb-5 text-center">
+                A free agent portal keeps all your listings, media, and marketing assets together — ready whenever you need them.
+              </p>
+              {/* Real shortcuts: each lands the agent on that feature after a quick free sign-up */}
+              <div className="grid sm:grid-cols-2 gap-2.5 mb-5 max-w-xl mx-auto">
+                {[
+                  { label: "All your shoots & galleries", desc: "Every listing in one library", to: `/${slug}/agent/listings` },
+                  { label: "Property brochures & flyers", desc: "Branded print assets per listing", to: `/${slug}/agent` },
+                  { label: "Branded property websites", desc: "A shareable single-property site", to: `/${slug}/agent/listings` },
+                  { label: "Downloads & revision requests", desc: "Grab files, flag edits anytime", to: `/${slug}/gallery/${token}` },
+                ].map((b) => (
+                  <a key={b.label} href={`/${slug}/agent/register?returnTo=${encodeURIComponent(b.to)}`}
+                    className="flex items-start gap-2.5 rounded-xl border border-gray-100 bg-gray-50/60 px-3.5 py-3 text-left transition-colors hover:border-gray-200 hover:bg-gray-50">
+                    <span className="mt-0.5 text-sm" style={{ color: primary }}>→</span>
+                    <span>
+                      <span className="block text-sm font-semibold text-gray-900">{b.label}</span>
+                      <span className="block text-xs text-gray-500">{b.desc}</span>
+                    </span>
+                  </a>
+                ))}
+              </div>
+              <div className="text-center">
+                <a href={`/${slug}/agent/register?returnTo=/${slug}/gallery/${token}`}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                  style={{ background: primary }}>
+                  Create your free portal →
+                </a>
+                <p className="text-xs text-gray-400 mt-3">
+                  Already have an account?{" "}
+                  <a href={`/${slug}/agent/login?returnTo=/${slug}/gallery/${token}`} className="hover:underline" style={{ color: primary }}>Sign in</a>
+                </p>
+              </div>
+            </div>
+          )
         )}
 
       </main>
