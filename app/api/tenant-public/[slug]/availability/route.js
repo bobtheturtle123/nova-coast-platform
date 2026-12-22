@@ -31,7 +31,14 @@ export async function GET(req, { params }) {
   const workingDays = avail.businessHours?.days  || ["mon","tue","wed","thu","fri"];
   const intervalMin = Number(avail.intervalMinutes) || 30;
   const defaultDurationMin = Number(avail.defaultDuration) || 120;
-  const bufferMin   = Number(avail.bufferMinutes)   || 30;
+  // Buffers are stored as two independent values: a "before shoot" gap and an
+  // "after shoot" gap (settings → Availability). Honour each as labelled.
+  // Legacy tenants that only ever stored `bufferMinutes` fall back to using it
+  // for the after gap too, preserving their historical spacing.
+  const bufferBeforeMin = Number(avail.bufferMinutes) || 0;
+  const bufferAfterMin  = avail.bufferAfterMinutes != null
+    ? (Number(avail.bufferAfterMinutes) || 0)
+    : (Number(avail.bufferMinutes) || 0);
 
   // Check if the requested date falls on a working day
   const DAY_KEYS = ["sun","mon","tue","wed","thu","fri","sat"];
@@ -82,23 +89,30 @@ export async function GET(req, { params }) {
   // subtract from slots. startTime/endTime may be "HH:MM" (manual quick
   // blocks) OR full ISO datetime strings (Google-synced busy windows + admin
   // timed blocks).
-  // Extend each busy window's end by the after-shoot buffer so there's a gap
-  // between an existing commitment and a new booking. e.g. a Google busy block
-  // 11:00–12:00 with a 30-min buffer blocks the 12:00 slot (effectively busy
-  // until 12:30); the next bookable slot is 12:30. Matches the buffer already
-  // applied to existing bookings in "real" mode below.
+  // Pad each busy window by the before-shoot buffer at the start and the
+  // after-shoot buffer at the end, so there's a gap on both sides between an
+  // existing commitment and a new booking. e.g. a busy block 2:30–3:30 with a
+  // 30-min buffer each side is effectively busy 2:00–4:00; a new booking may
+  // start at 2:00 (the full gap before) or 4:00 (the full gap after), but not
+  // in between. Slots are compared by their START time only (see below).
   const timedBlocks = candidateBlocks
     .filter((b) => b.startTime && b.endTime)
     .map((b) => blockWindowForDate(b, date, tenantTz))
     .filter(Boolean)
-    .map((w) => ({ start: w.start, end: w.end + bufferMin }));
+    .map((w) => ({ start: w.start - bufferBeforeMin, end: w.end + bufferAfterMin }));
+
+  // A slot is blocked only when its START time falls strictly inside a buffered
+  // busy window. Boundaries stay open: a slot exactly `bufferBefore` before a
+  // commitment, or exactly `bufferAfter` after it, is bookable. We intentionally
+  // do NOT assume the new booking occupies `defaultDurationMin`, which would
+  // over-block every earlier slot whose hypothetical 2h span grazed the window.
+  const slotBlocked = (b, slotMin) => slotMin > b.start && slotMin < b.end;
 
   if (mode === "slots") {
     if (timedBlocks.length === 0) return Response.json({ slots: allSlots });
     const available = allSlots.filter((slot) => {
       const slotMin = timeToMinutes(slot);
-      const slotEnd = slotMin + defaultDurationMin;
-      return !timedBlocks.some((b) => slotMin < b.end && slotEnd > b.start);
+      return !timedBlocks.some((b) => slotBlocked(b, slotMin));
     });
     return Response.json({ slots: available });
   }
@@ -123,24 +137,23 @@ export async function GET(req, { params }) {
   // Capacity = number of active photographers (minimum 1)
   const photographerCount = Math.max(1, teamSnap.size);
 
-  // Build blocked windows from existing bookings, using per-booking duration
+  // Build blocked windows from existing bookings, padded by both buffers.
   const blockedByBookings = bookingsSnap.docs.map((d) => {
     const b = d.data();
     const time = parseTime(b.preferredTime || b.shootTime);
     if (time === null) return null;
     const bookingDuration = Number(b.shootDuration) || defaultDurationMin;
-    return { start: time, end: time + bookingDuration + bufferMin };
+    return { start: time - bufferBeforeMin, end: time + bookingDuration + bufferAfterMin };
   }).filter(Boolean);
 
   const available = allSlots.filter((slot) => {
     const slotMin = timeToMinutes(slot);
-    const slotEnd = slotMin + defaultDurationMin;
 
-    // Block if any admin time block overlaps
-    if (timedBlocks.some((b) => slotMin < b.end && slotEnd > b.start)) return false;
+    // Block if any admin time block covers this slot's start
+    if (timedBlocks.some((b) => slotBlocked(b, slotMin))) return false;
 
     // Block only when all photographers are booked (overlap count >= capacity)
-    const overlapCount = blockedByBookings.filter((b) => slotMin < b.end && slotEnd > b.start).length;
+    const overlapCount = blockedByBookings.filter((b) => slotBlocked(b, slotMin)).length;
     return overlapCount < photographerCount;
   });
 

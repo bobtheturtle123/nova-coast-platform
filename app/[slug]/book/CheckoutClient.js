@@ -101,7 +101,7 @@ function Icon({ name }) {
 function FinalActions({
   accent, catalog, params, businessName,
   agreementEnabled, agreementAccepted, setAgreementAccepted,
-  agreedToTerms, setAgreedToTerms, setShowAgreement,
+  agreedToTerms, setAgreedToTerms, setShowAgreement, setShowLegal,
   smsConsent, setSmsConsent,
   fieldErrors, setFieldErrors,
   submitting, disabled, onSubmit, submitLabel, submitError, locked,
@@ -116,9 +116,9 @@ function FinalActions({
               onChange={(e) => { setAgreedToTerms(e.target.checked); if (e.target.checked) setFieldErrors((er) => { const n = { ...er }; delete n.terms; return n; }); }} />
             <span>
               I agree to the{" "}
-              <a href={`/${params.slug}/terms`} target="_blank" rel="noopener noreferrer" className="co-sa-link">Terms of Service</a>
+              <button type="button" onClick={() => setShowLegal("terms")} className="co-sa-link">Terms of Service</button>
               {" "}and{" "}
-              <a href={`/${params.slug}/privacy`} target="_blank" rel="noopener noreferrer" className="co-sa-link">Privacy Policy</a>.
+              <button type="button" onClick={() => setShowLegal("privacy")} className="co-sa-link">Privacy Policy</button>.
             </span>
           </label>
           {fieldErrors.terms && <p className="co-err" style={{ marginLeft: 27 }}>{fieldErrors.terms}</p>}
@@ -221,13 +221,16 @@ function PaymentPanel({
         confirmParams: {
           return_url: `${getAppUrl()}/${slug}/book/confirmation?bookingId=${created.bookingId}`,
           // Email/phone are collected once in Contact Details and suppressed in
-          // the PaymentElement (fields.billingDetails), so supply them here for
-          // the receipt + billing record instead of asking the customer twice.
+          // the PaymentElement (fields.billingDetails: "never"), so supply them
+          // here for the receipt + billing record instead of asking twice.
+          // Stripe requires that any field set to "never" is ALWAYS passed at
+          // confirm time — so send every key explicitly (empty string when the
+          // optional phone wasn't entered); omitting it throws a confirm error.
           payment_method_data: {
             billing_details: {
-              ...(billingName  ? { name:  billingName }  : {}),
-              ...(billingEmail ? { email: billingEmail } : {}),
-              ...(billingPhone ? { phone: billingPhone } : {}),
+              name:  billingName  || "",
+              email: billingEmail || "",
+              phone: billingPhone || "",
             },
           },
         },
@@ -307,6 +310,7 @@ export default function CheckoutClient() {
   const [smsConsent,    setSmsConsent]    = useState(false);
   const [agreementAccepted, setAgreementAccepted] = useState(false);
   const [showAgreement,     setShowAgreement]     = useState(false);
+  const [showLegal,         setShowLegal]         = useState(null); // null | "terms" | "privacy"
   const [promoInput,  setPromoInput]  = useState(promoCode || "");
   const [promoOpen,   setPromoOpen]   = useState(!!promoCode);
   const [promoMsg,    setPromoMsg]    = useState(promoCode ? { text: discount > 0 ? `Code applied — ${formatPrice(discount)} off` : "Code applied", ok: true } : null);
@@ -634,13 +638,35 @@ export default function CheckoutClient() {
   const finalActionsProps = {
     catalog, params, businessName,
     agreementEnabled, agreementAccepted, setAgreementAccepted,
-    agreedToTerms, setAgreedToTerms, setShowAgreement,
+    agreedToTerms, setAgreedToTerms, setShowAgreement, setShowLegal,
     smsConsent, setSmsConsent, fieldErrors, setFieldErrors,
   };
 
   return (
     <>
       <style>{`@keyframes spin { to { transform: rotate(360deg); } } ${CO_CSS}`}</style>
+
+      {/* Terms of Service / Privacy Policy modal — opens in-page like the
+          Service Agreement below it, instead of a new browser tab. */}
+      {showLegal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setShowLegal(null)}>
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+              <p className="font-semibold text-[#0F172A]">{showLegal === "privacy" ? "Privacy Policy" : "Terms of Service"}</p>
+              <button type="button" onClick={() => setShowLegal(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none" aria-label="Close">×</button>
+            </div>
+            <div className="overflow-y-auto px-5 py-4 text-sm text-gray-600 leading-relaxed whitespace-pre-wrap">
+              {(showLegal === "privacy" ? catalog?.bookingConfig?.privacy : catalog?.bookingConfig?.terms)
+                || (showLegal === "privacy"
+                      ? "No privacy policy has been published yet."
+                      : "No terms of service have been published yet.")}
+            </div>
+            <div className="px-5 py-4 border-t border-gray-200 flex justify-end gap-3">
+              <button type="button" onClick={() => setShowLegal(null)} className="btn-outline">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Service Agreement modal */}
       {showAgreement && agreementEnabled && (
