@@ -514,6 +514,15 @@ export async function POST(req, { params }) {
             preferredDate, preferredTime, totalPrice: effectiveTotal,
           }, tenant);
         } catch (e) { console.error("[booking/create] team notify failed:", e?.message); }
+        try {
+          const { notifyTenant } = await import("@/lib/notify");
+          await notifyTenant(tenant.id, {
+            type: "booking",
+            title: "New booking",
+            body: `${clientName || "A client"} — ${fullAddress || "new property"}`,
+            link: `/dashboard/bookings/${bookingId}`,
+          });
+        } catch (e) { console.error("[booking/create] dashboard notify failed:", e?.message); }
       })();
     }
 
