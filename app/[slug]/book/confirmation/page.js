@@ -4,7 +4,14 @@ import { Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useBookingStore } from "@/store/bookingStore";
 import { formatPrice } from "@/lib/catalogUtils";
+import { formatFullAddress } from "@/lib/address";
 import { useBookingNav, useBookingPreview } from "@/components/booking/previewContext";
+
+// Brand accent — resolved from the tenant brand color the layout injects as
+// --color-primary (TenantBookLayout), so this page is white-labeled like the
+// rest of the flow instead of the old hardcoded #3486cf.
+const P = "var(--color-primary, #3486cf)";
+const tint = (pct) => `color-mix(in srgb, ${P} ${pct}%, #fff)`;
 
 function ConfirmationContent() {
   const params       = useParams();
@@ -13,7 +20,7 @@ function ConfirmationContent() {
   const isPreview    = !!preview?.enabled;
   const searchParams = useSearchParams();
 
-  const { bookingId, clientName, clientEmail, address, city, state, zip,
+  const { bookingId, clientName, clientEmail, address, unit, city, state, zip,
           preferredDate, pricing, packageIds, serviceIds, addonIds, paidInFull, setBookingResult, resetBooking, formSlug } = useBookingStore();
 
   const bId = searchParams.get("bookingId") || bookingId;
@@ -31,6 +38,10 @@ function ConfirmationContent() {
   // Is the chosen time confirmed instantly, or does it await team approval?
   // Real-availability tenants with no manual approval confirm on the spot.
   const [status, setStatus] = useState(null); // "confirmed" | "requested" | null (unknown)
+
+  // Tenant catalog — used to resolve the selected package/service/add-on NAMES
+  // (the store only holds IDs) so the summary lists real line items, not totals only.
+  const [catalog, setCatalog] = useState(null);
 
   // Finalize a redirect-returned payment server-side (idempotent; webhook also reconciles).
   useEffect(() => {
@@ -55,6 +66,7 @@ function ConfirmationContent() {
 
   useEffect(() => {
     const decide = (data) => {
+      setCatalog(data || {});
       const av = data?.bookingConfig?.availability;
       const instant = av?.mode === "real" && !data?.bookingConfig?.requireScheduleApproval;
       setStatus(instant ? "confirmed" : "requested");
@@ -75,8 +87,16 @@ function ConfirmationContent() {
       })
     : "To be confirmed";
 
-  const fullAddress = [address, city, state, zip].filter(Boolean).join(", ");
+  // Canonical, de-duplicated address (fixes "San Diego, San Diego, California").
+  const fullAddress = formatFullAddress({ address, unit, city, state, zip });
   const finalTotal  = pricing?.finalTotal ?? pricing?.subtotal ?? 0;
+
+  // Resolve selected items → display names (IDs come from the store).
+  const lineItems = [
+    ...(packageIds || []).map((id) => catalog?.packages?.find((p) => p.id === id)).filter(Boolean).map((p) => ({ kind: "Package", name: p.name })),
+    ...(serviceIds || []).map((id) => catalog?.services?.find((s) => s.id === id)).filter(Boolean).map((s) => ({ kind: "Service", name: s.name })),
+    ...(addonIds   || []).map((id) => catalog?.addons?.find((a) => a.id === id)).filter(Boolean).map((a) => ({ kind: "Add-on", name: a.name })),
+  ];
 
   const confirmed = status === "confirmed";
   const heading   = processing
@@ -93,8 +113,8 @@ function ConfirmationContent() {
         {/* Status icon */}
         <div className="flex flex-col items-center text-center mb-10">
           {processing ? (
-            <div className="w-16 h-16 bg-[#3486cf]/10 rounded-full flex items-center justify-center mb-5">
-              <span className="w-6 h-6 border-2 border-[#3486cf]/30 border-t-[#3486cf] rounded-full animate-spin" />
+            <div className="w-16 h-16 rounded-full flex items-center justify-center mb-5" style={{ background: tint(10) }}>
+              <span className="w-6 h-6 rounded-full animate-spin" style={{ border: `2px solid ${tint(30)}`, borderTopColor: P }} />
             </div>
           ) : (
             <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mb-5">
@@ -103,13 +123,16 @@ function ConfirmationContent() {
               </svg>
             </div>
           )}
-          <h1 className="font-display text-4xl text-[#3486cf] mb-3">{heading}</h1>
+          <h1 className="font-display text-4xl mb-3" style={{ color: P }}>{heading}</h1>
           <p className="text-gray-500 max-w-sm">
             {processing
               ? <>We&apos;ll email <span className="font-medium text-[#0F172A]">{clientEmail || "you"}</span> as soon as your payment clears and your booking is finalized.</>
               : <>
+                  {/* Honest wording: we don't know here whether the email was
+                      accepted for sending, so we never assert it already "has been
+                      sent" (audit constraint). */}
                   {clientEmail
-                    ? <>A confirmation has been sent to <span className="font-medium text-[#0F172A]">{clientEmail}</span>.</>
+                    ? <>A confirmation email is on its way to <span className="font-medium text-[#0F172A]">{clientEmail}</span>.</>
                     : "You'll receive an email confirmation shortly."}
                   {" "}{subline}
                 </>}
@@ -150,9 +173,27 @@ function ConfirmationContent() {
             </div>
           )}
 
+          {/* Selected items — real line items, not just a total. */}
+          {lineItems.length > 0 && (
+            <div className="border-t border-gray-100 pt-3 space-y-1.5">
+              {lineItems.map((it, i) => (
+                <div key={i} className="flex justify-between text-sm gap-4">
+                  <span className="text-gray-400 flex-shrink-0">{it.kind}</span>
+                  <span className="font-medium text-[#0F172A] text-right">{it.name}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Payment summary */}
           {pricing && (
             <div className="border-t border-gray-100 pt-3 space-y-1.5">
+              {finalTotal > 0 && (
+                <div className="flex justify-between text-sm">
+                  <span className="text-gray-400">Total</span>
+                  <span className="font-medium text-[#0F172A]">{formatPrice(finalTotal)}</span>
+                </div>
+              )}
               {paidInFull ? (
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-400">Paid in full</span>
@@ -177,8 +218,8 @@ function ConfirmationContent() {
         </div>
 
         {/* What's next */}
-        <div className="bg-[#3486cf]/4 rounded-xl p-5 mb-8 space-y-3">
-          <p className="font-semibold text-[#3486cf] text-sm">What happens next?</p>
+        <div className="rounded-xl p-5 mb-8 space-y-3" style={{ background: tint(4) }}>
+          <p className="font-semibold text-sm" style={{ color: P }}>What happens next?</p>
           <ol className="space-y-2 text-sm text-gray-600">
             {(confirmed
               ? [
@@ -195,7 +236,7 @@ function ConfirmationContent() {
                 ]
             ).map((step, i) => (
               <li key={i} className="flex gap-3">
-                <span className="w-5 h-5 rounded-full bg-[#3486cf]/10 text-[#3486cf] text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
+                <span className="w-5 h-5 rounded-full text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5" style={{ background: tint(10), color: P }}>
                   {i + 1}
                 </span>
                 <span>{step}</span>
@@ -221,7 +262,7 @@ export default function TenantConfirmationPage() {
   return (
     <Suspense fallback={
       <div className="min-h-[50vh] flex items-center justify-center">
-        <div className="w-5 h-5 border-2 border-[#3486cf]/30 border-t-[#3486cf] rounded-full animate-spin" />
+        <div className="w-5 h-5 rounded-full animate-spin" style={{ border: `2px solid ${tint(30)}`, borderTopColor: P }} />
       </div>
     }>
       <ConfirmationContent />
