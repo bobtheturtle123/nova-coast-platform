@@ -12,6 +12,7 @@ import {
 } from "@/lib/catalogUtils";
 import { bookingAnalytics } from "@/lib/bookingAnalytics";
 import { getAppUrl } from "@/lib/appUrl";
+import { formatFullAddress } from "@/lib/address";
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
 
@@ -344,7 +345,7 @@ export default function CheckoutClient() {
   const beginFiredRef  = useRef(false);
 
   const accent = catalog?.bookingConfig?.storefront?.accent || "#3486cf";
-  const fullAddress = [address, unit, city, state, zip].filter(Boolean).join(", ");
+  const fullAddress = formatFullAddress({ address, unit, city, state, zip });
   const businessName = catalog?.businessName || tenantName || "our team";
 
   // ─── Config-driven payment mode ─────────────────────────────────────────────

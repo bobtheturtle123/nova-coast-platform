@@ -11,6 +11,7 @@ import PlacesAutocomplete from "@/components/PlacesAutocomplete";
 import WorkflowStatusBadge from "@/components/WorkflowStatusBadge";
 import { resolveWorkflowStatus } from "@/lib/workflowStatus";
 import { useDashboardPermissions } from "@/lib/dashboardPermissions";
+import { formatFullAddress } from "@/lib/address";
 
 const STATUS_LABELS = {
   requested:      { label: "Pending review",  cls: "bg-amber-50 text-amber-600" },
@@ -439,7 +440,7 @@ export default function BookingsPage() {
   async function checkZonePhotographers(address, city, state, zip) {
     const slug = tenantSlugRef.current;
     if (!slug) return;
-    const fullAddress = [address, city, state, zip].filter(Boolean).join(", ");
+    const fullAddress = formatFullAddress({ address, city, state, zip });
     if (!fullAddress.trim()) return;
     try {
       const res = await fetch(`/api/tenant-public/${slug}/check-service-area`, {

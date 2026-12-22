@@ -9,6 +9,7 @@ import { tenantHasActivePlan, paymentRequired } from "@/lib/requireSubscription"
 import { calculateDeposit } from "@/lib/catalogUtils";
 import { validatePromo } from "@/lib/promo";
 import { sanitizeAdditionalClients, buildClientEmails } from "@/lib/bookingContacts";
+import { formatFullAddress } from "@/lib/address";
 
 async function getAuthContext(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -69,7 +70,7 @@ export async function POST(req) {
       ? { qcId: String(qcId), qcName: String(qcName || "").slice(0, 120), qcEmail: String(qcEmail || "").toLowerCase().slice(0, 160) }
       : { qcId: null, qcName: null, qcEmail: null };
 
-    const fullAddress = [address, unit, city, state, zip].filter(Boolean).join(", ");
+    const fullAddress = formatFullAddress({ address, unit, city, state, zip });
 
     // ── Promo code — re-validate server-side; never trust a client discount ──
     // The form sends totalPrice as the pre-discount subtotal; we compute the

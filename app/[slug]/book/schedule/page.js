@@ -6,6 +6,7 @@ import { useBookingStore } from "@/store/bookingStore";
 import { useBookingNav, useBookingPreview } from "@/components/booking/previewContext";
 import StepProgress from "@/components/booking/StepProgress";
 import { bookingAnalytics } from "@/lib/bookingAnalytics";
+import { formatFullAddress } from "@/lib/address";
 
 const DAYS   = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -207,7 +208,7 @@ export default function TenantSchedulePage() {
 
   useEffect(() => {
     if (!isTwilightBooking || !preferredDate) return;
-    const fullAddress = [address, city, state, zip].filter(Boolean).join(", ");
+    const fullAddress = formatFullAddress({ address, city, state, zip });
     if (!lat && !lng && !fullAddress) return;
 
     setSunsetLoading(true);

@@ -7,6 +7,7 @@ import StepProgress from "@/components/booking/StepProgress";
 import PlacesAutocomplete from "@/components/PlacesAutocomplete";
 import { getMeasurementUnitLabel } from "@/lib/catalogUtils";
 import { bookingAnalytics } from "@/lib/bookingAnalytics";
+import { formatFullAddress } from "@/lib/address";
 
 const PROPERTY_TYPES = [
   { value: "residential", label: "Residential" },
@@ -122,8 +123,7 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
       setZoneError(null);
       setGeocodeError(false);
       try {
-        const fullAddress = [address.trim(), city.trim(), state.trim(), zip.trim()]
-          .filter(Boolean).join(", ");
+        const fullAddress = formatFullAddress({ address, city, state, zip });
         const res = await fetch(`/api/tenant-public/${slug}/check-service-area`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },

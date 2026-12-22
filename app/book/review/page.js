@@ -6,6 +6,7 @@ import { useBookingStore } from "@/store/bookingStore";
 import { calculatePrice, formatPrice, PACKAGES, SERVICES, ADDONS } from "@/lib/pricing";
 import StepProgress from "@/components/booking/StepProgress";
 import clsx from "clsx";
+import { formatFullAddress } from "@/lib/address";
 
 export default function ReviewPage() {
   const router = useRouter();
@@ -20,7 +21,7 @@ export default function ReviewPage() {
   const [loadingFee, setLoadingFee] = useState(false);
   const [feeError,   setFeeError]   = useState(null);
 
-  const fullAddress = [address, city, state, zip].filter(Boolean).join(", ");
+  const fullAddress = formatFullAddress({ address, city, state, zip });
 
   // Fetch travel fee when page loads
   useEffect(() => {
