@@ -17,9 +17,21 @@ function Stat({ label, value, sub, badge }) {
   );
 }
 
+function MiniStat({ label, value, sub }) {
+  return (
+    <div className="bg-white rounded-sm border border-gray-200 p-4">
+      <p className="text-[11px] text-gray-400 uppercase tracking-wide mb-1">{label}</p>
+      <p className="text-xl font-bold font-display text-[#3486cf]">{value}</p>
+      {sub && <p className="text-[11px] text-gray-400 mt-0.5">{sub}</p>}
+    </div>
+  );
+}
+
 export default function SuperadminDashboard() {
   const [range, setRange] = useState("30d");
   const { data, loading, error } = useAuthedData(() => `/api/superadmin/overview?range=${range}`, [range]);
+  // People & content metrics (counts only; separate endpoint, FINANCE_VIEW cap).
+  const { data: pm } = useAuthedData(() => `/api/superadmin/platform-metrics`, []);
 
   return (
     <div className="p-8">
@@ -65,6 +77,29 @@ export default function SuperadminDashboard() {
               ))}
             </div>
           </div>
+
+          {pm && (
+            <div className="mb-6">
+              <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">Platform metrics — people &amp; content (counts only)</p>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-3">
+                <MiniStat label="Active Businesses" value={fmtNum(pm.businesses.activePhotographyBusinesses)}
+                  sub={`${fmtNum(pm.businesses.payingBusinesses)} paying · ${fmtNum(pm.businesses.internalBusinesses)} internal`} />
+                <MiniStat label="Test / Demo" value={`${fmtNum(pm.businesses.testBusinesses)} / ${fmtNum(pm.businesses.demoBusinesses)}`}
+                  sub="excluded from paying/active" />
+                <MiniStat label="Registered Agents" value={fmtNum(pm.agents.registeredAgents)}
+                  sub={`${fmtNum(pm.agents.monthlyActiveAgents)} monthly active`} />
+                <MiniStat label="Pending Invitations" value={fmtNum(pm.agents.pendingInvitations)}
+                  sub={`${fmtNum(pm.agents.contactOnlyRecords)} contact-only`} />
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <MiniStat label="Registered Team Members" value={fmtNum(pm.team.registeredTeamMembers)} />
+                <MiniStat label="Suspended Agents" value={fmtNum(pm.agents.suspendedAgents)} />
+                <MiniStat label="Total Bookings" value={fmtNum(pm.content.totalBookings)} />
+                <MiniStat label="Total Galleries" value={fmtNum(pm.content.totalGalleries)} />
+              </div>
+              {pm.note && <p className="text-[11px] text-gray-400 mt-2 italic">{pm.note}</p>}
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-3">
             <Link href="/superadmin/tenants" className="btn-primary px-6 py-2 text-sm inline-block">View Accounts →</Link>

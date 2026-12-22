@@ -63,21 +63,32 @@ function marginVerdict(ratio) {
 // Estimated steady-state GB held by one subscriber on `plan` under `scenario`.
 // Originals roll off after ~1 year (so ≈ one year's worth held); web versions
 // accumulate, modeled here at ~2 years of retention for a mature account.
-function perSubscriberGB(plan, scenario) {
+// `profiles`/`utils` default to the assumed model but can be overridden with
+// MEASURED per-listing sizes (see buildProjections' `measured` option).
+function perSubscriberGB(plan, scenario, profiles = PER_LISTING_GB, utils = UTIL) {
   const cap = PLANS[plan]?.activeListings || 0;
-  const listings = cap * (UTIL[scenario] ?? UTIL.typical);
-  const profile = PER_LISTING_GB[SCENARIO_PROFILE[scenario] || "light"];
+  const listings = cap * (utils[scenario] ?? utils.typical ?? UTIL.typical);
+  const profile = profiles[SCENARIO_PROFILE[scenario] || scenario] || profiles.light || PER_LISTING_GB.light;
   return listings * (profile.original + profile.web * 2);
 }
 
-function buildProjections(perGbRate) {
+// `measured`, when supplied, is { original, web, util, galleries, source } derived
+// from a real tenant's galleries (Part 8). It adds a clearly-labeled "measured"
+// scenario so the simulator can use real per-listing sizes instead of assumptions.
+function buildProjections(perGbRate, measured = null) {
   const counts = [10, 25, 50, 100, 250, 500, 1000];
   const blendedMrr = Object.entries(PLAN_MIX)
     .reduce((s, [plan, w]) => s + w * (PLANS[plan]?.monthlyPrice || 0), 0);
 
+  // Merge any measured profile/util into the lookup used by perSubscriberGB.
+  const profiles = measured
+    ? { ...PER_LISTING_GB, measured: { original: measured.original, web: measured.web } }
+    : PER_LISTING_GB;
+  const utils = measured ? { ...UTIL, measured: measured.util ?? UTIL.typical } : UTIL;
+
   const scenario = (name) => {
     const gbPerSub = Object.entries(PLAN_MIX)
-      .reduce((s, [plan, w]) => s + w * perSubscriberGB(plan, name), 0);
+      .reduce((s, [plan, w]) => s + w * perSubscriberGB(plan, name, profiles, utils), 0);
     const costPerSub = gbPerSub * perGbRate;
     const ratio = blendedMrr > 0 ? costPerSub / blendedMrr : 0;
     const verdict = marginVerdict(ratio);
@@ -122,6 +133,19 @@ function buildProjections(perGbRate) {
     photoHeavy: scenario("photoHeavy"),
     videoHeavy: scenario("videoHeavy"),
     luxury:     scenario("luxury"),
+    // Only present when real per-gallery sizes were measured (Part 8).
+    ...(measured ? {
+      measured: {
+        ...scenario("measured"),
+        measuredFrom: {
+          source: measured.source || "measured",
+          galleries: measured.galleries ?? null,
+          perListingGB: { original: +measured.original.toFixed(3), web: +measured.web.toFixed(3) },
+          utilization: measured.util ?? UTIL.typical,
+          note: "Per-listing original/web GB measured from real populated galleries, not assumed.",
+        },
+      },
+    } : {}),
   };
 }
 
@@ -139,11 +163,41 @@ function recommendAction({ pct, costRatio, oversizedBytes, usedBytes }) {
   return "normal";
 }
 
+// Per-gallery storage measurement target (Part 8). Defaults to Nova Coast Media
+// (the only production tenant); overridable with ?galleryMetrics=<tenantId>.
+const MEASURE_TENANT_DEFAULT = "JGCgGm6SBcf40Y5oIKUg";
+
+// Median / average / max over an array of per-gallery byte totals.
+function galleryByteStats(bytesList) {
+  const arr = bytesList.filter((n) => n > 0).sort((a, b) => a - b);
+  const count = arr.length;
+  if (!count) return { count: 0, medianBytes: 0, avgBytes: 0, maxBytes: 0, totalBytes: 0 };
+  const total = arr.reduce((s, n) => s + n, 0);
+  const mid = Math.floor(count / 2);
+  const median = count % 2 ? arr[mid] : Math.round((arr[mid - 1] + arr[mid]) / 2);
+  return {
+    count,
+    medianBytes: median,
+    avgBytes: Math.round(total / count),
+    maxBytes: arr[count - 1],
+    totalBytes: total,
+  };
+}
+
 export async function GET(req) {
   const gate = await requireAdmin(req, CAPS.STORAGE_VIEW);
   if (!gate.ok) return gate.response;
 
   const now = Date.now();
+  const measureTenantId = new URL(req.url).searchParams.get("galleryMetrics") || MEASURE_TENANT_DEFAULT;
+
+  // Per-populated-gallery measurement for the target tenant (Part 8).
+  const measuredGalleryBytes = [];      // total bytes per populated gallery
+  const measuredByType = {
+    photoOriginal: 0, webImage: 0, videoOriginal: 0, webVideo: 0,
+    floorPlan: 0, document: 0, other: 0,
+  };
+  let measuredTenantName = null;
 
   // Prepared-ZIP usage, grouped per tenant, plus platform-level stats.
   const zipByTenant = {};
@@ -193,10 +247,17 @@ export async function GET(req) {
     let eligiblePhotoBytes = 0, eligibleVideoBytes = 0, eligiblePhotos = 0, eligibleVideos = 0;
     let oversizedBytes = 0; // skipped_large / preserved video originals
 
+    const measuringThisTenant = tenantId === measureTenantId;
+    const sumMediaTypes = () => byType.photoOriginal + byType.webImage + byType.videoOriginal +
+      byType.webVideo + byType.floorPlan + byType.document;
+
     const galSnap = await adminDb.collection("tenants").doc(tenantId).collection("galleries").get();
     for (const g of galSnap.docs) {
       const gallery = g.data();
       const galleryName = gallery.title || gallery.bookingAddress || gallery.address || g.id;
+      // Snapshot media-byte tally before this gallery so we can attribute its
+      // own footprint (target tenant only — Part 8 per-gallery measurement).
+      const galleryBefore = measuringThisTenant ? sumMediaTypes() : 0;
 
       // Cleanup eligibility (past 1-year retention).
       const { items: pItems, bytes: pBytes } = eligibleOriginals(gallery, now);
@@ -247,6 +308,20 @@ export async function GET(req) {
 
       for (const fp of (gallery.floorPlans || []))    byType.floorPlan += Number(fp.size) || 0;
       for (const f  of (gallery.attachedFiles || [])) byType.document  += Number(f.size)  || 0;
+
+      if (measuringThisTenant) {
+        const galleryBytes = sumMediaTypes() - galleryBefore;
+        if (galleryBytes > 0) measuredGalleryBytes.push(galleryBytes);
+      }
+    }
+    if (measuringThisTenant) {
+      measuredTenantName = t.businessName || t.name || tenantId;
+      measuredByType.photoOriginal = byType.photoOriginal;
+      measuredByType.webImage = byType.webImage;
+      measuredByType.videoOriginal = byType.videoOriginal;
+      measuredByType.webVideo = byType.webVideo;
+      measuredByType.floorPlan = byType.floorPlan;
+      measuredByType.document = byType.document;
     }
 
     // Authoritative total = running counter, reconciled against the file scan.
@@ -402,6 +477,46 @@ export async function GET(req) {
     }
   }
 
+  // ── Measured per-gallery metrics (Part 8) ───────────────────────────────────
+  // Real per-populated-gallery footprint for the target tenant (Nova Coast),
+  // feeding measured per-listing sizes into the profitability simulator.
+  const galStats = galleryByteStats(measuredGalleryBytes);
+  let measuredProfile = null;
+  let galleryMetrics = null;
+  if (galStats.count > 0) {
+    const origBytes = measuredByType.photoOriginal + measuredByType.videoOriginal;
+    const webBytes  = measuredByType.webImage + measuredByType.webVideo +
+      measuredByType.floorPlan + measuredByType.document;
+    const originalGB = origBytes / galStats.count / GB;
+    const webGB      = webBytes / galStats.count / GB;
+    measuredProfile = {
+      original: originalGB,
+      web: webGB,
+      util: UTIL.typical,
+      galleries: galStats.count,
+      source: `measured, tenant=${measuredTenantName || measureTenantId}`,
+    };
+    galleryMetrics = {
+      tenantId: measureTenantId,
+      tenantName: measuredTenantName,
+      populatedGalleries: galStats.count,
+      perGallery: {
+        medianBytes: galStats.medianBytes, median: fmtBytes(galStats.medianBytes),
+        avgBytes: galStats.avgBytes, avg: fmtBytes(galStats.avgBytes),
+        maxBytes: galStats.maxBytes, max: fmtBytes(galStats.maxBytes),
+        totalBytes: galStats.totalBytes, total: fmtBytes(galStats.totalBytes),
+      },
+      byType: Object.fromEntries(
+        Object.entries(measuredByType).map(([k, v]) => [k, { bytes: v, pretty: fmtBytes(v) }]),
+      ),
+      perListingGB: { original: +originalGB.toFixed(3), web: +webGB.toFixed(3) },
+      note:
+        "Measured from real populated galleries (bytes > 0). Median/avg/max are per-gallery " +
+        "totals; per-listing original/web GB feed the 'measured' projection scenario below. " +
+        "Read-only — nothing was modified.",
+    };
+  }
+
   // Platform totals.
   const platformCostNow   = monthlyStorageCostUsd(platformBytes);
   const platformCostAfter = monthlyStorageCostUsd(Math.max(0, platformBytes - platformEligibleBytes));
@@ -434,13 +549,14 @@ export async function GET(req) {
       oversizedVideos: oversizedVideos.length,
       byType: Object.fromEntries(Object.entries(platformByType).map(([k, v]) => [k, { bytes: v, pretty: fmtBytes(v) }])),
     },
-    projections: buildProjections(R2_STORAGE_USD_PER_GB_MONTH),
+    galleryMetrics,
+    projections: buildProjections(R2_STORAGE_USD_PER_GB_MONTH, measuredProfile),
     // Forward-looking scenario at the upcoming R2 rate. Clearly separate from
     // actuals: no reported cost figure above uses this rate.
     projectionsUpcoming: {
       perGbMonthUsd: R2_UPCOMING_USD_PER_GB_MONTH,
       note: "Scenario only — models the upcoming R2 rate. Actual cost figures stay at the current rate.",
-      ...buildProjections(R2_UPCOMING_USD_PER_GB_MONTH),
+      ...buildProjections(R2_UPCOMING_USD_PER_GB_MONTH, measuredProfile),
     },
     storageAddons: {
       note: "Proposed definitions only — not enforced. The flat 10 TB cap is unchanged.",

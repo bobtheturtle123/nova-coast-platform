@@ -31,7 +31,7 @@ function Chip({ cls }) {
   return <span className={`inline-block px-1.5 py-0.5 rounded-sm text-[10px] uppercase tracking-wide border ${CLASS_STYLE[cls] || CLASS_STYLE.unclassified}`}>{cls}</span>;
 }
 
-export default function AccountsPage() {
+function BusinessesTab() {
   const [q, setQ] = useState("");
   const [qDebounced, setQDebounced] = useState("");
   const [classification, setClassification] = useState("");
@@ -389,6 +389,509 @@ export default function AccountsPage() {
                 className="px-4 py-1.5 text-sm bg-red-600 text-white rounded-sm disabled:opacity-40">Purge permanently</button>
             </div>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Account Directory — four-tab workspace (Part 1). The Businesses tab above is
+// the entire original page, unchanged. The three directories below are new and
+// strictly read-only in Phase 1.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const PORTAL_STYLE = {
+  registered:   "bg-green-50 text-green-700 border-green-200",
+  invited:      "bg-amber-50 text-amber-700 border-amber-200",
+  contact_only: "bg-gray-100 text-gray-500 border-gray-300",
+  active:       "bg-green-50 text-green-700 border-green-200",
+  inactive:     "bg-gray-100 text-gray-500 border-gray-300",
+  suspended:    "bg-red-50 text-red-600 border-red-200",
+};
+const PORTAL_LABEL = {
+  registered: "Registered", invited: "Invited", contact_only: "Contact only",
+  active: "Active", inactive: "Inactive", suspended: "Suspended",
+};
+function PortalChip({ status }) {
+  if (!status) return <span className="text-gray-300 text-xs">—</span>;
+  return <span className={`inline-block px-1.5 py-0.5 rounded-sm text-[10px] uppercase tracking-wide border ${PORTAL_STYLE[status] || PORTAL_STYLE.contact_only}`}>{PORTAL_LABEL[status] || status}</span>;
+}
+function fmtDate(iso) { return iso ? new Date(iso).toLocaleDateString() : "—"; }
+function fmtDateTime(iso) { return iso ? new Date(iso).toLocaleString() : "—"; }
+
+// Client-side CSV export (endpoints return JSON; no server CSV route needed).
+function exportCsv(filename, headers, rows) {
+  const esc = (v) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [headers.map((h) => esc(h.label)).join(",")];
+  for (const r of rows) lines.push(headers.map((h) => esc(h.get(r))).join(","));
+  const blob = new Blob([lines.join("\n")], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(a.href);
+}
+
+const DIR_TABS = [
+  { key: "businesses", label: "Businesses" },
+  { key: "agents", label: "Agents · Client Portals" },
+  { key: "team", label: "Team Members" },
+  { key: "users", label: "All Users" },
+];
+
+export default function AccountsPage() {
+  const [tab, setTab] = useState("businesses");
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t && DIR_TABS.some((x) => x.key === t)) setTab(t);
+  }, []);
+  function go(k) {
+    setTab(k);
+    const u = new URL(window.location.href);
+    u.searchParams.set("tab", k);
+    window.history.replaceState(null, "", u.toString());
+  }
+  return (
+    <div>
+      <div className="px-8 pt-6 flex gap-1 border-b border-gray-200 bg-white/50 overflow-x-auto">
+        {DIR_TABS.map((t) => (
+          <button key={t.key} onClick={() => go(t.key)}
+            className={`px-4 py-2 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors ${tab === t.key ? "border-[#3486cf] text-[#3486cf] font-medium" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "businesses" && <BusinessesTab />}
+      {tab === "agents" && <AgentsTab />}
+      {tab === "team" && <TeamTab />}
+      {tab === "users" && <UsersTab />}
+    </div>
+  );
+}
+
+// Phase-2 actions are designed but not built; shown disabled so the layout is final.
+const PHASE2_ACTIONS = [
+  "Resend invitation", "Send password reset", "Suspend / reactivate",
+  "Revoke sessions", "Review auth activity", "Identify duplicates", "Support-mode preview",
+];
+
+function AgentsTab() {
+  const [q, setQ] = useState("");
+  const [qd, setQd] = useState("");
+  const [status, setStatus] = useState("");
+  const [verified, setVerified] = useState("");
+  const [sort, setSort] = useState("registeredAt:desc");
+  const [page, setPage] = useState(1);
+  const [detail, setDetail] = useState(null); // { email, data, loading, error }
+  const pageSize = 50;
+
+  useEffect(() => { const t = setTimeout(() => { setQd(q); setPage(1); }, 300); return () => clearTimeout(t); }, [q]);
+
+  const qs = useMemo(() => {
+    const [s, d] = sort.split(":");
+    const p = new URLSearchParams({ sort: s, dir: d, page: String(page), pageSize: String(pageSize) });
+    if (qd) p.set("q", qd);
+    if (status) p.set("status", status);
+    if (verified) p.set("verified", verified);
+    return p.toString();
+  }, [qd, status, verified, sort, page]);
+
+  const { data, loading, error } = useAuthedData(() => `/api/superadmin/agents?${qs}`, [qs]);
+  const rows = data?.rows || [];
+  const summary = data?.summary;
+  const totalPages = data ? Math.max(1, Math.ceil(data.total / pageSize)) : 1;
+
+  async function openAgent(email) {
+    setDetail({ email, data: null, loading: true });
+    try {
+      const res = await authedFetch(`/api/superadmin/agents/${encodeURIComponent(email)}`);
+      const j = await res.json();
+      setDetail({ email, data: res.ok ? j : null, loading: false, error: res.ok ? null : j?.error });
+    } catch (e) { setDetail({ email, data: null, loading: false, error: e.message }); }
+  }
+
+  function doExport() {
+    exportCsv("agents.csv", [
+      { label: "Full name", get: (r) => r.fullName },
+      { label: "Email", get: (r) => r.email },
+      { label: "Phone", get: (r) => r.phone },
+      { label: "Brokerage", get: (r) => r.brokerage },
+      { label: "Businesses", get: (r) => (r.businesses || []).map((b) => b.businessName || b.tenantId).join(" | ") },
+      { label: "Portal status", get: (r) => r.portalStatus },
+      { label: "Customer status", get: (r) => r.customerStatus },
+      { label: "Email verified", get: (r) => (r.emailVerified === null ? "" : r.emailVerified ? "yes" : "no") },
+      { label: "Registered", get: (r) => fmtDate(r.registeredAt) },
+      { label: "Last login", get: (r) => fmtDateTime(r.lastLoginAt) },
+      { label: "Bookings", get: (r) => r.bookingCount },
+      { label: "Galleries", get: (r) => r.galleryCount },
+      { label: "Account status", get: (r) => r.accountStatus || "" },
+    ], rows);
+  }
+
+  return (
+    <div className="p-8">
+      <PageHeader title="Agents · Client Portals" subtitle="Every real-estate agent across all tenants — registered portal accounts separated from invitations and plain contacts">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name / email / brokerage…"
+          className="px-3 py-1.5 text-sm border border-gray-200 rounded-sm w-64 focus:border-[#3486cf]/50 outline-none" />
+      </PageHeader>
+
+      {error && <div className="mb-4 p-3 rounded-sm bg-red-50 border border-red-200 text-sm text-red-700">{error}</div>}
+
+      {summary && (
+        <div className="flex flex-wrap gap-2 mb-4 text-xs">
+          <span className="px-2 py-1 bg-white border border-gray-200 rounded-sm">{summary.total} identities</span>
+          <span className="px-2 py-1 rounded-sm border bg-green-50 text-green-700 border-green-200">registered: {summary.registered}</span>
+          <span className="px-2 py-1 rounded-sm border bg-amber-50 text-amber-700 border-amber-200">invited: {summary.invited}</span>
+          <span className="px-2 py-1 rounded-sm border bg-gray-100 text-gray-500 border-gray-300">contact-only: {summary.contactOnly}</span>
+          <span className="px-2 py-1 rounded-sm border bg-blue-50 text-blue-700 border-blue-200">monthly-active: {summary.monthlyActive}</span>
+          {summary.suspended > 0 && <span className="px-2 py-1 rounded-sm border bg-red-50 text-red-600 border-red-200">suspended: {summary.suspended}</span>}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2 mb-4">
+        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className="px-2 py-1.5 text-sm border border-gray-200 rounded-sm">
+          <option value="">All portal statuses</option>
+          <option value="registered">Registered</option>
+          <option value="invited">Invited</option>
+          <option value="contact_only">Contact only</option>
+        </select>
+        <select value={verified} onChange={(e) => { setVerified(e.target.value); setPage(1); }} className="px-2 py-1.5 text-sm border border-gray-200 rounded-sm">
+          <option value="">Any verification</option>
+          <option value="yes">Email verified</option>
+          <option value="no">Not verified</option>
+        </select>
+        <select value={sort} onChange={(e) => setSort(e.target.value)} className="px-2 py-1.5 text-sm border border-gray-200 rounded-sm">
+          <option value="registeredAt:desc">Newest registered</option>
+          <option value="registeredAt:asc">Oldest registered</option>
+          <option value="lastLogin:desc">Last login ↓</option>
+          <option value="name:asc">Name A–Z</option>
+          <option value="bookings:desc">Bookings ↓</option>
+          <option value="galleries:desc">Galleries ↓</option>
+        </select>
+        <button onClick={doExport} disabled={!rows.length} className="px-3 py-1.5 text-sm border border-gray-200 rounded-sm disabled:opacity-40">Export CSV</button>
+      </div>
+
+      {loading ? <Spinner /> : (
+        <div className="overflow-x-auto bg-white border border-gray-200 rounded-sm">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs text-gray-400 uppercase border-b border-gray-100">
+              <th className="p-3">Agent</th>
+              <th className="p-3">Brokerage</th>
+              <th className="p-3">Businesses</th>
+              <th className="p-3">Portal</th>
+              <th className="p-3">Verified</th>
+              <th className="p-3">Registered</th>
+              <th className="p-3">Last login</th>
+              <th className="p-3 text-right">Bookings</th>
+              <th className="p-3 text-right">Galleries</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.email} className="border-b border-gray-50 hover:bg-cream/40 cursor-pointer" onClick={() => openAgent(r.email)}>
+                  <td className="p-3">
+                    <span className="text-gray-800 font-medium">{r.fullName || "(no name)"}</span>
+                    <br /><span className="text-xs text-gray-400">{r.email}</span>
+                    {r.phone && <><br /><span className="text-[11px] text-gray-400">{r.phone}</span></>}
+                  </td>
+                  <td className="p-3 text-gray-600 text-xs">{r.brokerage || "—"}</td>
+                  <td className="p-3 text-xs text-gray-600">
+                    {(r.businesses || []).slice(0, 2).map((b) => b.businessName || b.tenantId).join(", ")}
+                    {r.businessCount > 2 && <span className="text-gray-400"> +{r.businessCount - 2}</span>}
+                  </td>
+                  <td className="p-3"><PortalChip status={r.portalStatus} />{r.customerStatus && r.customerStatus !== r.portalStatus && <><br /><PortalChip status={r.customerStatus} /></>}</td>
+                  <td className="p-3 text-xs">{r.emailVerified === null ? <span className="text-gray-300">—</span> : r.emailVerified ? <span className="text-green-600">✓</span> : <span className="text-amber-600">✗</span>}</td>
+                  <td className="p-3 text-xs text-gray-500">{fmtDate(r.registeredAt)}</td>
+                  <td className="p-3 text-xs text-gray-500">{r.lastLoginAt ? fmtDate(r.lastLoginAt) : "—"}</td>
+                  <td className="p-3 text-right text-gray-600">{fmtNum(r.bookingCount)}</td>
+                  <td className="p-3 text-right text-gray-600">{fmtNum(r.galleryCount)}</td>
+                </tr>
+              ))}
+              {rows.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-gray-400">No agents match.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {data?.note && <p className="text-[11px] text-gray-400 mt-3 italic">{data.note}</p>}
+
+      {data && totalPages > 1 && (
+        <div className="flex items-center justify-center gap-3 mt-4 text-sm">
+          <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1 border border-gray-200 rounded-sm disabled:opacity-40">Prev</button>
+          <span className="text-gray-500">Page {page} / {totalPages}</span>
+          <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="px-3 py-1 border border-gray-200 rounded-sm disabled:opacity-40">Next</button>
+        </div>
+      )}
+
+      {detail && (
+        <div className="fixed inset-0 bg-black/30 z-40 flex justify-end" onClick={() => setDetail(null)}>
+          <div className="w-full max-w-md bg-white h-full overflow-auto p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-start mb-4">
+              <h3 className="font-display text-lg text-[#3486cf]">Agent detail</h3>
+              <button onClick={() => setDetail(null)} className="text-gray-400 hover:text-gray-600">✕</button>
+            </div>
+            {detail.loading ? <Spinner /> : detail.error ? <p className="text-red-600 text-sm">{detail.error}</p> : detail.data && (() => {
+              const a = detail.data;
+              return (
+                <div className="space-y-4 text-sm">
+                  <div>
+                    <p className="text-gray-800 font-medium text-base">{a.profile?.fullName || "(no name)"}</p>
+                    <p className="text-gray-400 text-xs">{a.email}</p>
+                    {a.profile?.phone && <p className="text-gray-400 text-xs">{a.profile.phone}</p>}
+                    {a.profile?.brokerage && <p className="text-gray-400 text-xs">{a.profile.brokerage}</p>}
+                  </div>
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <PortalChip status={a.portalStatus} />
+                    {a.customerStatus && a.customerStatus !== a.portalStatus && <PortalChip status={a.customerStatus} />}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 bg-cream/40 p-3 rounded-sm">
+                    <div><span className="text-gray-400 text-xs block">Auth account</span>{a.auth?.exists ? "Yes" : "No"}</div>
+                    <div><span className="text-gray-400 text-xs block">Email verified</span>{a.auth?.exists ? (a.auth.emailVerified ? "Yes" : "No") : "—"}</div>
+                    <div><span className="text-gray-400 text-xs block">Account status</span>{a.auth?.exists ? a.auth.accountStatus : "—"}</div>
+                    <div><span className="text-gray-400 text-xs block">Last login</span>{a.auth?.lastLoginAt ? fmtDate(a.auth.lastLoginAt) : "—"}</div>
+                    <div><span className="text-gray-400 text-xs block">Businesses</span>{fmtNum(a.businessCount)}</div>
+                    <div><span className="text-gray-400 text-xs block">Auth created</span>{a.auth?.creationAt ? fmtDate(a.auth.creationAt) : "—"}</div>
+                    <div><span className="text-gray-400 text-xs block">Bookings</span>{fmtNum(a.bookingCount)}</div>
+                    <div><span className="text-gray-400 text-xs block">Galleries</span>{fmtNum(a.galleryCount)}</div>
+                  </div>
+
+                  <div className="border-t border-gray-100 pt-3">
+                    <p className="text-xs text-gray-400 mb-2">Tenant associations</p>
+                    <div className="space-y-2">
+                      {a.associations.map((as) => (
+                        <div key={as.tenantId} className="flex items-center justify-between text-xs bg-white border border-gray-100 rounded-sm p-2">
+                          <div><span className="text-gray-700">{as.businessName}</span><br /><span className="text-gray-400">{fmtNum(as.bookingCount)} bookings · {fmtNum(as.galleryCount)} galleries</span></div>
+                          <PortalChip status={as.portalStatus} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {a.invitationHistory?.length > 0 && (
+                    <div className="border-t border-gray-100 pt-3">
+                      <p className="text-xs text-gray-400 mb-2">Invitation history</p>
+                      <div className="space-y-1 text-xs">
+                        {a.invitationHistory.map((h, i) => (
+                          <div key={i} className="flex justify-between text-gray-600">
+                            <span>{h.businessName}</span>
+                            <span className="text-gray-400">{fmtDate(h.invitedAt)} · {h.accepted ? "accepted" : "pending"}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {a.recentActivity?.length > 0 && (
+                    <div className="border-t border-gray-100 pt-3">
+                      <p className="text-xs text-gray-400 mb-2">Recent activity</p>
+                      <div className="space-y-1 text-xs">
+                        {a.recentActivity.slice(0, 12).map((ev, i) => (
+                          <div key={i} className="flex justify-between text-gray-600">
+                            <span>{ev.type === "booking" ? "📅" : "🖼️"} {ev.address || ev.title || ev.type} <span className="text-gray-400">· {ev.businessName}</span></span>
+                            <span className="text-gray-400">{fmtDate(ev.at)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="border-t border-gray-100 pt-4">
+                    <p className="text-xs text-gray-400 mb-2">Administrative actions</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PHASE2_ACTIONS.map((label) => (
+                        <button key={label} disabled title="Coming soon (Phase 2)"
+                          className="px-2 py-1 rounded-sm border border-gray-200 text-xs text-gray-400 cursor-not-allowed">{label}</button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-gray-400 mt-2 italic">Gated, audited write-actions and the read-only support-mode portal preview are designed and will be enabled in Phase 2.</p>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TeamTab() {
+  const [q, setQ] = useState("");
+  const [qd, setQd] = useState("");
+  const [sort, setSort] = useState("name:asc");
+  useEffect(() => { const t = setTimeout(() => setQd(q), 300); return () => clearTimeout(t); }, [q]);
+
+  const qs = useMemo(() => {
+    const [s, d] = sort.split(":");
+    const p = new URLSearchParams({ sort: s, dir: d });
+    if (qd) p.set("q", qd);
+    return p.toString();
+  }, [qd, sort]);
+
+  const { data, loading, error } = useAuthedData(() => `/api/superadmin/team?${qs}`, [qs]);
+  const rows = data?.rows || [];
+  const summary = data?.summary;
+
+  return (
+    <div className="p-8">
+      <PageHeader title="Team Members" subtitle="Every photographer's team members across all tenants, deduped by email">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name / email…"
+          className="px-3 py-1.5 text-sm border border-gray-200 rounded-sm w-64 focus:border-[#3486cf]/50 outline-none" />
+      </PageHeader>
+
+      {error && <div className="mb-4 p-3 rounded-sm bg-red-50 border border-red-200 text-sm text-red-700">{error}</div>}
+
+      {summary && (
+        <div className="flex flex-wrap gap-2 mb-4 text-xs">
+          <span className="px-2 py-1 bg-white border border-gray-200 rounded-sm">{summary.total} members</span>
+          <span className="px-2 py-1 rounded-sm border bg-green-50 text-green-700 border-green-200">registered: {summary.registered}</span>
+          {summary.suspended > 0 && <span className="px-2 py-1 rounded-sm border bg-red-50 text-red-600 border-red-200">suspended: {summary.suspended}</span>}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2 mb-4">
+        <select value={sort} onChange={(e) => setSort(e.target.value)} className="px-2 py-1.5 text-sm border border-gray-200 rounded-sm">
+          <option value="name:asc">Name A–Z</option>
+          <option value="email:asc">Email A–Z</option>
+          <option value="lastLogin:desc">Last login ↓</option>
+        </select>
+      </div>
+
+      {loading ? <Spinner /> : (
+        <div className="overflow-x-auto bg-white border border-gray-200 rounded-sm">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs text-gray-400 uppercase border-b border-gray-100">
+              <th className="p-3">Member</th>
+              <th className="p-3">Roles</th>
+              <th className="p-3">Businesses</th>
+              <th className="p-3">Verified</th>
+              <th className="p-3">Last login</th>
+              <th className="p-3">Status</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.email} className="border-b border-gray-50 hover:bg-cream/40">
+                  <td className="p-3"><span className="text-gray-800 font-medium">{r.name || "(no name)"}</span><br /><span className="text-xs text-gray-400">{r.email}</span></td>
+                  <td className="p-3 text-xs text-gray-600">{(r.roles || []).join(", ") || "—"}</td>
+                  <td className="p-3 text-xs text-gray-600">
+                    {(r.businesses || []).slice(0, 2).map((b) => b.businessName || b.tenantId).join(", ")}
+                    {r.businessCount > 2 && <span className="text-gray-400"> +{r.businessCount - 2}</span>}
+                  </td>
+                  <td className="p-3 text-xs">{r.emailVerified === null ? <span className="text-gray-300">—</span> : r.emailVerified ? <span className="text-green-600">✓</span> : <span className="text-amber-600">✗</span>}</td>
+                  <td className="p-3 text-xs text-gray-500">{r.lastLoginAt ? fmtDate(r.lastLoginAt) : "—"}</td>
+                  <td className="p-3"><PortalChip status={r.accountStatus} /></td>
+                </tr>
+              ))}
+              {rows.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-gray-400">No team members match.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UsersTab() {
+  const [q, setQ] = useState("");
+  const [qd, setQd] = useState("");
+  const [role, setRole] = useState("");
+  const [sort, setSort] = useState("email:asc");
+  useEffect(() => { const t = setTimeout(() => setQd(q), 300); return () => clearTimeout(t); }, [q]);
+
+  const qs = useMemo(() => {
+    const [s, d] = sort.split(":");
+    const p = new URLSearchParams({ sort: s, dir: d });
+    if (qd) p.set("q", qd);
+    if (role) p.set("role", role);
+    return p.toString();
+  }, [qd, role, sort]);
+
+  const { data, loading, error } = useAuthedData(() => `/api/superadmin/users?${qs}`, [qs]);
+  const rows = data?.rows || [];
+  const summary = data?.summary;
+
+  function doExport() {
+    exportCsv("users.csv", [
+      { label: "Name", get: (r) => r.name },
+      { label: "Email", get: (r) => r.email },
+      { label: "Roles", get: (r) => (r.roles || []).join(" | ") },
+      { label: "Tenants", get: (r) => (r.tenants || []).map((t) => t.businessName || t.tenantId).join(" | ") },
+      { label: "Email verified", get: (r) => (r.emailVerified === null ? "" : r.emailVerified ? "yes" : "no") },
+      { label: "Last login", get: (r) => fmtDateTime(r.lastLoginAt) },
+      { label: "Account status", get: (r) => r.accountStatus || "" },
+    ], rows);
+  }
+
+  return (
+    <div className="p-8">
+      <PageHeader title="All Users" subtitle="Unified identity list — owners, team members and registered agents, one row per person">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name / email…"
+          className="px-3 py-1.5 text-sm border border-gray-200 rounded-sm w-64 focus:border-[#3486cf]/50 outline-none" />
+      </PageHeader>
+
+      {error && <div className="mb-4 p-3 rounded-sm bg-red-50 border border-red-200 text-sm text-red-700">{error}</div>}
+
+      {summary && (
+        <div className="flex flex-wrap gap-2 mb-4 text-xs">
+          <span className="px-2 py-1 bg-white border border-gray-200 rounded-sm">{summary.total} people</span>
+          <span className="px-2 py-1 bg-white border border-gray-200 rounded-sm">owners: {summary.owners}</span>
+          <span className="px-2 py-1 bg-white border border-gray-200 rounded-sm">team: {summary.teamMembers}</span>
+          <span className="px-2 py-1 bg-white border border-gray-200 rounded-sm">agents: {summary.agents}</span>
+          <span className="px-2 py-1 rounded-sm border bg-green-50 text-green-700 border-green-200">registered: {summary.registered}</span>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2 mb-4">
+        <select value={role} onChange={(e) => setRole(e.target.value)} className="px-2 py-1.5 text-sm border border-gray-200 rounded-sm">
+          <option value="">All roles</option>
+          <option value="owner">Owners</option>
+          <option value="team">Team members</option>
+          <option value="agent">Agents</option>
+        </select>
+        <select value={sort} onChange={(e) => setSort(e.target.value)} className="px-2 py-1.5 text-sm border border-gray-200 rounded-sm">
+          <option value="email:asc">Email A–Z</option>
+          <option value="name:asc">Name A–Z</option>
+          <option value="lastLogin:desc">Last login ↓</option>
+        </select>
+        <button onClick={doExport} disabled={!rows.length} className="px-3 py-1.5 text-sm border border-gray-200 rounded-sm disabled:opacity-40">Export CSV</button>
+      </div>
+
+      {loading ? <Spinner /> : (
+        <div className="overflow-x-auto bg-white border border-gray-200 rounded-sm">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs text-gray-400 uppercase border-b border-gray-100">
+              <th className="p-3">Person</th>
+              <th className="p-3">Roles</th>
+              <th className="p-3">Tenants</th>
+              <th className="p-3">Verified</th>
+              <th className="p-3">Last login</th>
+              <th className="p-3">Status</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.email} className="border-b border-gray-50 hover:bg-cream/40">
+                  <td className="p-3"><span className="text-gray-800 font-medium">{r.name || "(no name)"}</span><br /><span className="text-xs text-gray-400">{r.email}</span></td>
+                  <td className="p-3 text-xs">
+                    {(r.roles || []).map((role) => (
+                      <span key={role} className="inline-block mr-1 px-1.5 py-0.5 rounded-sm text-[10px] uppercase tracking-wide border bg-white border-gray-200 text-gray-600">{role}</span>
+                    ))}
+                  </td>
+                  <td className="p-3 text-xs text-gray-600">
+                    {(r.tenants || []).slice(0, 2).map((t) => t.businessName || t.tenantId).join(", ")}
+                    {r.tenantCount > 2 && <span className="text-gray-400"> +{r.tenantCount - 2}</span>}
+                  </td>
+                  <td className="p-3 text-xs">{r.emailVerified === null ? <span className="text-gray-300">—</span> : r.emailVerified ? <span className="text-green-600">✓</span> : <span className="text-amber-600">✗</span>}</td>
+                  <td className="p-3 text-xs text-gray-500">{r.lastLoginAt ? fmtDate(r.lastLoginAt) : "—"}</td>
+                  <td className="p-3"><PortalChip status={r.accountStatus} /></td>
+                </tr>
+              ))}
+              {rows.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-gray-400">No users match.</td></tr>}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

@@ -1,5 +1,7 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { resolveQcScope } from "@/lib/qcScope";
+import { enrichAuthByEmail } from "@/lib/authEnrich";
+import { customerPortalStatus } from "@/lib/agentIdentity";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -55,15 +57,37 @@ export async function GET(req) {
     collectedByEmail[email] = (collectedByEmail[email] || 0) + sum;
   });
 
-  const agents = snap.docs
+  const prelim = snap.docs
     .map((d) => {
-      const data = serialize(d.data());
+      const raw = d.data();
+      const data = serialize(raw);
       const email = (data.email || "").toLowerCase().trim();
       // Override denormalized totalSpent with collected-only revenue.
-      return { id: d.id, ...data, _email: email, totalSpent: collectedByEmail[email] || 0 };
+      return { id: d.id, ...data, _email: email, _raw: raw, totalSpent: collectedByEmail[email] || 0 };
     })
-    .filter((a) => !ownerEmail || a._email !== ownerEmail)
-    .map(({ _email, ...a }) => a);
+    .filter((a) => !ownerEmail || a._email !== ownerEmail);
+
+  // Portal status + last login — scoped STRICTLY to this tenant's own customers.
+  // We only look up Firebase Auth for records that are registered portal accounts
+  // in THIS tenant (hasAccount === true); contacts/invites are never looked up.
+  // The shared auth identity is global, but we surface its state only against the
+  // caller's own customer records — no other tenant's data is read here.
+  const now = Date.now();
+  const registeredEmails = prelim
+    .filter((a) => a._raw?.hasAccount === true && a._email)
+    .map((a) => a._email);
+  const authByEmail = registeredEmails.length ? await enrichAuthByEmail(registeredEmails) : {};
+
+  const agents = prelim.map(({ _email, _raw, ...a }) => {
+    const auth = authByEmail[_email] || null;
+    const portalStatus = customerPortalStatus(_raw, auth, { now });
+    return {
+      ...a,
+      portalStatus,                                               // contact_only|invited|registered|active|inactive|suspended
+      lastLoginAt: auth && auth.lastLoginAtMs ? new Date(auth.lastLoginAtMs).toISOString() : null,
+      emailVerified: auth ? auth.emailVerified : null,
+    };
+  });
   return Response.json({ agents });
 }
 

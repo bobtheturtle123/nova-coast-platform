@@ -11,6 +11,34 @@ import { useDashboardPermissions } from "@/lib/dashboardPermissions";
 const money = (n) =>
   `$${(Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+// Portal status chip — reflects each customer's portal identity (tenant-scoped).
+// Values come from the API: contact_only / invited / registered / active / inactive / suspended.
+const PORTAL_META = {
+  active:       { label: "Active",      bg: "#DCFCE7", fg: "#15803D", bd: "#BBF7D0" },
+  registered:   { label: "Registered",  bg: "#E0F2FE", fg: "#0369A1", bd: "#BAE6FD" },
+  inactive:     { label: "Inactive",    bg: "#F1F5F9", fg: "#64748B", bd: "#E2E8F0" },
+  invited:      { label: "Invited",     bg: "#FEF3C7", fg: "#B45309", bd: "#FDE68A" },
+  suspended:    { label: "Suspended",   bg: "#FEE2E2", fg: "#B91C1C", bd: "#FECACA" },
+  contact_only: { label: "Contact only",bg: "#F8FAFC", fg: "#94A3B8", bd: "#E2E8F0" },
+};
+function portalMeta(status) {
+  return PORTAL_META[status] || PORTAL_META.contact_only;
+}
+function PortalChip({ status, size = "sm" }) {
+  const m = portalMeta(status);
+  const pad = size === "sm" ? "2px 8px" : "3px 10px";
+  const fs  = size === "sm" ? 10.5 : 11.5;
+  return (
+    <span style={{
+      display: "inline-flex", alignItems: "center", gap: 4,
+      padding: pad, borderRadius: 99, fontSize: fs, fontWeight: 600,
+      background: m.bg, color: m.fg, border: `1px solid ${m.bd}`, whiteSpace: "nowrap",
+    }}>
+      {m.label}
+    </span>
+  );
+}
+
 // Column template — computed inside component when canViewRevenue is known
 
 // ─── Team group modal ──────────────────────────────────────────────────────────
@@ -231,6 +259,23 @@ function CustomerModal({ agent, teams, onClose, onSaved, onDelete }) {
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
         </div>
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {isEdit && (
+            <div style={{
+              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8,
+              background: "var(--bg-subtle)", border: "1px solid var(--border-subtle)",
+              borderRadius: 10, padding: "9px 12px",
+            }}>
+              <div>
+                <p style={{ fontSize: 10.5, fontWeight: 700, color: "#6B7280", letterSpacing: "0.06em", textTransform: "uppercase" }}>
+                  Portal access
+                </p>
+                {agent?.lastLoginAt
+                  ? <p style={{ fontSize: 11.5, color: "#9CA3AF", marginTop: 2 }}>Last login {new Date(agent.lastLoginAt).toLocaleDateString()}</p>
+                  : <p style={{ fontSize: 11.5, color: "#9CA3AF", marginTop: 2 }}>No portal sign-in recorded</p>}
+              </div>
+              <PortalChip status={agent?.portalStatus} size="md" />
+            </div>
+          )}
           <div>
             <label className="label-field">Full Name</label>
             <input type="text" value={form.name} onChange={set("name")}
@@ -538,7 +583,7 @@ export default function AgentsPage() {
   const { permissions, userRole } = useDashboardPermissions();
   const isOwnerOrAdmin = userRole === "owner" || userRole === "admin" || userRole === null;
   const canViewRevenue = isOwnerOrAdmin || !!permissions?.canViewRevenue;
-  const COLS = canViewRevenue ? "1.5fr 1fr 0.9fr 0.6fr 0.7fr 60px" : "1.5fr 1fr 0.9fr 0.8fr 60px";
+  const COLS = canViewRevenue ? "1.5fr 1fr 0.9fr 0.6fr 0.7fr 0.95fr 60px" : "1.5fr 1fr 0.9fr 0.8fr 0.95fr 60px";
 
   useEffect(() => { loadAll(); }, []);
 
@@ -670,12 +715,14 @@ export default function AgentsPage() {
   }
 
   function exportCustomersCSV() {
-    const headers = ["Name","Email","Phone","Company","Total Orders","Total Spent","First Order","Last Order"];
+    const headers = ["Name","Email","Phone","Company","Total Orders","Total Spent","First Order","Last Order","Portal Status","Last Login"];
     const rows = agents.map((a) => [
       a.name || "", a.email || "", a.phone || "", a.company || "",
       a.totalOrders ?? 0, a.totalSpent ?? 0,
       a.firstOrderAt ? new Date(a.firstOrderAt).toLocaleDateString() : "",
       a.lastOrderAt  ? new Date(a.lastOrderAt).toLocaleDateString()  : "",
+      portalMeta(a.portalStatus).label,
+      a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleDateString() : "",
     ]);
     const csv  = [headers, ...rows].map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
@@ -1018,7 +1065,7 @@ export default function AgentsPage() {
                   padding: "10px 16px", background: "var(--bg-subtle)",
                   borderBottom: "1px solid var(--border-subtle)", gap: 10,
                 }}>
-                  {["Customer","Company","Group","Orders", ...(canViewRevenue ? ["Revenue"] : []),""].map((h, i) => (
+                  {["Customer","Company","Group","Orders", ...(canViewRevenue ? ["Revenue"] : []),"Portal",""].map((h, i) => (
                     <span key={i} style={{ fontSize: 10.5, fontWeight: 700, color: "#6B7280", letterSpacing: "0.07em", textTransform: "uppercase" }}>
                       {h}
                     </span>
@@ -1087,6 +1134,16 @@ export default function AgentsPage() {
                         </p>
                       )}
 
+                      {/* Portal status */}
+                      <div style={{ minWidth: 0 }}>
+                        <PortalChip status={agent.portalStatus} />
+                        {agent.lastLoginAt && (
+                          <p style={{ fontSize: 10.5, color: "#9CA3AF", marginTop: 3 }} className="truncate">
+                            {new Date(agent.lastLoginAt).toLocaleDateString()}
+                          </p>
+                        )}
+                      </div>
+
                       {/* Delete + chevron */}
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
                         <button
@@ -1133,6 +1190,7 @@ export default function AgentsPage() {
                           )}
                           <span>{agent.totalOrders || 0} order{(agent.totalOrders || 0) !== 1 ? "s" : ""}</span>
                           {canViewRevenue && <span>· {money(agent.totalSpent || 0)}</span>}
+                          <PortalChip status={agent.portalStatus} />
                         </div>
                       </div>
                       <span className="flex-shrink-0 self-center text-gray-300" style={{ fontSize: 22, lineHeight: 1 }}>›</span>
