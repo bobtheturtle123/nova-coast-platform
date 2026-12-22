@@ -46,3 +46,6 @@ nova-coast-media-*.json
 # Credentials and recovery codes — NEVER commit these
 *.txt
 !README.txt
+
+# Local email-preview throwaway service account (never commit)
+.preview_tmp/
