@@ -15,6 +15,23 @@ import { getAppUrl } from "@/lib/appUrl";
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
 
+// DIRECT-charge tenants have their PaymentIntent created ON their own connected
+// account, so Stripe.js must be initialized with { stripeAccount } — otherwise
+// the deferred PaymentElement renders against the platform and confirmPayment
+// fails with "No such payment_intent". Cache one instance per connected account;
+// legacy tenants keep the shared platform instance.
+const connectedStripeCache = new Map();
+function getStripeForAccount(accountId) {
+  if (!accountId) return stripePromise;
+  if (!connectedStripeCache.has(accountId)) {
+    connectedStripeCache.set(
+      accountId,
+      loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY, { stripeAccount: accountId })
+    );
+  }
+  return connectedStripeCache.get(accountId);
+}
+
 // ─── Scoped styles for the single-page checkout ────────────────────────────────
 const CO_CSS = `
 .co-wrap { max-width: 1150px; margin: 0 auto; padding: 14px 16px 36px; }
@@ -788,7 +805,11 @@ export default function CheckoutClient() {
                         onSubmit={() => router.push(`/${params.slug}/book/confirmation`)} />
                     </>
                   ) : (
-                    <Elements stripe={stripePromise} options={{
+                    <Elements stripe={getStripeForAccount(
+                      catalog?.payments?.architecture === "direct"
+                        ? (catalog?.payments?.stripeAccountId || null)
+                        : null
+                    )} options={{
                       mode: "payment",
                       amount: Math.max(50, chargeCents),
                       currency: "usd",
