@@ -7,11 +7,18 @@ const COLS = [
   { key: "aiCalls", label: "AI calls" },
   { key: "aiTokensEst", label: "AI tokens" },
   { key: "aiFallbackCalls", label: "AI fallback" },
-  { key: "emailsSent", label: "Emails" },
-  { key: "smsSent", label: "SMS" },
+  { key: "emailsAttempted", label: "Email att." },
+  { key: "emailsSent", label: "Email sent" },
+  { key: "emailsFailed", label: "Email fail" },
+  { key: "smsAttempted", label: "SMS att." },
+  { key: "smsSent", label: "SMS sent" },
+  { key: "smsFailed", label: "SMS fail" },
   { key: "uploadsCount", label: "Uploads" },
   { key: "uploadsMb", label: "Upload MB" },
 ];
+
+// Labels for the "not tracked in this range" notice.
+const FIELD_LABELS = Object.fromEntries(COLS.map((c) => [c.key, c.label]));
 
 export default function UsagePage() {
   const [range, setRange] = useState("90d");
@@ -31,6 +38,16 @@ export default function UsagePage() {
             <BasisBadge basis={data.basis} />
             {data.note && <span className="text-xs text-gray-400 italic">{data.note}</span>}
           </div>
+          {data.tracked && (() => {
+            const untracked = Object.keys(FIELD_LABELS).filter((k) => data.tracked[k] === false);
+            return untracked.length > 0 ? (
+              <div className="mb-3 p-3 rounded-sm bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                <strong>No data recorded</strong> for {untracked.map((k) => FIELD_LABELS[k]).join(", ")} in this
+                range — these show 0 because the counter was never written for these months, not necessarily
+                because usage was zero. Newly-added counters only populate going forward.
+              </div>
+            ) : null;
+          })()}
           <div className="overflow-x-auto bg-white border border-gray-200 rounded-sm">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs text-gray-400 uppercase border-b border-gray-100">

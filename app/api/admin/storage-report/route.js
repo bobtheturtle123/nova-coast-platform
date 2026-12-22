@@ -1,5 +1,6 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { isSuperAdminVerified } from "@/lib/superadmin";
+import { requireAdmin } from "@/lib/superadmin";
+import { CAPS } from "@/lib/adminRoles";
 import {
   STORAGE_LIMIT_BYTES, WARN_80, WARN_90, GB, fmtBytes,
   monthlyStorageCostUsd, warnLevel, ACTION_THRESHOLDS, R2_STORAGE_USD_PER_GB_MONTH,
@@ -118,7 +119,8 @@ function recommendAction({ pct, costRatio, oversizedBytes, usedBytes }) {
 }
 
 export async function GET(req) {
-  if (!await isSuperAdminVerified(req)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await requireAdmin(req, CAPS.STORAGE_VIEW);
+  if (!gate.ok) return gate.response;
 
   const now = Date.now();
 

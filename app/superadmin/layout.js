@@ -17,7 +17,7 @@ const NAV = [
   { href: "/superadmin/economics",     label: "Tenant Economics", icon: "📊", cap: "finance.view" },
   { href: "/superadmin/costs",         label: "Operating Costs",  icon: "💸", cap: "finance.view" },
   { href: "/superadmin/usage",         label: "Usage",            icon: "📈", cap: "usage.view" },
-  { href: "/admin/storage",            label: "Storage",          icon: "🗄️", cap: "storage.view" },
+  { href: "/superadmin/storage",       label: "Storage",          icon: "🗄️", cap: "storage.view" },
   { href: "/superadmin/diagnostics",   label: "Diagnostics",      icon: "🚨", cap: "diagnostics.view" },
   { href: "/superadmin/audit",         label: "Audit Log",        icon: "📜", cap: "audit.view" },
   { href: "/superadmin/admins",        label: "Administrators",   icon: "👤", ownerOnly: true },

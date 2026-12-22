@@ -54,8 +54,12 @@ export default function CostsPage() {
               </tr></thead>
               <tbody>
                 {data.computed.lines.map((l, i) => (
-                  <tr key={i} className="border-b border-gray-50">
-                    <td className="py-2 text-gray-700">{l.label}</td>
+                  <tr key={i} className="border-b border-gray-50 align-top">
+                    <td className="py-2 text-gray-700">
+                      {l.label}
+                      {l.projected && <span className="ml-2 text-[10px] uppercase tracking-wide text-amber-600 border border-amber-200 bg-amber-50 rounded px-1 py-0.5">projected</span>}
+                      {l.note && <p className="text-[11px] text-gray-400 mt-0.5 max-w-sm font-normal normal-case">{l.note}</p>}
+                    </td>
                     <td className="py-2 text-right text-gray-500">{l.units != null ? `${l.units} ${l.unit}` : "—"}</td>
                     <td className="py-2 text-right text-gray-500">{l.perUnit != null ? `$${l.perUnit}` : "—"}</td>
                     <td className="py-2 text-right text-gray-500">{l.monthlyFixed != null ? fmtUsd(l.monthlyFixed) : "—"}</td>
@@ -65,6 +69,7 @@ export default function CostsPage() {
                 ))}
               </tbody>
             </table>
+            {data.computed.lines.some((l) => l.projected) && <p className="text-xs text-gray-500 mt-3">Lines marked <strong>projected</strong> are run-rate estimates (current usage × time), not historical amounts billed. Storage has no per-month byte history, so its cost is always a projection of the current footprint.</p>}
             {data.computed.hasUnavailable && <p className="text-xs text-amber-600 mt-3">Some providers have no configured rate — their cost is shown as <strong>unavailable</strong>, never $0. Configure them below.</p>}
           </div>
 
