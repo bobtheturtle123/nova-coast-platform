@@ -1,5 +1,5 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
-import { sendBookingApproved } from "@/lib/email";
+import { sendBookingApproved, sendPhotographerAssignment } from "@/lib/email";
 import { getTenantById } from "@/lib/tenants";
 import { resolveQcScope } from "@/lib/qcScope";
 import { recomputeBalance } from "@/lib/bookingBalance";
@@ -426,7 +426,9 @@ export async function PATCH(req, { params }) {
     })).catch(() => {});
   }
 
-  // Send photographer notification when photographer is newly assigned or changed
+  // Send photographer notification when photographer is newly assigned or changed.
+  // Uses the shared redesigned template (lib/email.sendPhotographerAssignment) so
+  // the look matches every other transactional email and pricing stays gated.
   const newPhotographerEmail = update.photographerEmail;
   if (newPhotographerEmail && newPhotographerEmail !== prev.photographerEmail) {
     const resendKey = process.env.RESEND_API_KEY;
@@ -434,87 +436,49 @@ export async function PATCH(req, { params }) {
       try {
         const tenant = await getTenantById(ctx.tenantId);
         if (tenant) {
-          const bizName   = tenant.branding?.businessName || tenant.businessName || "KyoriaOS";
-          const primary   = tenant.branding?.primaryColor || "#3486cf";
-          const fromEmail = process.env.RESEND_FROM_EMAIL || "no-reply@mail.kyoriaos.com";
-          const from      = `${bizName} <${fromEmail}>`;
-          const address   = update.fullAddress || prev.fullAddress || prev.address || "Property";
-          const shootDate = update.shootDate || prev.shootDate;
-          const shootTime = update.shootTime || prev.shootTime;
-          const clientName = prev.clientName || "";
-          const clientPhone = prev.clientPhone || "";
-          const clientEmail = prev.clientEmail || "";
-          const duration   = Number(prev.shootDuration) > 0 ? Number(prev.shootDuration) : null;
-          const notes      = prev.notes || "";
-          const twilight   = prev.twilightTime || null;
-          const propType   = prev.propertyType || "";
-          const sqft       = prev.squareFootage || "";
-
-          // 12-hour time (e.g. "2:00 PM") — bookings store 24h "14:00".
-          const time12 = (t) => {
-            if (!t || !/^\d{1,2}:\d{2}/.test(t)) return t || "";
-            const [hh, mm] = t.split(":"); let h = parseInt(hh, 10);
-            const ap = h >= 12 ? "PM" : "AM"; if (h > 12) h -= 12; if (h === 0) h = 12;
-            return `${h}:${mm} ${ap}`;
-          };
-          const dateLabel = shootDate ? new Date(String(shootDate).split("T")[0] + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }) : null;
-          const timeLabel = time12(shootTime);
+          const merged     = { ...prev, ...update };
+          const shootDate  = update.shootDate || prev.shootDate;
+          const shootTime  = update.shootTime || prev.shootTime;
 
           const { getAppUrl } = await import("@/lib/appUrl");
           const shootUrl = `${getAppUrl()}/photographer/shoots/${params.id}`;
 
-          // What's being shot, so the photographer knows what to bring/do.
+          // Resolve service NAMES so the photographer sees what's being shot
+          // (both in the email body and in the calendar invite description).
           let svcNames = [];
           try {
             const { getTenantCatalog } = await import("@/lib/tenants");
             const { resolveBookingServiceNames } = await import("@/lib/bookingServices");
-            svcNames = resolveBookingServiceNames({ ...prev, ...update }, await getTenantCatalog(ctx.tenantId));
+            svcNames = resolveBookingServiceNames(merged, await getTenantCatalog(ctx.tenantId));
           } catch {}
-          const svcTxt = svcNames.join(", ");
 
-          // Attach a calendar invite so the photographer gets an event even
-          // without connecting Google (anchored to the property timezone).
+          // Property-timezone-anchored calendar invite so the photographer gets
+          // the event (with access notes / gate code in the description) even
+          // without connecting Google.
           let icsAttachment = null;
           try {
             const { buildBookingIcs } = await import("@/lib/ics");
             const uid = prev.icsUid || `booking-${params.id}@kyoriaos.com`;
-            // PUBLISH: the photographer simply ADDS this to their calendar (they
-            // aren't an RSVP attendee), which loads reliably in Gmail.
+            const dateLabel = shootDate ? new Date(String(shootDate).split("T")[0] + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }) : "";
+            const duration  = Number(prev.shootDuration) > 0 ? Number(prev.shootDuration) : null;
+            const svcTxt    = svcNames.join(", ");
             const ics = buildBookingIcs({
-              booking: { ...prev, ...update }, tenant,
-              shootDate: String(shootDate).split("T")[0], shootTime,
+              booking: merged, tenant,
+              shootDate: String(shootDate || "").split("T")[0], shootTime,
               uid, sequence: (Number(prev.icsSequence) || 0) + 1, method: "PUBLISH",
-              description: `${dateLabel || ""}${timeLabel ? ` at ${timeLabel}` : ""}\\nClient: ${clientName}${clientPhone ? ` (${clientPhone})` : ""}${duration ? `\\nDuration: ${duration} min` : ""}${svcTxt ? `\\nServices: ${svcTxt}` : ""}${notes ? `\\nNotes: ${notes}` : ""}`,
+              description: `${dateLabel}${shootTime ? ` at ${shootTime}` : ""}\\nClient: ${merged.clientName || ""}${merged.clientPhone ? ` (${merged.clientPhone})` : ""}${duration ? `\\nDuration: ${duration} min` : ""}${svcTxt ? `\\nServices: ${svcTxt}` : ""}${merged.notes ? `\\nNotes: ${merged.notes}` : ""}`,
             });
             icsAttachment = { filename: "shoot.ics", content: Buffer.from(ics).toString("base64"), contentType: 'text/calendar; method=PUBLISH; name="shoot.ics"' };
           } catch (e) { console.error("[email] assignment ICS build failed:", e?.message); }
 
-          const row = (label, val) => val ? `<tr><td style="padding:8px 0;border-bottom:1px solid #eee;color:#888;font-size:13px;width:36%">${label}</td><td style="padding:8px 0;border-bottom:1px solid #eee;font-weight:500">${val}</td></tr>` : "";
-
-          await new Resend(resendKey).emails.send({
-            from, to: [newPhotographerEmail],
-            subject: `Shoot assigned to you — ${address}`,
-            html: `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:40px 20px">
-              <h2 style="color:${primary};font-family:Georgia,serif;margin:0 0 12px">Shoot Assigned</h2>
-              <p style="color:#555;margin:0 0 20px">Hi ${update.photographerName || "there"}, here's everything you'll need for this shoot:</p>
-              <table style="width:100%;border-collapse:collapse;margin-bottom:20px">
-                ${row("Property", address)}
-                ${row("Date", dateLabel)}
-                ${row("Time", timeLabel ? `${timeLabel}${duration ? ` · ${duration} min` : ""}` : (duration ? `${duration} min` : ""))}
-                ${twilight ? row("Twilight", time12(twilight)) : ""}
-                ${row("Services", svcTxt)}
-                ${row("Property type", propType ? `${propType}${sqft ? ` · ${Number(sqft).toLocaleString()} sqft` : ""}` : "")}
-                ${row("Client", `${clientName}${clientPhone ? ` · ${clientPhone}` : ""}`)}
-                ${row("Client email", clientEmail)}
-              </table>
-              ${notes ? `<div style="background:#f9f9f7;border-left:3px solid ${primary};padding:12px 16px;margin-bottom:20px"><p style="color:#555;font-size:13px;margin:0;font-style:italic">"${notes}"</p></div>` : ""}
-              <a href="${shootUrl}" style="display:inline-block;background:${primary};color:#fff;text-decoration:none;padding:11px 22px;border-radius:8px;font-weight:600;font-size:14px">View full shoot details →</a>
-              <p style="color:#888;font-size:12px;margin-top:16px">The attached calendar invite will add this shoot to your calendar.</p>
-              <p style="color:#ccc;font-size:11px">${bizName}</p>
-            </div>`,
-            ...(icsAttachment ? { attachments: [icsAttachment] } : {}),
-          }).then(() => console.log("[email] photographer assignment sent to", newPhotographerEmail))
-            .catch((e) => console.error("[email] photographer assignment FAILED to", newPhotographerEmail, ":", e?.message));
+          await sendPhotographerAssignment({
+            booking: { ...merged, id: params.id, serviceNames: svcNames },
+            tenant,
+            photographerEmail: newPhotographerEmail,
+            photographerName: update.photographerName || prev.photographerName || "",
+            shootDate, shootTime, shootUrl, icsAttachment,
+          });
+          console.log("[email] photographer assignment sent to", newPhotographerEmail);
         }
       } catch (e) {
         console.error("[email] photographer assignment error (non-fatal):", e?.message);
