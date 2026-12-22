@@ -1,5 +1,6 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { isSuperAdminVerified } from "@/lib/superadmin";
+import { isSuperAdminVerified, getSuperAdminCtx } from "@/lib/superadmin";
+import { logAdminAction } from "@/lib/auditLog";
 
 export async function GET(req) {
   if (!await isSuperAdminVerified(req)) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -45,5 +46,14 @@ export async function PATCH(req) {
   if (subscriptionStatus) update.subscriptionStatus = subscriptionStatus;
 
   await adminDb.collection("tenants").doc(tenantId).update(update);
+
+  const ctx = await getSuperAdminCtx(req);
+  await logAdminAction({
+    action: "tenant.plan_change",
+    actor: ctx,
+    target: { tenantId },
+    details: update,
+    req,
+  });
   return Response.json({ ok: true });
 }
