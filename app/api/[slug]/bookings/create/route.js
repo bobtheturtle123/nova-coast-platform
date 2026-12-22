@@ -3,7 +3,11 @@ import { adminDb } from "@/lib/firebase-admin";
 import { getTenantBySlug, getTenantCatalog, getTenantForm } from "@/lib/tenants";
 import { calculateTenantPrice, getSqftTier, getItemPrice, clampMoney, roundMoney, getPricingMode } from "@/lib/catalogUtils";
 import { createTenantPaymentIntent, paymentDescription } from "@/lib/stripe";
-import { sendBookingConfirmation } from "@/lib/email";
+import { sendBookingConfirmation, sendBookingCreatedNotifications } from "@/lib/email";
+import { sendAgentPortalEmail } from "@/lib/sendAgentPortal";
+import { sendBookingConfirmedSms } from "@/lib/sms";
+import { normalizeBookingForEmail } from "@/lib/normalizeBookingForEmail";
+import { formatFullAddress } from "@/lib/address";
 import { resolveNewPaymentContext, paymentContextForRecord } from "@/lib/paymentArchitecture";
 import { v4 as uuidv4 } from "uuid";
 import { rateLimit } from "@/lib/rateLimit";
@@ -252,7 +256,9 @@ export async function POST(req, { params }) {
 
     const bookingId    = uuidv4();
     const chargeCents  = Math.round(chargeAmount * 100);
-    const fullAddress  = `${address}, ${city}, ${state} ${zip}`;
+    // Canonical, de-duplicated address (Issue #6) — avoids "City, City" when the
+    // typed street line already contains the city, and folds in the unit.
+    const fullAddress  = formatFullAddress({ address, unit, city, state, zip });
 
     // Create payment intent — ALWAYS routed to the tenant's verified Connect
     // account. There is no platform-account fallback: if the tenant can't
@@ -378,12 +384,7 @@ export async function POST(req, { params }) {
     } : null;
 
     // Save booking to tenant subcollection
-    await adminDb
-      .collection("tenants")
-      .doc(tenant.id)
-      .collection("bookings")
-      .doc(bookingId)
-      .set({
+    const bookingData = {
         id:            bookingId,
         tenantId:      tenant.id,
         // Free bookings skip payment entirely → go straight to "requested".
@@ -468,7 +469,13 @@ export async function POST(req, { params }) {
         contractUserAgent:         accepted ? (agreementUserAgent || null) : null,
         contractAcceptanceMethod:  accepted ? (acceptedViaCheck ? "checkbox" : "typed-signature") : null,
         contractAcceptance:        contractAcceptance,
-      });
+    };
+    await adminDb
+      .collection("tenants")
+      .doc(tenant.id)
+      .collection("bookings")
+      .doc(bookingId)
+      .set(bookingData);
 
     // Increment promo usage now that the booking exists (only if a valid promo applied).
     if (appliedPromo?.id) {
@@ -504,16 +511,42 @@ export async function POST(req, { params }) {
     }
 
     // Paid orders notify opted-in team members from the Stripe webhook (on
-    // payment). Free bookings skip payment entirely, so notify here instead.
+    // payment). Free / zero-charge bookings (amount due now < Stripe's $0.50
+    // minimum) skip payment entirely and NEVER reach the webhook, so they must
+    // send the full set of create-time notifications HERE — otherwise the
+    // client gets no confirmation email and the tenant/agent gets no
+    // booking-created email (root cause of the #522A52B6 "no confirmation"
+    // report). Paid bookings continue to defer these to the webhook on payment.
     if (isFreeBooking) {
+      // Resolve service/package/add-on names + a clean address so the emails
+      // render complete details (Issues #3 + #6), not blank "Services" rows.
+      const notifyBooking = normalizeBookingForEmail(bookingData, catalog);
       (async () => {
+        // 1 — Client confirmation + owner/admin booking email (the critical
+        // missing piece). sendBookingCreatedNotifications awaits the provider,
+        // so a failure is logged and never silently marked "sent".
+        try {
+          await sendBookingCreatedNotifications({
+            booking: notifyBooking,
+            tenant,
+            adminEmail: tenant.email || null,
+          });
+          console.log(`[booking/create] free-booking confirmation emails sent bookingId=${bookingId}`);
+        } catch (e) {
+          console.error(`[booking/create] free-booking confirmation emails FAILED bookingId=${bookingId}:`, e?.message || e);
+        }
+        // 2 — Agent-portal email (best-effort).
+        sendAgentPortalEmail({ tenantId: tenant.id, booking: notifyBooking, tenant, reason: "booking" })
+          .catch((e) => console.error("[booking/create] agent portal email FAILED:", e?.message || e));
+        // 3 — Confirmation SMS (best-effort; respects consent internally).
+        sendBookingConfirmedSms({ booking: notifyBooking, tenant })
+          .catch((e) => console.error("[booking/create] confirmation SMS FAILED:", e?.message || e));
+        // 4 — Opted-in team members.
         try {
           const { notifyTeamOfNewBooking } = await import("@/lib/notifyTeam");
-          await notifyTeamOfNewBooking(tenant.id, {
-            clientName, clientEmail, clientPhone, fullAddress, notes,
-            preferredDate, preferredTime, totalPrice: effectiveTotal,
-          }, tenant);
+          await notifyTeamOfNewBooking(tenant.id, notifyBooking, tenant);
         } catch (e) { console.error("[booking/create] team notify failed:", e?.message); }
+        // 5 — In-app dashboard bell for the owner/team.
         try {
           const { notifyTenant } = await import("@/lib/notify");
           await notifyTenant(tenant.id, {
