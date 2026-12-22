@@ -1,6 +1,7 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { getTenantById } from "@/lib/tenants";
-import { sendScheduleConfirmed, sendScheduleProposed } from "@/lib/email";
+import { sendScheduleConfirmed, sendScheduleProposed, sendBookingRescheduled } from "@/lib/email";
+import { fmtTime12, fmtAppointment } from "@/lib/emailTheme";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -66,6 +67,45 @@ export async function POST(req, { params }) {
     }
   } catch (e) {
     console.error("[confirm-schedule] email failed:", e.message);
+  }
+
+  // Notify the assigned photographer by email with a calendar invite. The gcal
+  // push below only reaches them if they've connected Google — this email
+  // guarantees the photographer actually learns the confirmed time. Mirrors the
+  // booking PATCH reschedule behavior; photographer audience hides all pricing.
+  try {
+    const photogEmail = booking.photographerEmail;
+    if (photogEmail && process.env.RESEND_API_KEY && finalDate && /^\d{1,2}:\d{2}$/.test(String(finalTime || ""))) {
+      let svcNames = [];
+      try {
+        const { getTenantCatalog } = await import("@/lib/tenants");
+        const { resolveBookingServiceNames } = await import("@/lib/bookingServices");
+        svcNames = resolveBookingServiceNames(booking, await getTenantCatalog(ctx.tenantId));
+      } catch {}
+      const svcTxt  = svcNames.join(", ");
+      const whenTxt = fmtAppointment(finalDate, finalTime) || "";
+
+      const { buildBookingIcs } = await import("@/lib/ics");
+      const uid = booking.icsUid || `booking-${params.id}@kyoriaos.com`;
+      const seq = (Number(booking.icsSequence) || 0) + 1;
+      await bookingRef.update({ icsUid: uid, icsSequence: seq });
+      const ics = buildBookingIcs({
+        booking, tenant, shootDate: finalDate, shootTime: finalTime,
+        uid, sequence: seq, method: "PUBLISH",
+        description: `${whenTxt}\\nClient: ${booking.clientName || ""}${booking.clientPhone ? ` (${booking.clientPhone})` : ""}${svcTxt ? `\\nServices: ${svcTxt}` : ""}`,
+      });
+
+      await sendBookingRescheduled({
+        booking, tenant, shootDate: finalDate, shootTime: finalTime,
+        to: photogEmail, recipientName: booking.photographerName || "",
+        audience: "photographer", icsContent: ics, icsMethod: "PUBLISH",
+        initialSchedule: true,
+        extraRows: svcTxt ? [{ label: "Services", value: svcTxt }] : [],
+      });
+      console.log(`[confirm-schedule] photographer schedule notice sent to ${photogEmail}`);
+    }
+  } catch (e) {
+    console.error("[confirm-schedule] photographer notify failed:", e?.message);
   }
 
   // Push to photographer's Google Calendar if connected (fire-and-forget)

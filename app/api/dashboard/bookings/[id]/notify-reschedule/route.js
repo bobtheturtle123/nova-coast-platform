@@ -3,6 +3,7 @@ import { getTenantById } from "@/lib/tenants";
 import { sendSms } from "@/lib/sms";
 import { logBookingActivity } from "@/lib/activityLog";
 import { buildBookingIcs } from "@/lib/ics";
+import { sendBookingRescheduled } from "@/lib/email";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -53,34 +54,16 @@ export async function POST(req, { params }) {
 
       // Client is the RSVP attendee → their event updates in place on reschedule.
       const ics = buildBookingIcs({ booking, tenant, shootDate, shootTime, uid, sequence, method: "REQUEST", attendeeEmail: booking.clientEmail, attendeeName: booking.clientName });
-      const biz = tenant?.branding?.businessName || tenant?.businessName || "Your photographer";
-      // Late-reschedule fee notice (booking already reflects the added fee).
-      const fee = Number(booking.rescheduleFee) || 0;
-      const feeBlock = fee > 0 && !booking.rescheduleFeeWaived
-        ? `<div style="background:#fef3c7;border:1px solid #fde68a;border-radius:10px;padding:12px 16px;margin:16px 0">
-             <p style="color:#92400e;font-size:14px;margin:0 0 2px;font-weight:700">Late-reschedule fee: $${fee.toLocaleString()}</p>
-             <p style="color:#92400e;font-size:12px;margin:0">This has been added to your balance${booking.remainingBalance != null ? ` — new balance due: $${Number(booking.remainingBalance).toLocaleString()}` : ""}.</p>
-           </div>`
-        : "";
-      const { Resend } = await import("resend");
-      await new Resend(process.env.RESEND_API_KEY).emails.send({
-        from:    `${biz} <${process.env.RESEND_FROM_EMAIL || "no-reply@mail.kyoriaos.com"}>`,
-        to:      booking.clientEmail,
-        subject: `Rescheduled: your shoot at ${booking.fullAddress || booking.address || "your property"}`,
-        html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:28px 24px">
-          <h2 style="color:#0F172A;margin:0 0 8px">Your shoot has been rescheduled</h2>
-          <p style="color:#555;margin:0 0 4px">New date &amp; time:</p>
-          <p style="font-size:18px;font-weight:700;color:#0F172A;margin:0 0 16px">${whenText}</p>
-          <p style="color:#555;margin:0 0 4px">Location: <strong>${booking.fullAddress || booking.address || "your property"}</strong></p>
-          ${feeBlock}
-          <p style="color:#888;font-size:13px;margin-top:18px">The attached calendar invite will update the event on your calendar automatically.</p>
-          <p style="color:#888;font-size:13px">— ${biz}</p>
-        </div>`,
-        attachments: [{
-          filename: "shoot.ics",
-          content: Buffer.from(ics).toString("base64"),
-          contentType: 'text/calendar; method=REQUEST; name="shoot.ics"',
-        }],
+
+      // Redesigned template (shared with the booking PATCH photographer-notify).
+      // Time is rendered 12-hour; the late-reschedule fee is client-only.
+      await sendBookingRescheduled({
+        booking, tenant, shootDate, shootTime,
+        to: booking.clientEmail, recipientName: booking.clientName, audience: "client",
+        icsContent: ics, icsMethod: "REQUEST",
+        feeAmount: Number(booking.rescheduleFee) || 0,
+        feeWaived: !!booking.rescheduleFeeWaived,
+        remainingBalance: booking.remainingBalance != null ? Number(booking.remainingBalance) : null,
       });
       emailSent = true;
     } catch (e) { console.error("[notify-reschedule] email failed:", e?.message); }

@@ -1,11 +1,11 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
-import { sendBookingApproved, sendPhotographerAssignment } from "@/lib/email";
+import { sendBookingApproved, sendPhotographerAssignment, sendBookingRescheduled } from "@/lib/email";
+import { fmtTime12, fmtAppointment } from "@/lib/emailTheme";
 import { getTenantById } from "@/lib/tenants";
 import { resolveQcScope } from "@/lib/qcScope";
 import { recomputeBalance } from "@/lib/bookingBalance";
 import { sanitizeAdditionalClients, buildClientEmails } from "@/lib/bookingContacts";
 import { v4 as uuidv4 } from "uuid";
-import { Resend } from "resend";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -269,6 +269,24 @@ export async function PATCH(req, { params }) {
     if (prev.paidInFull || prev.balancePaid) { update.paidInFull = false; update.balancePaid = false; }
   }
 
+  // "Set appointment time" IS confirming the schedule. When an editor sets a
+  // concrete shoot date + specific time through the booking editor, clear any
+  // pending "Schedule approval required" state so the dashboard panel and the
+  // actual appointment agree (previously only the dedicated confirm-schedule
+  // path set this, leaving the panel stuck even after a time was set).
+  {
+    const settingSchedule = update.shootDate !== undefined || update.shootTime !== undefined;
+    const resolvedDate = update.shootDate ?? prev.shootDate;
+    const resolvedTime = update.shootTime ?? prev.shootTime;
+    const concreteTime = typeof resolvedTime === "string" && /^\d{1,2}:\d{2}$/.test(resolvedTime);
+    const notEnding = update.status !== "cancelled" && update.workflowStatus !== "postponed";
+    if (settingSchedule && resolvedDate && concreteTime && notEnding && prev.scheduleApprovalStatus !== "confirmed") {
+      update.scheduleApprovalStatus = "confirmed";
+      update.scheduleConfirmedAt = new Date();
+      if (ctx.uid) update.scheduleConfirmedBy = ctx.uid;
+    }
+  }
+
   await bookingRef.update(update);
 
   const isCancelling = update.status === "cancelled" && prev.status !== "cancelled";
@@ -287,27 +305,14 @@ export async function PATCH(req, { params }) {
     })).catch(() => {});
     if (process.env.RESEND_API_KEY) {
       try {
-        const tenant  = await getTenantById(ctx.tenantId);
-        const bizName = tenant?.branding?.businessName || tenant?.businessName || "KyoriaOS";
-        const primary = tenant?.branding?.primaryColor || "#3486cf";
-        const from    = `${bizName} <${process.env.RESEND_FROM_EMAIL || "no-reply@mail.kyoriaos.com"}>`;
-        const addr    = prev.fullAddress || prev.address || "your property";
-        const headline = isCancelling ? "Your shoot has been cancelled" : "Your shoot has been postponed";
-        const sub      = isCancelling
-          ? `We've cancelled the shoot at <strong>${addr}</strong>.`
-          : `The shoot at <strong>${addr}</strong> has been postponed — we'll reach out to reschedule.`;
-        const body = (hi) => `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px 20px">
-          <h2 style="color:${primary};font-family:Georgia,serif;margin:0 0 10px">${headline}</h2>
-          <p style="color:#555;margin:0 0 8px">${hi}</p>
-          <p style="color:#555;margin:0">${sub}</p>
-          <p style="color:#ccc;font-size:11px;margin-top:18px">${bizName}</p>
-        </div>`;
-        const R = new Resend(process.env.RESEND_API_KEY);
+        const tenant = await getTenantById(ctx.tenantId);
+        const postponed = isPostponing;
+        const { sendBookingCancelled } = await import("@/lib/email");
         if (body.notifyClientOnCancel !== false && prev.clientEmail) {
-          R.emails.send({ from, to: [prev.clientEmail], subject: `${isCancelling ? "Cancelled" : "Postponed"} — ${addr}`, html: body(`Hi ${prev.clientName || "there"},`) }).catch(() => {});
+          await sendBookingCancelled({ booking: prev, tenant, to: prev.clientEmail, recipientName: prev.clientName, postponed }).catch((e) => console.error("[booking/PATCH] client cancel email failed:", e?.message));
         }
         if (prev.photographerEmail) {
-          R.emails.send({ from, to: [prev.photographerEmail], subject: `Shoot ${verb} — ${addr}`, html: body(`Hi ${prev.photographerName || "there"},`) }).catch(() => {});
+          await sendBookingCancelled({ booking: prev, tenant, to: prev.photographerEmail, recipientName: prev.photographerName, postponed }).catch((e) => console.error("[booking/PATCH] photographer cancel email failed:", e?.message));
         }
       } catch (e) { console.error("[booking/PATCH] cancel/postpone notify error:", e?.message); }
     }
@@ -323,7 +328,8 @@ export async function PATCH(req, { params }) {
       if (!dt) return "unscheduled";
       const d = new Date(`${String(dt).split("T")[0]}T12:00:00`);
       const dl = isNaN(d) ? dt : d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
-      return tm ? `${dl} at ${tm}` : dl;
+      const t = fmtTime12(tm);
+      return t ? `${dl} at ${t}` : dl;
     };
     const fromWhen = fmtWhen(prev.shootDate, prev.shootTime);
     const toWhen   = fmtWhen(update.shootDate ?? prev.shootDate, update.shootTime ?? prev.shootTime);
@@ -347,15 +353,10 @@ export async function PATCH(req, { params }) {
     if (photogEmail && photographerUnchanged && process.env.RESEND_API_KEY) {
       try {
         const tenant  = await getTenantById(ctx.tenantId);
-        const bizName = tenant?.branding?.businessName || tenant?.businessName || "KyoriaOS";
-        const primary = tenant?.branding?.primaryColor || "#3486cf";
-        const from    = `${bizName} <${process.env.RESEND_FROM_EMAIL || "no-reply@mail.kyoriaos.com"}>`;
         const addr    = update.fullAddress || prev.fullAddress || prev.address || "Property";
         const sDate   = String(update.shootDate ?? prev.shootDate ?? "").split("T")[0];
         const sTime   = update.shootTime ?? prev.shootTime;
-        const t12 = (t) => { if (!t || !/^\d{1,2}:\d{2}/.test(t)) return t || ""; const [hh, mm] = t.split(":"); let h = parseInt(hh, 10); const ap = h >= 12 ? "PM" : "AM"; if (h > 12) h -= 12; if (h === 0) h = 12; return `${h}:${mm} ${ap}`; };
-        const dLabel  = sDate ? new Date(sDate + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }) : "";
-        const whenTxt = `${dLabel}${t12(sTime) ? ` at ${t12(sTime)}` : ""}`;
+        const whenTxt = fmtAppointment(sDate, sTime) || "";
 
         // What's being shot, so the photographer knows what to bring/do.
         let svcNames = [];
@@ -372,19 +373,13 @@ export async function PATCH(req, { params }) {
         await bookingRef.update({ icsUid: uid, icsSequence: seq });
         const ics = buildBookingIcs({ booking: { ...prev, ...update }, tenant, shootDate: sDate, shootTime: sTime, uid, sequence: seq, method: "PUBLISH", description: `${whenTxt}\\nClient: ${prev.clientName || ""}${prev.clientPhone ? ` (${prev.clientPhone})` : ""}${svcTxt ? `\\nServices: ${svcTxt}` : ""}` });
 
-        await new Resend(process.env.RESEND_API_KEY).emails.send({
-          from, to: [photogEmail],
-          subject: `Shoot rescheduled — ${addr}`,
-          html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px 20px">
-            <h2 style="color:${primary};font-family:Georgia,serif;margin:0 0 10px">Shoot rescheduled</h2>
-            <p style="color:#555;margin:0 0 4px">New date &amp; time:</p>
-            <p style="font-size:18px;font-weight:700;color:#0F172A;margin:0 0 14px">${whenTxt}</p>
-            <p style="color:#555;margin:0 0 4px">Location: <strong>${addr}</strong></p>
-            ${svcTxt ? `<p style="color:#555;margin:6px 0 0">Services: <strong>${svcTxt}</strong></p>` : ""}
-            <p style="color:#888;font-size:12px;margin-top:16px">The attached invite updates this shoot on your calendar.</p>
-          </div>`,
-          attachments: [{ filename: "shoot.ics", content: Buffer.from(ics).toString("base64"), contentType: 'text/calendar; method=PUBLISH; name="shoot.ics"' }],
-        }).catch((e) => console.error("[booking/PATCH] photographer reschedule email failed:", e?.message));
+        // Shared redesigned template — photographer audience (no pricing), 12-hour time.
+        await sendBookingRescheduled({
+          booking: { ...prev, ...update }, tenant, shootDate: sDate, shootTime: sTime,
+          to: photogEmail, recipientName: update.photographerName || prev.photographerName || "",
+          audience: "photographer", icsContent: ics, icsMethod: "PUBLISH",
+          extraRows: svcTxt ? [{ label: "Services", value: svcTxt }] : [],
+        });
       } catch (e) { console.error("[booking/PATCH] photographer reschedule email error:", e?.message); }
     }
   }
@@ -466,7 +461,7 @@ export async function PATCH(req, { params }) {
               booking: merged, tenant,
               shootDate: String(shootDate || "").split("T")[0], shootTime,
               uid, sequence: (Number(prev.icsSequence) || 0) + 1, method: "PUBLISH",
-              description: `${dateLabel}${shootTime ? ` at ${shootTime}` : ""}\\nClient: ${merged.clientName || ""}${merged.clientPhone ? ` (${merged.clientPhone})` : ""}${duration ? `\\nDuration: ${duration} min` : ""}${svcTxt ? `\\nServices: ${svcTxt}` : ""}${merged.notes ? `\\nNotes: ${merged.notes}` : ""}`,
+              description: `${dateLabel}${fmtTime12(shootTime) ? ` at ${fmtTime12(shootTime)}` : ""}\\nClient: ${merged.clientName || ""}${merged.clientPhone ? ` (${merged.clientPhone})` : ""}${duration ? `\\nDuration: ${duration} min` : ""}${svcTxt ? `\\nServices: ${svcTxt}` : ""}${merged.notes ? `\\nNotes: ${merged.notes}` : ""}`,
             });
             icsAttachment = { filename: "shoot.ics", content: Buffer.from(ics).toString("base64"), contentType: 'text/calendar; method=PUBLISH; name="shoot.ics"' };
           } catch (e) { console.error("[email] assignment ICS build failed:", e?.message); }
@@ -494,35 +489,13 @@ export async function PATCH(req, { params }) {
       try {
         const tenant = await getTenantById(ctx.tenantId);
         if (tenant) {
-          const bizName   = tenant.branding?.businessName || tenant.businessName || "KyoriaOS";
-          const primary   = tenant.branding?.primaryColor || "#3486cf";
-          const fromEmail = process.env.RESEND_FROM_EMAIL || "no-reply@mail.kyoriaos.com";
-          const from      = `${bizName} <${fromEmail}>`;
-          const address   = update.fullAddress || prev.fullAddress || prev.address || "your property";
+          const merged    = { ...prev, ...update };
           const shootDate = update.shootDate ?? prev.shootDate;
           const shootTime = update.shootTime ?? prev.shootTime;
-          const shootInfo = shootDate
-            ? `${new Date(shootDate + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}${shootTime ? ` at ${shootTime}` : ""}`
-            : null;
-          const resend = new Resend(resendKey);
-          const updateHtml = (greetName) => `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:40px 20px">
-              <h2 style="color:${primary};font-family:Georgia,serif;margin:0 0 12px">Booking Updated</h2>
-              <p style="color:#555;margin:0 0 20px">Hi ${greetName}, your booking details for <strong>${address}</strong> have been updated.</p>
-              <table style="width:100%;border-collapse:collapse;margin-bottom:20px">
-                <tr><td style="padding:8px 0;border-bottom:1px solid #eee;color:#888;font-size:13px;width:36%">Property</td>
-                    <td style="padding:8px 0;border-bottom:1px solid #eee;font-weight:500">${address}</td></tr>
-                ${shootInfo ? `<tr><td style="padding:8px 0;border-bottom:1px solid #eee;color:#888;font-size:13px">Scheduled</td>
-                    <td style="padding:8px 0;border-bottom:1px solid #eee;font-weight:500">${shootInfo}</td></tr>` : ""}
-              </table>
-              <p style="color:#888;font-size:12px;margin:0">Questions? Just reply to this email.</p>
-              <p style="color:#ccc;font-size:11px;margin-top:8px">${bizName}</p>
-            </div>`;
+          const { sendBookingUpdated } = await import("@/lib/email");
           const sendUpdate = (to, name) =>
-            resend.emails.send({
-              from, to: [to],
-              subject: `Your booking was updated — ${address}`,
-              html: updateHtml((name || "").split(" ")[0] || "there"),
-            }).then(() => console.log("[email] client booking-update sent to", to))
+            sendBookingUpdated({ booking: merged, tenant, to, recipientName: name, shootDate, shootTime })
+              .then(() => console.log("[email] client booking-update sent to", to))
               .catch((e) => console.error("[email] client booking-update FAILED:", e?.message));
 
           // Every agent on the order (primary + additional) is notified.
