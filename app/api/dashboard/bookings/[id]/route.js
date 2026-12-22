@@ -431,21 +431,28 @@ export async function PATCH(req, { params }) {
       try {
         const tenant = await getTenantById(ctx.tenantId);
         if (tenant) {
-          const merged     = { ...prev, ...update };
+          let merged       = { ...prev, ...update };
           const shootDate  = update.shootDate || prev.shootDate;
           const shootTime  = update.shootTime || prev.shootTime;
 
           const { getAppUrl } = await import("@/lib/appUrl");
           const shootUrl = `${getAppUrl()}/photographer/shoots/${params.id}`;
 
-          // Resolve service NAMES so the photographer sees what's being shot
-          // (both in the email body and in the calendar invite description).
-          let svcNames = [];
+          // Resolve the COMPLETE set of display fields (package/service/add-on
+          // names + canonical de-duplicated address) from the saved booking so
+          // the photographer email and calendar invite never show blank rows or
+          // a duplicated city. Pricing fields are passed through untouched and
+          // stay subject to canViewPricing gating inside the renderer.
           try {
-            const { getTenantCatalog } = await import("@/lib/tenants");
-            const { resolveBookingServiceNames } = await import("@/lib/bookingServices");
-            svcNames = resolveBookingServiceNames(merged, await getTenantCatalog(ctx.tenantId));
-          } catch {}
+            const { getTenantCatalog, getTenantForm } = await import("@/lib/tenants");
+            const { normalizeBookingForEmail } = await import("@/lib/normalizeBookingForEmail");
+            const [cat, form] = await Promise.all([
+              getTenantCatalog(ctx.tenantId),
+              merged.formSlug ? getTenantForm(ctx.tenantId, merged.formSlug).catch(() => null) : null,
+            ]);
+            merged = normalizeBookingForEmail(merged, cat, form?.customFields || null);
+          } catch (e) { console.error("[email] assignment normalize failed:", e?.message); }
+          const svcNames = Array.isArray(merged.serviceNames) ? merged.serviceNames : [];
 
           // Property-timezone-anchored calendar invite so the photographer gets
           // the event (with access notes / gate code in the description) even
