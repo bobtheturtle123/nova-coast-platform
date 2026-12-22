@@ -1930,7 +1930,7 @@ if (loading) return (
                     </div>
                   ))}
                   <button type="button"
-                    onClick={() => { setReschedApptIdx("add"); setReschedDate(""); setReschedTime(""); setWaiveReschedFee(false); setNotifyResched(!booking.shootDate); setShowReschedModal(true); }}
+                    onClick={() => { setReschedApptIdx("add"); setReschedDate(""); setReschedTime(""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
                     className="w-full text-[12px] text-[#3486cf] border border-dashed border-[#3486cf]/30 px-3 py-2 rounded-lg hover:bg-[#3486cf]/5 transition-colors font-semibold">
                     {booking.shootDate ? "+ Add appointment" : "+ Set appointment"}
                   </button>
@@ -4186,20 +4186,24 @@ if (loading) return (
                     </label>
                   </div>
                 )}
-                {(!isAdd || isAddPrimary) && (
-                  <label className="flex items-start gap-2 mb-3 cursor-pointer">
-                    <input type="checkbox" className="mt-0.5" checked={notifyResched} onChange={(e) => setNotifyResched(e.target.checked)} />
-                    <span className="text-xs text-[#0F172A]">Notify the customer/agent of the {isSettingPrimary ? "scheduled" : "new"} date &amp; time
-                      <span className="block text-[11px] text-gray-400">Sends the email{/* SMS if enabled */} so their calendar stays up to date. Uncheck to reschedule quietly.</span>
-                    </span>
-                  </label>
-                )}
+                <label className="flex items-start gap-2 mb-3 cursor-pointer">
+                  <input type="checkbox" className="mt-0.5" checked={notifyResched} onChange={(e) => setNotifyResched(e.target.checked)} />
+                  <span className="text-xs text-[#0F172A]">Notify the customer/agent{(isAdd || isAdditional) ? " & photographer" : ""} of the {isSettingPrimary || isAdd ? "scheduled" : "new"} date &amp; time
+                    <span className="block text-[11px] text-gray-400">Sends the email{/* SMS if enabled */} so their calendar stays up to date. Uncheck to {isAdd ? "add" : "reschedule"} quietly.</span>
+                  </span>
+                </label>
                 <div className="flex gap-2 mt-1">
                   <button type="button" onClick={() => setShowReschedModal(false)}
                     className="btn-outline flex-1 py-2 text-sm">Cancel</button>
                   <button type="button"
                     disabled={!reschedDate || saving}
                     onClick={async () => {
+                      // Secondary appointments (add / reschedule an Appt 2+) are
+                      // notified server-side by the booking PATCH itself, which
+                      // emails the photographer AND agents a per-appointment
+                      // invite. The primary paths below instead use the dedicated
+                      // notify-reschedule endpoint. `isSecondary` picks the lane.
+                      const isSecondary = (isAdd && !isAddPrimary) || isAdditional;
                       if (isAddPrimary) {
                         // First appointment on this booking → set the primary shoot
                         // date so the overview reflects it (Appt 1), instead of
@@ -4209,12 +4213,12 @@ if (loading) return (
                         await patchBooking(fields);
                       } else if (isAdd) {
                         const updated = [...(booking.additionalAppointments || []), { date: reschedDate, time: reschedTime }];
-                        await patchBooking({ additionalAppointments: updated });
+                        await patchBooking({ additionalAppointments: updated, notifyAppointment: notifyResched });
                       } else if (isAdditional) {
                         const updated = (booking.additionalAppointments || []).map((a, i) =>
                           i === reschedApptIdx ? { ...a, date: reschedDate, time: reschedTime } : a
                         );
-                        await patchBooking({ additionalAppointments: updated });
+                        await patchBooking({ additionalAppointments: updated, notifyAppointment: notifyResched });
                       } else {
                         const fields = { shootDate: reschedDate, shootTime: reschedTime };
                         // Setting a date on a postponed shoot un-postpones it.
@@ -4240,7 +4244,11 @@ if (loading) return (
                           if (/not connected/i.test(gd.error || "")) gcalWarn = " (Connect Google Calendar to auto-add events.)";
                         }
                       } catch {}
-                      if (notifyResched) {
+                      if (notifyResched && isSecondary) {
+                        // Secondary appointment: the PATCH already emailed everyone
+                        // a per-appointment invite — just confirm to the user.
+                        toast(`${isAdd ? "Appointment added" : "Appointment rescheduled"} — customer, agents & photographer notified.${gcalWarn}`);
+                      } else if (notifyResched) {
                         try {
                           const token = await auth.currentUser?.getIdToken();
                           const h = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };

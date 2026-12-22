@@ -5,6 +5,7 @@ import { getTenantById } from "@/lib/tenants";
 import { resolveQcScope } from "@/lib/qcScope";
 import { recomputeBalance } from "@/lib/bookingBalance";
 import { sanitizeAdditionalClients, buildClientEmails } from "@/lib/bookingContacts";
+import { sanitizeAdditionalAppointments, changedAppointments, appointmentIcsUid } from "@/lib/bookingAppointments";
 import { v4 as uuidv4 } from "uuid";
 
 async function getCtx(req) {
@@ -172,6 +173,15 @@ export async function PATCH(req, { params }) {
         } catch (e) { console.error("[booking/PATCH] additional-agent upsert failed:", e?.message); }
       }
     }
+  }
+
+  // Additional appointments → give each a STABLE id (carried forward from the
+  // prior save) so its calendar event + .ics UID never shift across reorders or
+  // deletes. Preserve date/time and any twilight/label flags.
+  if (update.additionalAppointments !== undefined) {
+    update.additionalAppointments = sanitizeAdditionalAppointments(
+      update.additionalAppointments, prev.additionalAppointments
+    );
   }
 
   // Auto-compute paidInFull when both deposit and balance are marked paid
@@ -397,6 +407,83 @@ export async function PATCH(req, { params }) {
     if (pid) {
       import("@/lib/pushGcal").then((m) => m.pushBookingToGcal(ctx.tenantId, params.id))
         .catch((e) => console.error("[booking/PATCH] gcal re-push failed:", e?.message));
+    }
+  }
+
+  // Secondary/twilight appointment ADDED or rescheduled → email the assigned
+  // photographer AND every agent on the order, each with a per-appointment .ics
+  // (stable UID keyed to the appointment id, so a later change updates the same
+  // calendar event instead of creating a duplicate). Previously an extra
+  // appointment notified no one. Skipped when the client asked to stay quiet
+  // (body.notifyAppointment === false).
+  if (apptsChanged && !isCancelling && !isPostponing && process.env.RESEND_API_KEY && body.notifyAppointment !== false) {
+    const added = changedAppointments(update.additionalAppointments, prev.additionalAppointments);
+    if (added.length) {
+      try {
+        const tenant = await getTenantById(ctx.tenantId);
+        if (tenant) {
+          const { sendBookingRescheduled } = await import("@/lib/email");
+          const { buildBookingIcs } = await import("@/lib/ics");
+          const { getTenantCatalog } = await import("@/lib/tenants");
+          const { resolveBookingServiceNames } = await import("@/lib/bookingServices");
+
+          let svcNames = [];
+          try { svcNames = resolveBookingServiceNames({ ...prev, ...update }, await getTenantCatalog(ctx.tenantId)); } catch {}
+          const svcTxt = svcNames.join(", ");
+
+          const prevById = new Map((prev.additionalAppointments || []).filter((p) => p && p.id).map((p) => [p.id, p]));
+          const clientRecipients = [
+            { email: prev.clientEmail, name: prev.clientName },
+            ...sanitizeAdditionalClients(prev.additionalClients)
+              .filter((a) => a.email !== (prev.clientEmail || "").toLowerCase().trim())
+              .map((a) => ({ email: a.email, name: a.name })),
+          ].filter((r) => r.email);
+
+          for (const appt of added) {
+            const isNew = !(appt.id && prevById.has(appt.id));
+            const apptBooking = { ...prev, ...update, shootDate: appt.date, shootTime: appt.time };
+            const uid = appointmentIcsUid(params.id, appt.id);
+
+            // Photographer copy (no pricing), PUBLISH invite.
+            const photogEmail = update.photographerEmail || prev.photographerEmail;
+            if (photogEmail) {
+              try {
+                const ics = buildBookingIcs({
+                  booking: apptBooking, tenant, shootDate: appt.date, shootTime: appt.time,
+                  uid, sequence: 1, method: "PUBLISH",
+                  description: `${appt.label || "Additional appointment"}\\nClient: ${prev.clientName || ""}${svcTxt ? `\\nServices: ${svcTxt}` : ""}`,
+                });
+                await sendBookingRescheduled({
+                  booking: apptBooking, tenant, shootDate: appt.date, shootTime: appt.time,
+                  to: photogEmail, recipientName: update.photographerName || prev.photographerName || "",
+                  audience: "photographer", initialSchedule: isNew,
+                  icsContent: ics, icsMethod: "PUBLISH",
+                  extraRows: [
+                    appt.label ? { label: "Appointment", value: appt.label } : null,
+                    svcTxt ? { label: "Services", value: svcTxt } : null,
+                  ].filter(Boolean),
+                });
+              } catch (e) { console.error("[booking/PATCH] appt photographer notify failed:", e?.message); }
+            }
+
+            // Agent/client copies (RSVP attendee so their event updates in place).
+            for (const r of clientRecipients) {
+              try {
+                const ics = buildBookingIcs({
+                  booking: apptBooking, tenant, shootDate: appt.date, shootTime: appt.time,
+                  uid, sequence: 1, method: "REQUEST", attendeeEmail: r.email, attendeeName: r.name,
+                });
+                await sendBookingRescheduled({
+                  booking: apptBooking, tenant, shootDate: appt.date, shootTime: appt.time,
+                  to: r.email, recipientName: r.name, audience: "client", initialSchedule: isNew,
+                  icsContent: ics, icsMethod: "REQUEST",
+                  extraRows: appt.label ? [{ label: "Appointment", value: appt.label }] : [],
+                });
+              } catch (e) { console.error(`[booking/PATCH] appt client notify to ${r.email} failed:`, e?.message); }
+            }
+          }
+        }
+      } catch (e) { console.error("[booking/PATCH] secondary-appointment notify error:", e?.message); }
     }
   }
 
