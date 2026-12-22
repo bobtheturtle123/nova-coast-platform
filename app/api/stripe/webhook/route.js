@@ -3,6 +3,7 @@ import { adminDb } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { getTenantById } from "@/lib/tenants";
 import { sendBookingCreatedNotifications } from "@/lib/email";
+import { notifyTenant } from "@/lib/notify";
 import { sendAgentPortalEmail } from "@/lib/sendAgentPortal";
 import { sendBookingConfirmedSms } from "@/lib/sms";
 import { getTenantByStripeCustomerId, triggerReferralReward, applyPendingReferralCredits } from "@/lib/referral";
@@ -428,6 +429,13 @@ export async function POST(req) {
                   tenant,
                   adminEmail: tenant.email || null,
                 }));
+                // In-app dashboard bell notification for the owner/team.
+                notifyTenant(tenantId, {
+                  type: "booking",
+                  title: "New booking",
+                  body: `${booking.clientName || "A client"} — ${booking.fullAddress || booking.address || "new property"}`,
+                  link: `/dashboard/bookings/${bookingId}`,
+                }).catch(() => {});
                 sendAgentPortalEmail({ tenantId, booking, tenant, reason: "booking" })
                   .catch((e) => console.error("[stripe/webhook] agent portal FAILED:", e?.message || e));
                 sendBookingConfirmedSms({ booking, tenant })
@@ -482,6 +490,13 @@ export async function POST(req) {
                   tenant,
                   adminEmail: tenant.email || null,
                 }));
+                // In-app dashboard bell notification for the owner/team.
+                notifyTenant(tenantId, {
+                  type: "booking",
+                  title: "New booking",
+                  body: `${booking.clientName || "A client"} — ${booking.fullAddress || booking.address || "new property"}`,
+                  link: `/dashboard/bookings/${bookingId}`,
+                }).catch(() => {});
                 sendAgentPortalEmail({ tenantId, booking, tenant, reason: "booking" })
                   .catch((e) => console.error("[stripe/webhook] agent portal FAILED:", e?.message || e));
                 sendBookingConfirmedSms({ booking, tenant })
