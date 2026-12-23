@@ -1,9 +1,102 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   authedFetch, useAuthedData, PageHeader, Spinner, fmtUsd, fmtNum, fmtBytes,
 } from "../_ui";
+
+// ─── Read-only Support Mode launcher ──────────────────────────────────────────
+// Mints a 15-minute, read-only support session for ONE business or ONE agent and
+// opens the viewer. Minting is Platform Owner + FRESH 2FA only; when the server
+// says a fresh second factor is required, this falls back to an inline email-code
+// step (reusing /api/superadmin/2fa/{send,verify}) and retries once. No data is
+// changed, no email to the viewed user, no credentials — see lib/supportSession.js.
+function SupportModeButton({ mode, tenantId, agentEmail, label, className }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [verify, setVerify] = useState(false); // inline fresh-2FA step open?
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [msg, setMsg] = useState("");
+
+  async function mint() {
+    setBusy(true); setMsg("");
+    try {
+      const res = await authedFetch("/api/superadmin/support", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode, tenantId, agentEmail }),
+      });
+      const j = await res.json();
+      if (res.ok && j.ok) { router.push("/superadmin/support"); return; }
+      if (res.status === 401 && j.freshRequired) { setVerify(true); setMsg("A fresh verification is required to start Support Mode."); return; }
+      setMsg(j?.error || "Could not start Support Mode.");
+    } catch (e) { setMsg(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function sendCode() {
+    setBusy(true); setMsg("");
+    try {
+      const res = await authedFetch("/api/superadmin/2fa/send", { method: "POST" });
+      const j = await res.json();
+      if (res.ok) { setSent(true); setMsg(`Code sent to ${j.sentTo || "your email"}.`); }
+      else setMsg(j?.error || "Could not send the code.");
+    } catch (e) { setMsg(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function confirmCode() {
+    setBusy(true); setMsg("");
+    try {
+      const res = await authedFetch("/api/superadmin/2fa/verify", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }),
+      });
+      const j = await res.json();
+      if (!res.ok) { setMsg(j?.error || "Incorrect code."); return; }
+      setVerify(false); setSent(false); setCode("");
+      await mint(); // retry now that 2FA is fresh
+    } catch (e) { setMsg(e.message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <>
+      <button onClick={(e) => { e.stopPropagation(); mint(); }} disabled={busy}
+        className={className || "text-xs text-[#3486cf] hover:underline disabled:opacity-40"}>
+        {busy ? "…" : label}
+      </button>
+      {verify && (
+        <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4" onClick={(e) => { e.stopPropagation(); setVerify(false); }}>
+          <div className="bg-white rounded-xl max-w-sm w-full p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-display text-lg text-[#3486cf] mb-1">Verify to enter Support Mode</h3>
+            <p className="text-sm text-gray-500 mb-4">Support Mode needs a fresh second step. We&apos;ll email a 6-digit code.</p>
+            {!sent ? (
+              <button onClick={sendCode} disabled={busy} className="w-full py-2.5 rounded-xl text-sm font-semibold text-white bg-[#3486cf] hover:opacity-90 disabled:opacity-60">
+                {busy ? "Sending…" : "Email me a code"}
+              </button>
+            ) : (
+              <>
+                <input inputMode="numeric" maxLength={6} value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000"
+                  className="w-full text-center tracking-[8px] text-2xl font-bold border border-gray-200 rounded-xl py-3 mb-3 outline-none focus:border-[#3486cf]" />
+                <button onClick={confirmCode} disabled={busy || code.length !== 6}
+                  className="w-full py-2.5 rounded-xl text-sm font-semibold text-white bg-[#3486cf] hover:opacity-90 disabled:opacity-60">
+                  {busy ? "Verifying…" : "Verify & enter"}
+                </button>
+                <button onClick={sendCode} disabled={busy} className="w-full mt-2 text-xs text-gray-400 hover:text-gray-600">Resend code</button>
+              </>
+            )}
+            {msg && <p className="text-xs text-gray-500 mt-3 text-center">{msg}</p>}
+            <button onClick={() => setVerify(false)} className="w-full mt-3 text-xs text-gray-400 hover:text-gray-600">Cancel</button>
+          </div>
+        </div>
+      )}
+      {msg && !verify && <span className="block text-[11px] text-amber-600 mt-1">{msg}</span>}
+    </>
+  );
+}
 
 const CLASS_OPTS = [
   { key: "", label: "All classes" },
@@ -236,6 +329,7 @@ function BusinessesTab() {
                   <td className="p-3 text-right text-gray-600">{fmtNum(r.userCount)}</td>
                   <td className="p-3 text-right text-gray-600">{r.estRevenueUsd ? fmtUsd(r.estRevenueUsd) : "—"}</td>
                   <td className="p-3 text-right whitespace-nowrap">
+                    {isOwner && <><SupportModeButton mode="business" tenantId={r.id} label="View" /><span className="text-gray-200 mx-2">|</span></>}
                     {r.state !== "archived"
                       ? <button disabled={r.protected || busy} onClick={() => { if (confirm("Archive this account? Reversible within 30 days.")) patchAccount(r.id, { action: "archive" }); }}
                           className="text-xs text-red-500 hover:underline disabled:opacity-30 disabled:no-underline">Archive</button>
@@ -476,7 +570,7 @@ export default function AccountsPage() {
 // Phase-2 actions are designed but not built; shown disabled so the layout is final.
 const PHASE2_ACTIONS = [
   "Resend invitation", "Send password reset", "Suspend / reactivate",
-  "Revoke sessions", "Review auth activity", "Identify duplicates", "Support-mode preview",
+  "Revoke sessions", "Review auth activity", "Identify duplicates",
 ];
 
 function AgentsTab() {
@@ -487,9 +581,11 @@ function AgentsTab() {
   const [sort, setSort] = useState("registeredAt:desc");
   const [page, setPage] = useState(1);
   const [detail, setDetail] = useState(null); // { email, data, loading, error }
+  const [isOwner, setIsOwner] = useState(false);
   const pageSize = 50;
 
   useEffect(() => { const t = setTimeout(() => { setQd(q); setPage(1); }, 300); return () => clearTimeout(t); }, [q]);
+  useEffect(() => { (async () => { try { const r = await authedFetch("/api/superadmin/me"); const j = await r.json(); setIsOwner(!!j?.isOwner); } catch {} })(); }, []);
 
   const qs = useMemo(() => {
     const [s, d] = sort.split(":");
@@ -665,7 +761,10 @@ function AgentsTab() {
                       {a.associations.map((as) => (
                         <div key={as.tenantId} className="flex items-center justify-between text-xs bg-white border border-gray-100 rounded-sm p-2">
                           <div><span className="text-gray-700">{as.businessName}</span><br /><span className="text-gray-400">{fmtNum(as.bookingCount)} bookings · {fmtNum(as.galleryCount)} galleries</span></div>
-                          <PortalChip status={as.portalStatus} />
+                          <div className="flex items-center gap-2">
+                            <PortalChip status={as.portalStatus} />
+                            {isOwner && <SupportModeButton mode="agent" tenantId={as.tenantId} agentEmail={a.email} label="View read-only" />}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -707,7 +806,7 @@ function AgentsTab() {
                           className="px-2 py-1 rounded-sm border border-gray-200 text-xs text-gray-400 cursor-not-allowed">{label}</button>
                       ))}
                     </div>
-                    <p className="text-[11px] text-gray-400 mt-2 italic">Gated, audited write-actions and the read-only support-mode portal preview are designed and will be enabled in Phase 2.</p>
+                    <p className="text-[11px] text-gray-400 mt-2 italic">Gated, audited write-actions are designed and will be enabled in Phase 2. The read-only Support Mode viewer is live — use &ldquo;View read-only&rdquo; on a business association above.</p>
                   </div>
                 </div>
               );

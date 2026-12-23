@@ -6,6 +6,7 @@ import { isDemo, getDemoAgents } from "@/lib/demoData";
 import Link from "next/link";
 import { avatarColor, initials } from "@/lib/avatar";
 import { useDashboardPermissions } from "@/lib/dashboardPermissions";
+import { CUSTOMER_MERGE_ENABLED } from "@/lib/customerDedupe";
 
 // Currency with cents + thousands separator ($7,506.5 -> $7,506.50)
 const money = (n) =>
@@ -628,9 +629,15 @@ function DuplicatesModal({ clusters, onClose, onMerged }) {
         </div>
 
         <div className="p-6 space-y-5">
-          <div className="text-xs text-gray-500 rounded-lg px-3 py-2.5" style={{ background: "#F8FAFC", border: "1px solid #E2E8F0" }}>
-            Pick the record to keep, preview the merge, then confirm. Bookings, galleries and invoices stay linked by email and are never changed. A registered portal account with a different email can’t be merged away.
-          </div>
+          {CUSTOMER_MERGE_ENABLED ? (
+            <div className="text-xs text-gray-500 rounded-lg px-3 py-2.5" style={{ background: "#F8FAFC", border: "1px solid #E2E8F0" }}>
+              Pick the record to keep, preview the merge, then confirm. Bookings, galleries and invoices stay linked by email and are never changed. A registered portal account with a different email can’t be merged away.
+            </div>
+          ) : (
+            <div className="text-xs rounded-lg px-3 py-2.5" style={{ background: "#FFFBEB", border: "1px solid #FDE68A", color: "#92400E" }}>
+              <span className="font-semibold">Detection only.</span> Merging is turned off while we verify that every historical relationship — galleries, bookings, invoices, payment history, download links and portal permissions — is preserved and fully restorable. Nothing here changes, archives or deletes any customer record. You can preview what a merge <em>would</em> do, but it will not run.
+            </div>
+          )}
 
           {clusters.map((cluster, idx) => {
             const chosen = primary[idx] || cluster.members[0]?.id;
@@ -709,9 +716,13 @@ function DuplicatesModal({ clusters, onClose, onMerged }) {
                       ) : (
                         <>
                           <button onClick={() => setPreview((p) => ({ ...p, [idx]: null }))} className="btn-outline text-sm px-4 py-1.5">Back</button>
-                          <button onClick={() => callMerge(idx, cluster, false)} disabled={busy[idx] === "merge" || !(pv.willDeleteIds?.length)} className="btn-primary text-sm px-4 py-1.5">
-                            {busy[idx] === "merge" ? "Merging…" : "Confirm merge"}
-                          </button>
+                          {CUSTOMER_MERGE_ENABLED ? (
+                            <button onClick={() => callMerge(idx, cluster, false)} disabled={busy[idx] === "merge" || !(pv.willDeleteIds?.length)} className="btn-primary text-sm px-4 py-1.5">
+                              {busy[idx] === "merge" ? "Merging…" : "Confirm merge"}
+                            </button>
+                          ) : (
+                            <span className="text-[11px]" style={{ color: "#92400E" }}>Merging disabled — preview only</span>
+                          )}
                         </>
                       )}
                     </div>

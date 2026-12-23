@@ -1,6 +1,6 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
-import { planMerge } from "@/lib/customerDedupe";
+import { planMerge, CUSTOMER_MERGE_ENABLED } from "@/lib/customerDedupe";
 import { logAdminAction } from "@/lib/auditLog";
 
 async function getCtx(req) {
@@ -99,7 +99,19 @@ export async function POST(req) {
       "Registered portal accounts with a different email are never merged.",
   };
 
-  if (dryRun) return Response.json({ ok: true, dryRun: true, preview });
+  if (dryRun) return Response.json({ ok: true, dryRun: true, mergeEnabled: CUSTOMER_MERGE_ENABLED, preview });
+
+  // Destructive merging is disabled until historical relationships are verified
+  // to be fully preservable/restorable. Detection + preview stay available; no
+  // customer record is ever modified, archived or deleted while this is off.
+  if (!CUSTOMER_MERGE_ENABLED) {
+    return Response.json({
+      ok: false,
+      disabled: true,
+      error: "Customer merging is disabled. Duplicate detection is informational only until historical relationships (galleries, bookings, invoices, payment history, download links, portal permissions) are verified preservable.",
+      preview,
+    }, { status: 403 });
+  }
 
   if (plan.mergeableIds.length === 0) {
     return Response.json({ ok: false, error: "Nothing to merge — all selected records are blocked.", preview }, { status: 400 });
