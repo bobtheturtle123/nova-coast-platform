@@ -1,5 +1,6 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { sanitizePartnerDiscount } from "@/lib/partnerDiscount";
+import { sanitizeEmail } from "@/lib/customerDedupe";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -20,6 +21,15 @@ export async function PATCH(req, { params }) {
   const update = {};
   for (const k of allowed) {
     if (body[k] !== undefined) update[k] = body[k];
+  }
+  // Never let a mailto: prefix (or stray case/space) be stored on the email.
+  // Note: this edits the field only; the doc id stays keyed to the original
+  // email. Reconciling a changed address to a new identity is a merge, not an
+  // inline edit — the dedupe/merge tool handles that deliberately.
+  if (update.email !== undefined) {
+    const clean = sanitizeEmail(update.email);
+    if (!clean) return Response.json({ error: "A valid email is required" }, { status: 400 });
+    update.email = clean;
   }
 
   // Partner pricing for this individual agent (a team-wide rate lives on the

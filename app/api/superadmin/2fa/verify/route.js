@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { adminDb } from "@/lib/firebase-admin";
-import { getSuperAdminCtx } from "@/lib/superadmin";
+import { resolveAdmin } from "@/lib/superadmin";
 
 export const dynamic = "force-dynamic";
 
@@ -12,8 +12,9 @@ const hashCode = (code, uid) =>
   crypto.createHash("sha256").update(`${code}:${uid}:${process.env.CRON_SECRET || "kyoria"}`).digest("hex");
 
 export async function POST(req) {
-  const ctx = await getSuperAdminCtx(req);
+  const ctx = await resolveAdmin(req);
   if (!ctx) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (ctx.status !== "active") return Response.json({ error: "Your administrator access has been suspended." }, { status: 403 });
 
   const { code } = await req.json().catch(() => ({}));
   if (!code || !/^\d{6}$/.test(String(code))) {

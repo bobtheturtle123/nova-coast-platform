@@ -1,5 +1,8 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { resolveQcScope } from "@/lib/qcScope";
+import { enrichAuthByEmail } from "@/lib/authEnrich";
+import { customerPortalStatus } from "@/lib/agentIdentity";
+import { sanitizeEmail } from "@/lib/customerDedupe";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -55,15 +58,42 @@ export async function GET(req) {
     collectedByEmail[email] = (collectedByEmail[email] || 0) + sum;
   });
 
-  const agents = snap.docs
+  const prelim = snap.docs
     .map((d) => {
-      const data = serialize(d.data());
+      const raw = d.data();
+      const data = serialize(raw);
       const email = (data.email || "").toLowerCase().trim();
-      // Override denormalized totalSpent with collected-only revenue.
-      return { id: d.id, ...data, _email: email, totalSpent: collectedByEmail[email] || 0 };
+      // Collected revenue for this customer = their primary email PLUS any
+      // secondary emails folded in by a merge, so merged history stays visible.
+      const secondary = Array.isArray(raw.secondaryEmails) ? raw.secondaryEmails : [];
+      const collected = [email, ...secondary.map((e) => String(e || "").toLowerCase().trim())]
+        .filter(Boolean)
+        .reduce((s, e) => s + (collectedByEmail[e] || 0), 0);
+      return { id: d.id, ...data, _email: email, _raw: raw, totalSpent: collected };
     })
-    .filter((a) => !ownerEmail || a._email !== ownerEmail)
-    .map(({ _email, ...a }) => a);
+    .filter((a) => !ownerEmail || a._email !== ownerEmail);
+
+  // Portal status + last login — scoped STRICTLY to this tenant's own customers.
+  // We only look up Firebase Auth for records that are registered portal accounts
+  // in THIS tenant (hasAccount === true); contacts/invites are never looked up.
+  // The shared auth identity is global, but we surface its state only against the
+  // caller's own customer records — no other tenant's data is read here.
+  const now = Date.now();
+  const registeredEmails = prelim
+    .filter((a) => a._raw?.hasAccount === true && a._email)
+    .map((a) => a._email);
+  const authByEmail = registeredEmails.length ? await enrichAuthByEmail(registeredEmails) : {};
+
+  const agents = prelim.map(({ _email, _raw, ...a }) => {
+    const auth = authByEmail[_email] || null;
+    const portalStatus = customerPortalStatus(_raw, auth, { now });
+    return {
+      ...a,
+      portalStatus,                                               // contact_only|invited|registered|active|inactive|suspended
+      lastLoginAt: auth && auth.lastLoginAtMs ? new Date(auth.lastLoginAtMs).toISOString() : null,
+      emailVerified: auth ? auth.emailVerified : null,
+    };
+  });
   return Response.json({ agents });
 }
 
@@ -75,7 +105,12 @@ export async function PUT(req) {
   const { name, email, phone, company, notes } = await req.json();
   if (!name || !email) return Response.json({ error: "Name and email required" }, { status: 400 });
 
-  const agentId = Buffer.from(email.toLowerCase()).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 32);
+  // Sanitize the email BEFORE keying so a mailto: prefix (or stray case/space)
+  // can never be stored or create a duplicate doc id.
+  const cleanEmail = sanitizeEmail(email);
+  if (!cleanEmail) return Response.json({ error: "A valid email is required" }, { status: 400 });
+
+  const agentId = Buffer.from(cleanEmail).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 32);
   const ref = adminDb.collection("tenants").doc(ctx.tenantId).collection("agents").doc(agentId);
   const existing = await ref.get();
 
@@ -93,7 +128,7 @@ export async function PUT(req) {
   await ref.set({
     id: agentId,
     name,
-    email: email.toLowerCase().trim(),
+    email: cleanEmail,
     phone: phone || "",
     company: company || "",
     notes: notes || "",
@@ -114,7 +149,9 @@ export async function POST(req) {
   const { email } = await req.json();
   if (!email) return Response.json({ agent: null });
 
-  const agentId = Buffer.from(email.toLowerCase()).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 32);
+  const cleanEmail = sanitizeEmail(email);
+  if (!cleanEmail) return Response.json({ agent: null });
+  const agentId = Buffer.from(cleanEmail).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 32);
   const doc = await adminDb
     .collection("tenants").doc(ctx.tenantId)
     .collection("agents").doc(agentId)

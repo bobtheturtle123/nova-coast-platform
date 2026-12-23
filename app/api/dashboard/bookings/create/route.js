@@ -296,6 +296,15 @@ export async function POST(req) {
             const fromEmail = process.env.RESEND_FROM_EMAIL || "no-reply@mail.kyoriaos.com";
             const from      = `${bizName} <${fromEmail}>`;
             const adminEmail = tenant.email || adminRecord?.email || null;
+            // Mail goes out from a shared no-reply address whose replies are NOT
+            // forwarded to the tenant, so client copy must point to the studio's
+            // real contact rather than telling people to "reply to this email".
+            const contactEmail = tenant.branding?.email || tenant.email || adminRecord?.email || "";
+            const contactPhone = tenant.branding?.phone || tenant.phone || "";
+            const contactBits  = [contactEmail, contactPhone].filter(Boolean);
+            const clientContact = contactBits.length
+              ? `Questions? Contact ${bizName} at ${contactBits.join(" or ")}.`
+              : `Questions? Contact ${bizName}.`;
 
             // Build .ics attachment FIRST so it's available when pushing client email below
             function to24h(t) {
@@ -376,7 +385,7 @@ export async function POST(req) {
                   html: bookingHtml(
                     "Booking Confirmed",
                     `Hi ${clientName}, your booking for <strong>${fullAddress}</strong> has been created.`,
-                    `<p style="color:#888;font-size:12px;margin:0">Questions? Reply to this email.</p>`
+                    `<p style="color:#888;font-size:12px;margin:0">${clientContact}</p>`
                   ),
                   ...(icsAttachment.length ? { attachments: icsAttachment } : {}),
                 }).then(() => console.log("[email] client confirmation sent to", clientEmail))
@@ -393,7 +402,7 @@ export async function POST(req) {
                   html: bookingHtml(
                     "Booking Confirmed",
                     `Hi ${ac.name || "there"}, the booking for <strong>${fullAddress}</strong> has been created.`,
-                    `<p style="color:#888;font-size:12px;margin:0">Questions? Reply to this email.</p>`
+                    `<p style="color:#888;font-size:12px;margin:0">${clientContact}</p>`
                   ),
                   ...(icsAttachment.length ? { attachments: icsAttachment } : {}),
                 }).then(() => console.log("[email] client confirmation sent to", ac.email))
