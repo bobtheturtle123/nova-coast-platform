@@ -170,9 +170,95 @@ export default function DashboardLayout({ children }) {
   const [deactivated,        setDeactivated]        = useState(false);
   const [reactivating,       setReactivating]       = useState(false);
   const [isPlatformAdmin,    setIsPlatformAdmin]    = useState(false);
+  const [tenantUnavailable,  setTenantUnavailable]  = useState(false);
 
   const hadRealUser   = useRef(false);
   const resumeTried   = useRef(false);
+  const retryTimer    = useRef(null);
+  const retryCount    = useRef(0);
+  const lastRole      = useRef("owner");
+  const gateRef       = useRef(null);
+
+  // Transient-failure retry for the subscription gate. A Firestore quota
+  // exhaustion or brief outage must never look like "no subscription": we show a
+  // service-unavailable screen and retry with backoff instead of routing an
+  // existing customer to the purchase page.
+  const scheduleTenantRetry = useCallback(() => {
+    setTenantUnavailable(true);
+    retryCount.current += 1;
+    const delay = Math.min(15000, 2000 * retryCount.current); // 2s, 4s, … capped at 15s
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = setTimeout(() => {
+      const cur = auth.currentUser;
+      if (cur && gateRef.current) gateRef.current(cur);
+    }, delay);
+  }, []);
+
+  // The subscription gate, shared by the initial auth check and transient
+  // retries. Three outcomes, by design:
+  //   • active / unlimited          → reveal the dashboard
+  //   • positively no subscription  → /auth/plan (enforcement preserved)
+  //   • could not determine (Firestore quota exhausted, 5xx, or network error)
+  //        → show a transient "service unavailable" screen and retry safely.
+  //          An existing customer is NEVER sent to the purchase page, and the
+  //          dashboard is NEVER rendered without positive confirmation.
+  const runTenantGate = useCallback(async (u) => {
+    let tok;
+    try { tok = await u.getIdToken(); }
+    catch { scheduleTenantRetry(); return; }
+
+    try {
+      const res = await fetch("/api/dashboard/tenant", { headers: { Authorization: `Bearer ${tok}` } });
+      // Genuine auth failure → login (never the purchase page).
+      if (res.status === 401 || res.status === 403) { router.push("/auth/login"); return; }
+      // Tenant record genuinely missing → onboarding.
+      if (res.status === 404) { router.push("/onboarding"); return; }
+      // Any other non-OK (503 quota / 5xx) = indeterminate → retry, never /auth/plan.
+      if (!res.ok) { scheduleTenantRetry(); return; }
+
+      const d = await res.json();
+      if (d.tenant?.businessName)      setTenantName(d.tenant.businessName);
+      if (d.tenant?.branding?.logoUrl) setTenantLogo(d.tenant.branding.logoUrl);
+      setTenantPlan(getEffectivePlan(d.tenant));
+      setTenantSettings({
+        tempUnit: d.tenant?.tempUnit || "F",
+        locale:   d.tenant?.locale   || "en-US",
+        currency: d.tenant?.currency || "USD",
+      });
+      const hasSub = !!(d.tenant?.stripeSubscriptionId || d.tenant?.permanentPlan) || isUnlimitedTenant(d.tenant);
+      if (!hasSub) {
+        // Positively confirmed: no active subscription. Enforcement preserved.
+        router.push("/auth/plan");
+        return;
+      }
+      setSubscriptionLapsed(d.tenant?.subscriptionStatus === "canceled");
+    } catch {
+      // Could not reach our own API — transient, retry.
+      scheduleTenantRetry();
+      return;
+    }
+
+    // Confirmed good: clear transient state and reveal the dashboard.
+    if (retryTimer.current) { clearTimeout(retryTimer.current); retryTimer.current = null; }
+    retryCount.current = 0;
+    setTenantUnavailable(false);
+
+    // Self-deactivated member → reactivate screen instead of the dashboard.
+    try {
+      const meRes = await fetch("/api/dashboard/team/me", { headers: { Authorization: `Bearer ${tok}` } });
+      if (meRes.ok) {
+        const me = await meRes.json();
+        if (me.member && me.member.active === false) setDeactivated(true);
+      }
+    } catch {}
+
+    setUser(u);
+    setUserRole(lastRole.current);
+  }, [router, scheduleTenantRetry]);
+
+  useEffect(() => { gateRef.current = runTenantGate; }, [runTenantGate]);
+  useEffect(() => () => { if (retryTimer.current) clearTimeout(retryTimer.current); }, []);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
       // View-only demo wins for this tab — even over a signed-in session — so an
@@ -225,57 +311,21 @@ export default function DashboardLayout({ children }) {
         if (!repaired) { router.push("/onboarding"); return; }
       }
       const role = tokenResult.claims.role || "owner";
-      const tok = await u.getIdToken();
+      lastRole.current = role;
 
       // Issue / roll the durable HttpOnly session cookie so the 7-day inactivity
       // window slides forward on every visit (no-op unless the resume flag is on).
       syncServerSession(u);
 
-      // Fetch tenant and enforce subscription gate before rendering any dashboard
-      // page. SECURITY: this gate is FAIL-CLOSED — if we can't positively confirm
-      // an active subscription (network error, bad response, no sub), we do NOT
-      // render the dashboard. A previous fail-open path let unpaid accounts in.
-      try {
-        const res = await fetch("/api/dashboard/tenant", {
-          headers: { Authorization: `Bearer ${tok}` },
-        });
-        if (!res.ok) { router.push("/auth/plan"); return; }
-        const d = await res.json();
-        if (d.tenant?.businessName) setTenantName(d.tenant.businessName);
-        if (d.tenant?.branding?.logoUrl) setTenantLogo(d.tenant.branding.logoUrl);
-        setTenantPlan(getEffectivePlan(d.tenant));
-        setTenantSettings({
-          tempUnit: d.tenant?.tempUnit || "F",
-          locale:   d.tenant?.locale   || "en-US",
-          currency: d.tenant?.currency || "USD",
-        });
-        const hasSub = !!(d.tenant?.stripeSubscriptionId || d.tenant?.permanentPlan) || isUnlimitedTenant(d.tenant);
-        if (!hasSub) {
-          router.push("/auth/plan");
-          return;
-        }
-        setSubscriptionLapsed(d.tenant?.subscriptionStatus === "canceled");
-      } catch {
-        // Could not verify subscription — fail closed: send to plan selection.
-        router.push("/auth/plan");
-        return;
-      }
-
-      // Detect a member who deactivated their own profile — show a reactivate
-      // screen instead of the dashboard (and never the company onboarding).
-      try {
-        const meRes = await fetch("/api/dashboard/team/me", { headers: { Authorization: `Bearer ${tok}` } });
-        if (meRes.ok) {
-          const me = await meRes.json();
-          if (me.member && me.member.active === false) setDeactivated(true);
-        }
-      } catch {}
-
-      setUser(u);
-      setUserRole(role);
+      // Enforce the subscription gate before rendering any dashboard page.
+      // runTenantGate reveals the dashboard only on positive confirmation of an
+      // active/unlimited subscription; a genuine "no subscription" still routes
+      // to /auth/plan, while a transient DB/quota failure shows a retry screen
+      // instead of the purchase page.
+      await runTenantGate(u);
     });
     return unsub;
-  }, [router]);
+  }, [router, runTenantGate]);
 
   async function reactivateSelf() {
     setReactivating(true);
@@ -347,6 +397,28 @@ export default function DashboardLayout({ children }) {
       }).catch(() => {});
     });
   }, [user, pathname]);
+
+  // Transient backend/quota failure: we could not confirm the subscription, so we
+  // neither render the dashboard nor send the customer to the purchase page. Show
+  // a reassuring, auto-retrying service message instead.
+  if (tenantUnavailable) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-6" style={{ background: "var(--bg-base)" }}>
+        <div className="max-w-sm w-full text-center bg-white border border-gray-200 rounded-2xl p-8 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 flex items-center justify-center mx-auto mb-4">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#d97706" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M5.07 19h13.86a2 2 0 001.74-2.99l-6.93-12a2 2 0 00-3.48 0l-6.93 12A2 2 0 005.07 19z" /></svg>
+          </div>
+          <h1 className="text-lg font-bold text-[#0F172A]">We&rsquo;re having trouble connecting</h1>
+          <p className="text-sm text-gray-500 mt-1 mb-5">Your account is fine &mdash; we just can&rsquo;t reach our servers right now. This usually clears up on its own, and we&rsquo;re retrying automatically.</p>
+          <div className="w-5 h-5 border-2 border-gray-200 border-t-gray-500 rounded-full animate-spin mx-auto mb-5" />
+          <button onClick={() => { const cur = auth.currentUser; if (cur) runTenantGate(cur); }}
+            className="btn-primary w-full py-2.5 text-sm">Try again now</button>
+          <button onClick={async () => { await clearServerSession(); const { signOut } = await import("firebase/auth"); await signOut(auth); router.push("/auth/login"); }}
+            className="w-full text-sm text-gray-400 hover:text-gray-600 mt-3">Sign out</button>
+        </div>
+      </div>
+    );
+  }
 
   if (user === undefined) {
     return (
