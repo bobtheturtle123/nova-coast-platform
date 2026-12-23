@@ -2,6 +2,7 @@ import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { resolveQcScope } from "@/lib/qcScope";
 import { enrichAuthByEmail } from "@/lib/authEnrich";
 import { customerPortalStatus } from "@/lib/agentIdentity";
+import { sanitizeEmail } from "@/lib/customerDedupe";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -62,8 +63,13 @@ export async function GET(req) {
       const raw = d.data();
       const data = serialize(raw);
       const email = (data.email || "").toLowerCase().trim();
-      // Override denormalized totalSpent with collected-only revenue.
-      return { id: d.id, ...data, _email: email, _raw: raw, totalSpent: collectedByEmail[email] || 0 };
+      // Collected revenue for this customer = their primary email PLUS any
+      // secondary emails folded in by a merge, so merged history stays visible.
+      const secondary = Array.isArray(raw.secondaryEmails) ? raw.secondaryEmails : [];
+      const collected = [email, ...secondary.map((e) => String(e || "").toLowerCase().trim())]
+        .filter(Boolean)
+        .reduce((s, e) => s + (collectedByEmail[e] || 0), 0);
+      return { id: d.id, ...data, _email: email, _raw: raw, totalSpent: collected };
     })
     .filter((a) => !ownerEmail || a._email !== ownerEmail);
 
@@ -99,7 +105,12 @@ export async function PUT(req) {
   const { name, email, phone, company, notes } = await req.json();
   if (!name || !email) return Response.json({ error: "Name and email required" }, { status: 400 });
 
-  const agentId = Buffer.from(email.toLowerCase()).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 32);
+  // Sanitize the email BEFORE keying so a mailto: prefix (or stray case/space)
+  // can never be stored or create a duplicate doc id.
+  const cleanEmail = sanitizeEmail(email);
+  if (!cleanEmail) return Response.json({ error: "A valid email is required" }, { status: 400 });
+
+  const agentId = Buffer.from(cleanEmail).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 32);
   const ref = adminDb.collection("tenants").doc(ctx.tenantId).collection("agents").doc(agentId);
   const existing = await ref.get();
 
@@ -117,7 +128,7 @@ export async function PUT(req) {
   await ref.set({
     id: agentId,
     name,
-    email: email.toLowerCase().trim(),
+    email: cleanEmail,
     phone: phone || "",
     company: company || "",
     notes: notes || "",
@@ -138,7 +149,9 @@ export async function POST(req) {
   const { email } = await req.json();
   if (!email) return Response.json({ agent: null });
 
-  const agentId = Buffer.from(email.toLowerCase()).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 32);
+  const cleanEmail = sanitizeEmail(email);
+  if (!cleanEmail) return Response.json({ agent: null });
+  const agentId = Buffer.from(cleanEmail).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 32);
   const doc = await adminDb
     .collection("tenants").doc(ctx.tenantId)
     .collection("agents").doc(agentId)

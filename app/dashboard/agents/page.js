@@ -566,6 +566,174 @@ function ImportModal({ onClose, onImported }) {
   );
 }
 
+// ─── Duplicate review & merge modal ────────────────────────────────────────────
+// Lists potential-duplicate clusters within the tenant. The admin picks ONE
+// survivor per cluster, previews the merge (dryRun), then executes it. All
+// merging happens server-side within the caller's own tenant; bookings,
+// galleries and invoices (keyed by email) are never touched.
+const CONF_META = {
+  high:   { label: "Likely duplicate",   bg: "#FEE2E2", fg: "#B91C1C", bd: "#FECACA" },
+  medium: { label: "Possible duplicate", bg: "#FEF3C7", fg: "#B45309", bd: "#FDE68A" },
+  low:    { label: "Weak match",         bg: "#F1F5F9", fg: "#64748B", bd: "#E2E8F0" },
+};
+const MATCH_LABEL = { email: "same email", phone: "same phone", name: "same name" };
+
+function DuplicatesModal({ clusters, onClose, onMerged }) {
+  // Per-cluster UI state keyed by cluster index.
+  const [primary, setPrimary] = useState({});   // idx -> chosen survivor id
+  const [preview, setPreview] = useState({});    // idx -> preview object
+  const [busy, setBusy]       = useState({});    // idx -> "preview" | "merge"
+  const [error, setError]     = useState({});    // idx -> message
+  const [done, setDone]       = useState({});    // idx -> result summary
+
+  async function callMerge(idx, cluster, dryRun) {
+    const primaryId = primary[idx] || cluster.members[0]?.id;
+    const duplicateIds = cluster.members.map((m) => m.id).filter((id) => id !== primaryId);
+    if (!primaryId || duplicateIds.length === 0) return;
+    setError((e) => ({ ...e, [idx]: null }));
+    setBusy((b) => ({ ...b, [idx]: dryRun ? "preview" : "merge" }));
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const res = await fetch("/api/dashboard/agents/merge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ primaryId, duplicateIds, dryRun }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setError((e) => ({ ...e, [idx]: d.error || "Request failed." })); return; }
+      if (dryRun) { setPreview((p) => ({ ...p, [idx]: d.preview })); }
+      else {
+        setDone((x) => ({ ...x, [idx]: d }));
+        setPreview((p) => ({ ...p, [idx]: null }));
+      }
+    } catch {
+      setError((e) => ({ ...e, [idx]: "Network error." }));
+    } finally {
+      setBusy((b) => ({ ...b, [idx]: null }));
+    }
+  }
+
+  const anyDone = Object.keys(done).length > 0;
+
+  return (
+    <div className="modal-backdrop">
+      <div className="absolute inset-0" onClick={onClose} />
+      <div className="modal-card relative w-full max-w-[640px] max-h-[90dvh] overflow-y-auto">
+        <div className="sticky top-0 bg-white flex items-center justify-between px-6 py-4 z-10" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+          <div>
+            <h2 className="text-[15px] font-semibold text-[#0F172A]">Review potential duplicates</h2>
+            <p className="text-xs text-gray-400 mt-0.5">{clusters.length} group{clusters.length === 1 ? "" : "s"} flagged by email, phone or name</p>
+          </div>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+        </div>
+
+        <div className="p-6 space-y-5">
+          <div className="text-xs text-gray-500 rounded-lg px-3 py-2.5" style={{ background: "#F8FAFC", border: "1px solid #E2E8F0" }}>
+            Pick the record to keep, preview the merge, then confirm. Bookings, galleries and invoices stay linked by email and are never changed. A registered portal account with a different email can’t be merged away.
+          </div>
+
+          {clusters.map((cluster, idx) => {
+            const chosen = primary[idx] || cluster.members[0]?.id;
+            const cm = CONF_META[cluster.confidence] || CONF_META.low;
+            const pv = preview[idx];
+            const result = done[idx];
+
+            return (
+              <div key={idx} style={{ border: "1px solid var(--border-subtle)", borderRadius: 12, overflow: "hidden" }}>
+                <div className="flex items-center gap-2 px-4 py-2.5" style={{ background: "#FAFBFC", borderBottom: "1px solid var(--border-subtle)" }}>
+                  <span style={{
+                    fontSize: 10.5, fontWeight: 700, borderRadius: 99, padding: "2px 9px",
+                    background: cm.bg, color: cm.fg, border: `1px solid ${cm.bd}`,
+                  }}>{cm.label}</span>
+                  {(cluster.matchedBy || []).map((m) => (
+                    <span key={m} className="text-[11px] text-gray-500">{MATCH_LABEL[m] || m}</span>
+                  ))}
+                  <span className="text-[11px] text-gray-400 ml-auto">{cluster.members.length} records</span>
+                </div>
+
+                {result ? (
+                  <div className="px-4 py-4 text-sm" style={{ color: "#15803D" }}>
+                    ✓ Merged {result.merged} record{result.merged === 1 ? "" : "s"} into the survivor.
+                    {result.secondaryEmails?.length ? ` Kept ${result.secondaryEmails.length} secondary email${result.secondaryEmails.length === 1 ? "" : "s"}.` : ""}
+                    {result.blocked?.length ? (
+                      <div className="text-[12px] mt-1" style={{ color: "#B45309" }}>
+                        {result.blocked.length} record{result.blocked.length === 1 ? " was" : "s were"} kept separate (registered account with a different email).
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <>
+                    <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
+                      {cluster.members.map((mem) => (
+                        <label key={mem.id} className="flex items-start gap-3 px-4 py-3 cursor-pointer hover:bg-gray-50">
+                          <input
+                            type="radio"
+                            name={`primary-${idx}`}
+                            checked={chosen === mem.id}
+                            onChange={() => { setPrimary((p) => ({ ...p, [idx]: mem.id })); setPreview((p) => ({ ...p, [idx]: null })); }}
+                            className="mt-1"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-semibold text-[#0F172A] truncate">{mem.name || "(no name)"}</span>
+                              {mem.hasAccount && <span style={{ fontSize: 9.5, fontWeight: 700, color: "#0369A1", background: "#E0F2FE", border: "1px solid #BAE6FD", borderRadius: 99, padding: "1px 6px" }}>Registered</span>}
+                              {mem.emailHadMailto && <span style={{ fontSize: 9.5, fontWeight: 700, color: "#B91C1C", background: "#FEE2E2", border: "1px solid #FECACA", borderRadius: 99, padding: "1px 6px" }}>malformed email</span>}
+                              {chosen === mem.id && <span style={{ fontSize: 9.5, fontWeight: 700, color: "#15803D", background: "#F0FDF4", border: "1px solid #BBF7D0", borderRadius: 99, padding: "1px 6px" }}>keep</span>}
+                            </div>
+                            <div className="text-[12px] text-gray-500 mt-0.5 break-all">
+                              {mem.email || "(no email)"}{mem.phone ? ` · ${mem.phone}` : ""}{mem.company ? ` · ${mem.company}` : ""}
+                            </div>
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+
+                    {pv && (
+                      <div className="px-4 py-3 text-[12px]" style={{ background: "#F8FAFC", borderTop: "1px solid var(--border-subtle)" }}>
+                        <div className="font-semibold text-[#0F172A] mb-1">Merge preview</div>
+                        <div className="text-gray-600">Survivor email: <span className="font-medium">{pv.survivor?.email || "—"}</span></div>
+                        {pv.secondaryEmails?.length ? <div className="text-gray-600">Secondary emails kept: {pv.secondaryEmails.join(", ")}</div> : null}
+                        <div className="text-gray-600">Records to delete: {pv.willDeleteIds?.length || 0}</div>
+                        {pv.teamUpdates?.length ? <div className="text-gray-600">Teams updated: {pv.teamUpdates.length}</div> : null}
+                        {pv.blocked?.length ? <div style={{ color: "#B45309" }} className="mt-1">{pv.blocked.length} kept separate (registered account, different email).</div> : null}
+                      </div>
+                    )}
+
+                    {error[idx] && <div className="px-4 py-2 text-[12px]" style={{ color: "#B91C1C" }}>{error[idx]}</div>}
+
+                    <div className="flex items-center justify-end gap-2 px-4 py-3" style={{ borderTop: "1px solid var(--border-subtle)" }}>
+                      {!pv ? (
+                        <button onClick={() => callMerge(idx, cluster, true)} disabled={busy[idx] === "preview"} className="btn-outline text-sm px-4 py-1.5">
+                          {busy[idx] === "preview" ? "Checking…" : "Preview merge"}
+                        </button>
+                      ) : (
+                        <>
+                          <button onClick={() => setPreview((p) => ({ ...p, [idx]: null }))} className="btn-outline text-sm px-4 py-1.5">Back</button>
+                          <button onClick={() => callMerge(idx, cluster, false)} disabled={busy[idx] === "merge" || !(pv.willDeleteIds?.length)} className="btn-primary text-sm px-4 py-1.5">
+                            {busy[idx] === "merge" ? "Merging…" : "Confirm merge"}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
+
+          {clusters.length === 0 && (
+            <div className="text-center text-sm text-gray-400 py-8">No potential duplicates found.</div>
+          )}
+        </div>
+
+        <div className="sticky bottom-0 bg-white px-6 py-4 flex justify-end" style={{ borderTop: "1px solid var(--border-subtle)" }}>
+          <button onClick={anyDone ? onMerged : onClose} className="btn-primary text-sm px-6">{anyDone ? "Done" : "Close"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Main page ────────────────────────────────────────────────────────────────
 export default function AgentsPage() {
   const [agents,        setAgents]        = useState([]);
@@ -579,6 +747,8 @@ export default function AgentsPage() {
   const [showTeamModal, setShowTeamModal] = useState(false);
   const [editingTeam,   setEditingTeam]   = useState(null);
   const [showImport,    setShowImport]    = useState(false);
+  const [duplicates,    setDuplicates]    = useState([]);
+  const [showDuplicates, setShowDuplicates] = useState(false);
 
   const { permissions, userRole } = useDashboardPermissions();
   const isOwnerOrAdmin = userRole === "owner" || userRole === "admin" || userRole === null;
@@ -586,6 +756,15 @@ export default function AgentsPage() {
   const COLS = canViewRevenue ? "1.5fr 1fr 0.9fr 0.6fr 0.7fr 0.95fr 60px" : "1.5fr 1fr 0.9fr 0.8fr 0.95fr 60px";
 
   useEffect(() => { loadAll(); }, []);
+
+  async function loadDuplicates() {
+    if (isDemo()) { setDuplicates([]); return; }
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const res = await fetch("/api/dashboard/agents/duplicates", { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) { const d = await res.json(); setDuplicates(d.clusters || []); }
+    } catch { /* non-fatal */ }
+  }
 
   async function loadAll() {
     if (isDemo()) {
@@ -603,6 +782,7 @@ export default function AgentsPage() {
     if (agentsRes.ok) { const d = await agentsRes.json(); setAgents(d.agents || []); }
     if (teamsRes.ok)  { const d = await teamsRes.json();  setTeams(d.teams  || []); }
     setLoading(false);
+    loadDuplicates();
   }
 
   const totalRevenue = useMemo(() => agents.reduce((s, a) => s + (a.totalSpent || 0), 0), [agents]);
@@ -765,6 +945,16 @@ export default function AgentsPage() {
 
         {/* Desktop: full action row */}
         <div className="hidden sm:flex items-center gap-2 flex-shrink-0">
+          {isOwnerOrAdmin && duplicates.length > 0 && (
+            <button onClick={() => setShowDuplicates(true)}
+              className="btn-outline text-sm px-3.5 py-2 flex items-center gap-1.5"
+              style={{ borderColor: "#FDE68A", color: "#B45309", background: "#FFFBEB" }}>
+              Review duplicates
+              <span style={{ background: "#F59E0B", color: "#fff", fontSize: 10.5, fontWeight: 700, borderRadius: 99, padding: "1px 7px" }}>
+                {duplicates.length}
+              </span>
+            </button>
+          )}
           {agents.length > 0 && (
             <button onClick={exportCustomersCSV} className="btn-outline text-sm px-3.5 py-2">Export CSV</button>
           )}
@@ -783,6 +973,12 @@ export default function AgentsPage() {
             <summary className="btn-outline list-none cursor-pointer select-none flex items-center justify-center [&::-webkit-details-marker]:hidden"
               style={{ minHeight: 44, minWidth: 44, padding: "0 12px", fontSize: 18 }} aria-label="More actions">⋯</summary>
             <div className="absolute right-0 mt-1 z-30 bg-white border border-gray-200 rounded-xl shadow-lg py-1 w-52 overflow-hidden">
+              {isOwnerOrAdmin && duplicates.length > 0 && (
+                <button onClick={() => setShowDuplicates(true)} className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center justify-between" style={{ color: "#B45309" }}>
+                  Review duplicates
+                  <span style={{ background: "#F59E0B", color: "#fff", fontSize: 10.5, fontWeight: 700, borderRadius: 99, padding: "1px 7px" }}>{duplicates.length}</span>
+                </button>
+              )}
               {agents.length > 0 && (
                 <button onClick={exportCustomersCSV} className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50">Export CSV</button>
               )}
@@ -1234,6 +1430,13 @@ export default function AgentsPage() {
             setShowTeamModal(false);
             setEditingTeam(null);
           }}
+        />
+      )}
+      {showDuplicates && (
+        <DuplicatesModal
+          clusters={duplicates}
+          onClose={() => setShowDuplicates(false)}
+          onMerged={() => { setShowDuplicates(false); loadAll(); }}
         />
       )}
     </div>
