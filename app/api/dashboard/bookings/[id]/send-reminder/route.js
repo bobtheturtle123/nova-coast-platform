@@ -5,7 +5,7 @@ import { safeDate } from "@/lib/dateUtils";
 import { stripe } from "@/lib/stripe";
 import { getAppUrl } from "@/lib/appUrl";
 import { logBookingActivity } from "@/lib/activityLog";
-import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
+import { resolveBookingPaymentContext, isLegacyGrandfatheredTenant } from "@/lib/paymentArchitecture";
 
 const EMAIL_COOLDOWN_MS = 4 * 60 * 60 * 1000; // 4 hours between reminder sends
 
@@ -77,6 +77,13 @@ export async function POST(req, { params }) {
 
   let paymentUrl = null;
   if (amountDue > 0) {
+    // Fail closed: a LEGACY reminder link may only route to a platform-funded
+    // destination charge for a grandfathered/fee-exempt tenant.
+    if (bookingCtx.architecture === "legacy" && !isLegacyGrandfatheredTenant(tenant)) {
+      console.error(`[send-reminder] routing blocked — tenant=${ctx.tenantId} non-grandfathered legacy reminder`);
+      const { tenantPaymentBlockedResponse } = await import("@/lib/connect");
+      return tenantPaymentBlockedResponse();
+    }
     // Fail closed: a payable reminder link requires a verified payment account.
     let connectedAccountId;
     try {

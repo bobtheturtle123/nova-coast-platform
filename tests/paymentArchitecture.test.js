@@ -9,10 +9,15 @@ import {
   resolveBookingPaymentContext,
   paymentContextForRecord,
   webhookMatchesBookingArchitecture,
+  assertNewTenantPaymentAllowed,
+  isLegacyGrandfatheredTenant,
+  PaymentRoutingError,
 } from "@/lib/paymentArchitecture";
 
 const ACCT_LEGACY = "acct_legacy123";
 const ACCT_DIRECT = "acct_direct999";
+// The one builtin fee-exempt tenant id (Nova Coast Media — platform owner).
+const NOVA_COAST_ID = "JGCgGm6SBcf40Y5oIKUg";
 
 const ON = { STRIPE_DIRECT_CHARGES_ENABLED: "1" };
 const OFF = { STRIPE_DIRECT_CHARGES_ENABLED: "" };
@@ -141,6 +146,55 @@ describe("paymentContextForRecord (self-describing persistence)", () => {
     const rec = paymentContextForRecord(resolveNewPaymentContext({}, OFF));
     expect(rec.paymentArchitecture).toBe("legacy");
     expect(rec.stripeAccountId).toBeNull();
+  });
+});
+
+describe("isLegacyGrandfatheredTenant (who may still take legacy charges)", () => {
+  it("true for the builtin fee-exempt tenant (Nova Coast)", () => {
+    expect(isLegacyGrandfatheredTenant({ id: NOVA_COAST_ID, stripeConnectAccountId: ACCT_LEGACY })).toBe(true);
+  });
+  it("true for an explicitly unlimited tenant", () => {
+    expect(isLegacyGrandfatheredTenant({ id: "t_unl", unlimited: true })).toBe(true);
+  });
+  it("true for a tenant carrying the owner-set legacyGrandfathered marker", () => {
+    expect(isLegacyGrandfatheredTenant({ id: "t_old", paymentMigration: { legacyGrandfathered: true } })).toBe(true);
+  });
+  it("false for an ordinary new tenant", () => {
+    expect(isLegacyGrandfatheredTenant({ id: "t_new", stripeConnectAccountId: ACCT_LEGACY })).toBe(false);
+    expect(isLegacyGrandfatheredTenant(null)).toBe(false);
+  });
+});
+
+describe("assertNewTenantPaymentAllowed (close the silent legacy fallback — §W1)", () => {
+  it("allows DIRECT for any tenant", () => {
+    const ctx = resolveNewPaymentContext(directEnabledTenant, ON);
+    expect(assertNewTenantPaymentAllowed(directEnabledTenant, ON, ctx)).toBe(ctx);
+  });
+  it("allows LEGACY for the fee-exempt platform owner (Nova Coast grandfathered)", () => {
+    const tenant = { id: NOVA_COAST_ID, stripeConnectAccountId: ACCT_LEGACY };
+    expect(() => assertNewTenantPaymentAllowed(tenant, OFF)).not.toThrow();
+  });
+  it("allows LEGACY for a tenant with the legacyGrandfathered marker", () => {
+    const tenant = { id: "t_old", stripeConnectAccountId: ACCT_LEGACY, paymentMigration: { legacyGrandfathered: true } };
+    expect(() => assertNewTenantPaymentAllowed(tenant, OFF)).not.toThrow();
+  });
+  it("THROWS for a new paying tenant that resolves to legacy (flag off)", () => {
+    const tenant = { id: "t_new", stripeConnectAccountId: ACCT_LEGACY };
+    expect(() => assertNewTenantPaymentAllowed(tenant, OFF)).toThrow(PaymentRoutingError);
+    try {
+      assertNewTenantPaymentAllowed(tenant, OFF);
+    } catch (e) {
+      expect(e.code).toBe("NEW_TENANT_DIRECT_REQUIRED");
+      expect(e.tenantId).toBe("t_new");
+    }
+  });
+  it("THROWS for a new tenant even if 'migrated' but flag OFF (falls back to legacy)", () => {
+    const tenant = { ...directEnabledTenant, id: "t_new2" };
+    expect(() => assertNewTenantPaymentAllowed(tenant, OFF)).toThrow(PaymentRoutingError);
+  });
+  it("does NOT throw for a migrated new tenant when flag ON (routes direct)", () => {
+    const tenant = { ...directEnabledTenant, id: "t_new3" };
+    expect(() => assertNewTenantPaymentAllowed(tenant, ON)).not.toThrow();
   });
 });
 

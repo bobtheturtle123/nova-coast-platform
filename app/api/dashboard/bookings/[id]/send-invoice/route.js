@@ -5,7 +5,7 @@ import { stripe } from "@/lib/stripe";
 import { getAppUrl } from "@/lib/appUrl";
 import { safeDate } from "@/lib/dateUtils";
 import { logBookingActivity } from "@/lib/activityLog";
-import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
+import { resolveBookingPaymentContext, isLegacyGrandfatheredTenant } from "@/lib/paymentArchitecture";
 
 const EMAIL_COOLDOWN_MS = 4 * 60 * 60 * 1000; // 4 hours between invoice sends
 
@@ -83,6 +83,13 @@ export async function POST(req, { params }) {
   const bookingCtx = resolveBookingPaymentContext(booking, tenant);
 
   if (amountDue >= 0.5) {
+    // Fail closed: a LEGACY invoice link may only route to a platform-funded
+    // destination charge for a grandfathered/fee-exempt tenant.
+    if (bookingCtx.architecture === "legacy" && !isLegacyGrandfatheredTenant(tenant)) {
+      console.error(`[send-invoice] routing blocked — tenant=${ctx.tenantId} non-grandfathered legacy invoice`);
+      const { tenantPaymentBlockedResponse } = await import("@/lib/connect");
+      return tenantPaymentBlockedResponse();
+    }
     // Fail closed: a payable invoice link requires a verified payment account.
     let connectedAccountId;
     try {

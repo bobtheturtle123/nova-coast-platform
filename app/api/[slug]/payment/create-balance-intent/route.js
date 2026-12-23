@@ -3,7 +3,7 @@ import { getTenantBySlug } from "@/lib/tenants";
 import { createTenantPaymentIntent, stripe, paymentDescription } from "@/lib/stripe";
 import { rateLimit } from "@/lib/rateLimit";
 import { getEffectivePlan } from "@/lib/plans";
-import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
+import { resolveBookingPaymentContext, isLegacyGrandfatheredTenant } from "@/lib/paymentArchitecture";
 
 export async function POST(req, { params }) {
   try {
@@ -41,6 +41,15 @@ export async function POST(req, { params }) {
     // migrated to direct charges (spec §5). Historical bookings with no stored
     // architecture resolve to LEGACY (what they truly are).
     const bookingCtx = resolveBookingPaymentContext(booking, tenant);
+
+    // Fail closed: a LEGACY balance may only route to a platform-funded
+    // destination charge for a grandfathered/fee-exempt tenant (preserves
+    // existing legacy bookings; blocks a future new tenant's legacy routing).
+    if (bookingCtx.architecture === "legacy" && !isLegacyGrandfatheredTenant(tenant)) {
+      console.error(`[balance-intent] routing blocked — tenant=${tenant.id} non-grandfathered legacy balance`);
+      const { customerPaymentBlockedResponse } = await import("@/lib/connect");
+      return customerPaymentBlockedResponse();
+    }
 
     // Fail closed: no platform-account fallback for tenant client payments.
     let connectedAccountId;

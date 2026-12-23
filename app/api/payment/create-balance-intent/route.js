@@ -2,7 +2,7 @@ import { adminDb } from "@/lib/firebase-admin";
 import { createTenantPaymentIntent, paymentDescription } from "@/lib/stripe";
 import { rateLimit } from "@/lib/rateLimit";
 import { getEffectivePlan } from "@/lib/plans";
-import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
+import { resolveBookingPaymentContext, isLegacyGrandfatheredTenant } from "@/lib/paymentArchitecture";
 
 // Legacy gallery balance payment. The tenant is derived ENTIRELY from the
 // gallery's strong access token (galleryTokens/{token} -> tenantId, galleryId),
@@ -60,6 +60,15 @@ export async function POST(req) {
     const tenantDoc = await adminDb.collection("tenants").doc(tenantId).get();
     const tenant    = tenantDoc.exists ? tenantDoc.data() : null;
     const bookingCtx = resolveBookingPaymentContext(booking, tenant);
+    // Fail closed: a LEGACY balance may only route to a platform-funded
+    // destination charge for a grandfathered/fee-exempt tenant. Every current
+    // legacy booking belongs to such a tenant; this blocks a future new tenant
+    // whose booking somehow persisted legacy from silently taking one.
+    if (bookingCtx.architecture === "legacy" && !isLegacyGrandfatheredTenant({ ...(tenant || {}), id: tenantId })) {
+      console.error(`[legacy-balance-intent] routing blocked — tenant=${tenantId} non-grandfathered legacy balance`);
+      const { customerPaymentBlockedResponse } = await import("@/lib/connect");
+      return customerPaymentBlockedResponse();
+    }
     let connectedAccountId;
     try {
       if (bookingCtx.architecture === "direct") {

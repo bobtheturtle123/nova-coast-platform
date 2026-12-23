@@ -8,7 +8,7 @@ import { sendAgentPortalEmail } from "@/lib/sendAgentPortal";
 import { sendBookingConfirmedSms } from "@/lib/sms";
 import { normalizeBookingForEmail } from "@/lib/normalizeBookingForEmail";
 import { formatFullAddress } from "@/lib/address";
-import { resolveNewPaymentContext, paymentContextForRecord } from "@/lib/paymentArchitecture";
+import { resolveNewPaymentContext, paymentContextForRecord, assertNewTenantPaymentAllowed, PaymentRoutingError } from "@/lib/paymentArchitecture";
 import { v4 as uuidv4 } from "uuid";
 import { rateLimit } from "@/lib/rateLimit";
 import { getListingLimit, getEffectivePlan } from "@/lib/plans";
@@ -276,6 +276,19 @@ export async function POST(req, { params }) {
 
     let paymentIntent = null;
     if (!isFreeBooking) {
+      // Fail CLOSED before any PaymentIntent: a NEW paying tenant must not
+      // silently route to a platform-funded legacy destination charge. Only
+      // grandfathered/fee-exempt tenants (e.g. Nova Coast) may take legacy.
+      try {
+        assertNewTenantPaymentAllowed(tenant, undefined, paymentCtx);
+      } catch (e) {
+        if (e instanceof PaymentRoutingError) {
+          console.error(`[booking/create] payment routing blocked — tenant=${tenant.id} code=${e.code} arch=${paymentCtx.architecture}`);
+          const { customerPaymentBlockedResponse } = await import("@/lib/connect");
+          return customerPaymentBlockedResponse();
+        }
+        throw e;
+      }
       let connectedAccountId;
       try {
         if (paymentCtx.architecture === "direct") {
