@@ -10,6 +10,12 @@
 //     verified destination + canonical fee.
 //  2. Files that create tenant-client payments must call
 //     requireTenantPaymentAccount (fail-closed validation).
+//  3. Any route that resolves a NEW payment context
+//     (resolveNewPaymentContext) must also assert the tenant is allowed to use
+//     the resolved architecture (assertNewTenantPaymentAllowed) — so a new
+//     paying tenant can never silently take a platform-funded legacy charge.
+//     Any route resolving an EXISTING-booking context and routing LEGACY must
+//     gate it behind isLegacyGrandfatheredTenant.
 
 import { readFileSync, readdirSync, statSync } from "fs";
 import { join, relative } from "path";
@@ -76,6 +82,27 @@ for (const rel of MUST_VALIDATE) {
     }
   } catch {
     // File removed/renamed — fine; the allowlist above still guards creation.
+  }
+}
+
+// Rule 3: routing-policy guard on tenant-client payment-CREATION paths only.
+// (Verification/finalization paths — webhook, verify-payment, verify-session,
+// reconcile — resolve a booking context only to VERIFY an existing charge and
+// are intentionally excluded.)
+for (const rel of MUST_VALIDATE) {
+  let src;
+  try {
+    src = readFileSync(join(ROOT, rel), "utf8");
+  } catch {
+    continue; // handled by rule 2's own try/catch
+  }
+  // NEW payment context → must assert new-tenant routing policy.
+  if (src.includes("resolveNewPaymentContext(") && !src.includes("assertNewTenantPaymentAllowed")) {
+    failures.push(`${rel}: resolves a NEW payment context but never calls assertNewTenantPaymentAllowed — a new tenant could silently take a platform-funded legacy charge (see scripts/check-payment-fallbacks.mjs rule 3).`);
+  }
+  // EXISTING-booking context → any legacy routing must be gated to grandfathered tenants.
+  if (src.includes("resolveBookingPaymentContext(") && !src.includes("isLegacyGrandfatheredTenant")) {
+    failures.push(`${rel}: resolves an existing-booking payment context but never gates legacy routing behind isLegacyGrandfatheredTenant (see scripts/check-payment-fallbacks.mjs rule 3).`);
   }
 }
 

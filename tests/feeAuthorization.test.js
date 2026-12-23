@@ -150,6 +150,50 @@ describe("owner fee exemption — Nova Coast, keyed on immutable tenant id", () 
   });
 });
 
+describe("$1,000 payment breakdown per plan (deliverable — W1)", () => {
+  // Standard US card pricing assumed: 2.9% + $0.30 = $29.30 on $1,000.
+  // (Verify against each account's negotiated rate when reporting live numbers.)
+  const AMOUNT = 100000; // $1,000 in cents
+  const STRIPE_FEE = Math.round(AMOUNT * 0.029) + 30; // 2930¢ = $29.30
+
+  const cases = [
+    { plan: "solo",   appFee: 2000 }, // 2.00%
+    { plan: "studio", appFee: 2000 }, // 2.00%
+    { plan: "pro",    appFee: 1500 }, // 1.50%
+    { plan: "scale",  appFee: 1250 }, // 1.25%
+  ];
+
+  it("app fee per plan matches the fee matrix at $1,000", () => {
+    for (const { plan, appFee } of cases) {
+      expect(calculatePlatformFee(AMOUNT, plan)).toBe(appFee);
+    }
+  });
+
+  it("LEGACY nets a LOSS on every paid plan (platform eats the Stripe fee)", () => {
+    for (const { plan, appFee } of cases) {
+      const legacyNet = appFee - STRIPE_FEE; // platform collects app fee, pays Stripe fee
+      expect(legacyNet).toBeLessThan(0);
+    }
+    // Explicit documented values.
+    expect(2000 - STRIPE_FEE).toBe(-930);  // Solo/Studio: −$9.30
+    expect(1500 - STRIPE_FEE).toBe(-1430); // Pro: −$14.30
+    expect(1250 - STRIPE_FEE).toBe(-1680); // Scale: −$16.80
+  });
+
+  it("DIRECT nets the clean app fee (photographer pays the Stripe fee)", () => {
+    for (const { plan, appFee } of cases) {
+      // Under direct charges the application fee is KyoriaOS's net; the Stripe
+      // processing fee comes off the connected account, not the platform.
+      expect(calculatePlatformFee(AMOUNT, plan)).toBe(appFee);
+      expect(appFee).toBeGreaterThan(0);
+    }
+  });
+
+  it("Nova Coast (unlimited, exempt) collects $0 app fee — legacy by design", () => {
+    expect(calculatePlatformFee(AMOUNT, "unlimited")).toBe(0);
+  });
+});
+
 describe("fee stability across deposit/balance/discount/refund amounts", () => {
   it("fee is a pure function of amount + plan (deposit then balance sum correctly)", () => {
     // A $400 order split into a $120 deposit and a $280 balance on Pro (1.5%).

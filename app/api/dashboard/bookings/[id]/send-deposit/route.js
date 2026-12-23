@@ -5,7 +5,7 @@ import { getAppUrl } from "@/lib/appUrl";
 import { safeDate } from "@/lib/dateUtils";
 import { sendDepositRequestEmail } from "@/lib/email";
 import { sanitizeAdditionalClients } from "@/lib/bookingContacts";
-import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
+import { resolveBookingPaymentContext, isLegacyGrandfatheredTenant } from "@/lib/paymentArchitecture";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -163,6 +163,14 @@ export async function POST(req, { params }) {
   // link must route exactly like the booking's original charge, even if the
   // tenant has since migrated. Resolve from the BOOKING, not the tenant.
   const bookingCtx = resolveBookingPaymentContext(booking, tenant);
+
+  // Fail closed: a LEGACY deposit link may only route to a platform-funded
+  // destination charge for a grandfathered/fee-exempt tenant.
+  if (bookingCtx.architecture === "legacy" && !isLegacyGrandfatheredTenant(tenant)) {
+    console.error(`[send-deposit] routing blocked — tenant=${ctx.tenantId} non-grandfathered legacy deposit`);
+    const { tenantPaymentBlockedResponse } = await import("@/lib/connect");
+    return tenantPaymentBlockedResponse();
+  }
 
   // Fail closed: a payable deposit link requires a verified payment account.
   // Legacy → the tenant's Connect account (charge settles on the platform).
