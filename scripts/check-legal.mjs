@@ -103,6 +103,17 @@ async function main() {
     console.warn(`[check-legal] could not load entity config: ${e.message}`);
   }
 
+  // Versioned registry validation (published docs must be complete).
+  let registrySummary = null;
+  try {
+    const reg = await import(new URL("../lib/legal/registry.js", import.meta.url));
+    const { errors: regErrors, summary } = reg.validateRegistry();
+    registrySummary = summary;
+    for (const e of regErrors) errors.push(`registry: ${e}`);
+  } catch (e) {
+    console.warn(`[check-legal] could not load legal registry: ${e.message}`);
+  }
+
   console.log("── legal content gate ──────────────────────────────");
   console.log(`scanned ${files.length} legal document file(s) across ${LEGAL_DIRS.length} areas`);
   if (status) {
@@ -112,6 +123,11 @@ async function main() {
     if (status.unresolved.length) {
       console.log(`  unresolved (set env to resolve): ${status.unresolved.join(", ")}`);
     }
+  }
+  if (registrySummary) {
+    console.log(
+      `versioned registry: ${registrySummary.total} document(s) · published ${registrySummary.published} · draft ${registrySummary.draft}`
+    );
   }
 
   if (errors.length) {
