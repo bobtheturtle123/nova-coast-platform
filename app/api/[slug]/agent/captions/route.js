@@ -1,6 +1,8 @@
 import { adminDb } from "@/lib/firebase-admin";
 import { getTenantBySlug } from "@/lib/tenants";
 import { callAI, aiAvailable } from "@/lib/ai";
+import { isAiBudgetError } from "@/lib/aiBudget";
+import { getEffectivePlan } from "@/lib/plans";
 import { rateLimit } from "@/lib/rateLimit";
 import { bookingBelongsToAgent } from "@/lib/bookingContacts";
 
@@ -69,12 +71,16 @@ export async function GET(req, { params }) {
         content: `Generate real estate marketing copy for this listing:\n\n${parts}\n\nReturn ONLY valid JSON (no markdown):\n{"instagram":"150-200 char caption with emojis and #JustListed #RealEstate","facebook":"2-3 sentence warm post","emailSubject":"Email subject under 60 chars"}`,
       }],
       { max_tokens: 700, temperature: 0.8 },
-      "agent-captions"
+      "agent-captions",
+      { tenantId: tenant.id, plan: getEffectivePlan(tenant) }
     );
     const clean = raw.replace(/^```(?:json)?\n?/, "").replace(/\n?```$/, "").trim();
     const captions = JSON.parse(clean);
     return Response.json({ captions });
-  } catch {
+  } catch (err) {
+    if (isAiBudgetError(err)) {
+      return Response.json({ error: err.userMessage }, { status: 429 });
+    }
     return Response.json({ error: "AI request failed" }, { status: 500 });
   }
 }

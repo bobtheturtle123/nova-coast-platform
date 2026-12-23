@@ -1,6 +1,7 @@
 import { adminAuth, adminDb } from "@/lib/firebase-admin";
 import { rateLimitTenant } from "@/lib/rateLimit";
 import { callAI, aiAvailable } from "@/lib/ai";
+import { isAiBudgetError } from "@/lib/aiBudget";
 
 // POST /api/dashboard/listings/[id]/social-captions
 export async function POST(req, { params }) {
@@ -54,13 +55,17 @@ export async function POST(req, { params }) {
         content: `Generate real estate marketing copy for this listing:\n\n${parts}\n\nReturn ONLY valid JSON (no markdown, no extra text):\n{\n  "instagram": "Engaging caption 150-200 chars with relevant emojis, end with #JustListed #RealEstate hashtags",\n  "facebook": "2-3 sentence post that's warm and informative, good for sharing",\n  "emailSubject": "Attention-grabbing email subject under 60 characters"\n}`,
       }],
       { max_tokens: 700, temperature: 0.8 },
-      "social-captions"
+      "social-captions",
+      { tenantId: decoded.tenantId }
     );
 
     const clean = raw.replace(/^```(?:json)?\n?/, "").replace(/\n?```$/, "").trim();
     const captions = JSON.parse(clean);
     return Response.json({ captions });
   } catch (err) {
+    if (isAiBudgetError(err)) {
+      return Response.json({ error: err.userMessage }, { status: 429 });
+    }
     console.error("[social-captions] Error:", err.message);
     return Response.json({ error: "AI request failed" }, { status: 500 });
   }

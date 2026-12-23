@@ -1,6 +1,8 @@
 import { getTenantBySlug } from "@/lib/tenants";
 import { rateLimit } from "@/lib/rateLimit";
 import { callAI, aiAvailable } from "@/lib/ai";
+import { isAiBudgetError } from "@/lib/aiBudget";
+import { getEffectivePlan } from "@/lib/plans";
 
 // POST /api/[slug]/property-chat
 // AI chatbot for the public property website
@@ -55,9 +57,17 @@ Photographer / Media: ${tenant.businessName || "Professional photography service
       .map((m) => ({ role: m.role, content: String(m.content).slice(0, 1000) }));
 
     try {
-      const reply = await callAI(chatMessages, { max_tokens: 300, temperature: 0.5, system: systemPrompt }, "property-chat");
+      const reply = await callAI(
+        chatMessages,
+        { max_tokens: 300, temperature: 0.5, system: systemPrompt },
+        "property-chat",
+        { tenantId: tenant.id, plan: getEffectivePlan(tenant) }
+      );
       return Response.json({ reply });
-    } catch {
+    } catch (err) {
+      if (isAiBudgetError(err)) {
+        return Response.json({ reply: err.userMessage });
+      }
       return Response.json({ reply: "I'm having trouble responding right now. Please contact the listing agent directly." });
     }
   } catch (err) {
