@@ -20,8 +20,40 @@ export default function NotificationBell() {
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  const lastCountAt = useRef(0);
 
-  const load = useCallback(async () => {
+  // Minimum gap between unread-count refreshes (debounce rapid tab focus).
+  const COUNT_DEBOUNCE_MS = 30000;
+  // Lightweight fallback refresh cadence while the tab is visible.
+  const COUNT_FALLBACK_MS = 600000; // 10 min
+  // Cross-tab gate: skip a count refresh if any tab refreshed very recently.
+  const CROSS_TAB_KEY = "kyoria_notif_count_at";
+
+  // Cheap unread-COUNT refresh (Firestore aggregation ≈ 1 read). Debounced and
+  // gated across tabs so multiple open dashboard tabs don't each poll.
+  const refreshCount = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force) {
+      if (now - lastCountAt.current < COUNT_DEBOUNCE_MS) return;
+      try {
+        const shared = Number(localStorage.getItem(CROSS_TAB_KEY) || 0);
+        if (shared && now - shared < COUNT_DEBOUNCE_MS) { lastCountAt.current = now; return; }
+      } catch { /* localStorage unavailable — proceed */ }
+    }
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) return;
+      lastCountAt.current = now;
+      try { localStorage.setItem(CROSS_TAB_KEY, String(now)); } catch { /* ignore */ }
+      const res = await fetch("/api/dashboard/notifications/feed?countOnly=1", { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return;
+      const d = await res.json();
+      setUnread(d.unread || 0);
+    } catch { /* ignore */ }
+  }, []);
+
+  // Full feed (30 docs) — fetched ONLY when the panel is opened.
+  const loadFeed = useCallback(async () => {
     try {
       const token = await auth.currentUser?.getIdToken();
       if (!token) return;
@@ -34,10 +66,23 @@ export default function NotificationBell() {
   }, []);
 
   useEffect(() => {
-    load();
-    const t = setInterval(load, 60000); // refresh each minute
-    return () => clearInterval(t);
-  }, [load]);
+    // Initial unread-count refresh on dashboard load (not the full feed).
+    refreshCount(true);
+
+    // Refresh the count when returning to a visible tab (debounced).
+    const onVis = () => { if (document.visibilityState === "visible") refreshCount(); };
+    document.addEventListener("visibilitychange", onVis);
+
+    // Lightweight fallback: count refresh every 10 min, only while visible.
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") refreshCount();
+    }, COUNT_FALLBACK_MS);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      clearInterval(t);
+    };
+  }, [refreshCount]);
 
   // Close on outside click.
   useEffect(() => {
@@ -47,18 +92,24 @@ export default function NotificationBell() {
   }, []);
 
   async function openPanel() {
+    const opening = !open;
     setOpen((v) => !v);
-    if (!open && unread > 0) {
-      try {
-        const token = await auth.currentUser?.getIdToken();
-        await fetch("/api/dashboard/notifications/feed", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ all: true }),
-        });
-        setUnread(0);
-        setItems((arr) => arr.map((i) => ({ ...i, read: true })));
-      } catch { /* ignore */ }
+    if (opening) {
+      // Fetch the full feed only now (the expensive 30-doc read happens on open,
+      // not on a timer). Then mark everything read if there were unread items.
+      await loadFeed();
+      if (unread > 0) {
+        try {
+          const token = await auth.currentUser?.getIdToken();
+          await fetch("/api/dashboard/notifications/feed", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ all: true }),
+          });
+          setUnread(0);
+          setItems((arr) => arr.map((i) => ({ ...i, read: true })));
+        } catch { /* ignore */ }
+      }
     }
   }
 

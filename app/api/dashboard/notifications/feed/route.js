@@ -16,9 +16,24 @@ const col = (tenantId) =>
   adminDb.collection("tenants").doc(tenantId).collection("notifications");
 
 // GET — latest notifications + unread count.
+// ?countOnly=1 → cheap unread-count-only mode (a Firestore aggregation ≈ 1 read
+// vs 30 document reads for the full feed). Used by the notification bell for its
+// periodic / tab-focus refreshes; the full feed is fetched only when the panel
+// is opened.
 export async function GET(req) {
   const ctx = await getCtx(req);
   if (!ctx) return Response.json({ error: "Unauthorized" }, { status: 401 });
+
+  const countOnly = new URL(req.url).searchParams.get("countOnly");
+  if (countOnly === "1" || countOnly === "true") {
+    try {
+      const agg = await col(ctx.tenantId).where("read", "==", false).count().get();
+      return Response.json({ unread: agg.data().count || 0 });
+    } catch {
+      // Fail soft — a count refresh must never break the dashboard chrome.
+      return Response.json({ unread: 0 });
+    }
+  }
 
   const snap = await col(ctx.tenantId).orderBy("createdAt", "desc").limit(30).get();
   const items = snap.docs.map((d) => {
