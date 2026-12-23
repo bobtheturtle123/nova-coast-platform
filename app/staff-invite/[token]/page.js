@@ -9,12 +9,21 @@ export default async function StaffInvitePage({ params }) {
   let tenant   = {};
 
   try {
-    const snap = await adminDb.collectionGroup("staffInvites").get();
-    for (const doc of snap.docs) {
-      if (doc.id === token) {
-        invite   = { id: doc.id, ...doc.data() };
-        tenantId = doc.ref.parent.parent.id;
-        break;
+    // Targeted lookup via the token→tenant index (same path the accept route
+    // uses) instead of an unbounded collectionGroup scan of every tenant's
+    // invites. 2 reads regardless of platform size.
+    const tokenDoc = await adminDb.collection("staffInviteTokens").doc(token).get();
+    if (tokenDoc.exists) {
+      tenantId = tokenDoc.data()?.tenantId || null;
+      if (tenantId) {
+        const inviteDoc = await adminDb
+          .collection("tenants").doc(tenantId)
+          .collection("staffInvites").doc(token).get();
+        if (inviteDoc.exists) {
+          invite = { id: inviteDoc.id, ...inviteDoc.data() };
+        } else {
+          tenantId = null;
+        }
       }
     }
   } catch { /* Firestore error */ }

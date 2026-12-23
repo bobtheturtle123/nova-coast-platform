@@ -1,6 +1,15 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { resolveQcScope } from "@/lib/qcScope";
 
+// Short-TTL per-tenant cache for the Overview stats payload. Dashboard
+// navigation re-mounts the Overview repeatedly (the audit's second-largest read
+// driver: ~204 reads per load). The computed values are UNCHANGED — this only
+// serves the identical payload for a few seconds so rapid back-and-forth
+// navigation doesn't re-scan the recent-bookings window each time. Per warm
+// serverless instance (best-effort), cleared well within a human's edit cycle.
+const STATS_TTL_MS = 30000;
+const _statsCache = new Map(); // tenantId → { expiresAt, payload }
+
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
   if (!auth) return null;
@@ -19,6 +28,12 @@ export async function GET(req) {
   const qc = await resolveQcScope(ctx);
   if (qc.restrict) {
     return Response.json({ qcRestricted: true });
+  }
+
+  // Serve a very-recent identical payload if present (read-reduction only).
+  const cached = _statsCache.get(ctx.tenantId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return Response.json(cached.payload);
   }
 
   const bookingsRef = adminDb
@@ -70,5 +85,7 @@ export async function GET(req) {
 
   const tenant = tenantDoc.exists ? tenantDoc.data() : null;
 
-  return Response.json({ stats, recentBookings, tenant });
+  const payload = { stats, recentBookings, tenant };
+  _statsCache.set(ctx.tenantId, { expiresAt: Date.now() + STATS_TTL_MS, payload });
+  return Response.json(payload);
 }
