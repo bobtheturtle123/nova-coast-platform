@@ -2,6 +2,7 @@ import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { rateLimitTenant } from "@/lib/rateLimit";
 import { acquireLock } from "@/lib/opLock";
 import { callAI, aiAvailable } from "@/lib/ai";
+import { isAiBudgetError } from "@/lib/aiBudget";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -344,7 +345,7 @@ Rules:
 - Return at least 1 item if you find any pricing at all`;
 
   try {
-    const raw    = await callAI([{ role: "user", content: prompt }], { max_tokens: 1500, temperature: 0.2 }, "products-import");
+    const raw    = await callAI([{ role: "user", content: prompt }], { max_tokens: 1500, temperature: 0.2 }, "products-import", { tenantId: ctx.tenantId });
     const clean  = raw.replace(/^```(?:json)?\n?/, "").replace(/\n?```$/, "").trim();
     const parsed = JSON.parse(clean);
 
@@ -379,6 +380,9 @@ Rules:
     const total = Object.values(created).flat().length;
     return Response.json({ imported: total, items: created });
   } catch (err) {
+    if (isAiBudgetError(err)) {
+      return Response.json({ error: err.userMessage }, { status: 429 });
+    }
     console.error("[products/import] Error:", err);
     return Response.json({ error: "Failed to parse pricing. Try pasting the text manually." }, { status: 500 });
   }

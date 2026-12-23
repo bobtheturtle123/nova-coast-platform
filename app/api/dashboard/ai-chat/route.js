@@ -1,6 +1,7 @@
 import { adminAuth } from "@/lib/firebase-admin";
 import { rateLimitTenant } from "@/lib/rateLimit";
 import { callAI, aiAvailable } from "@/lib/ai";
+import { isAiBudgetError } from "@/lib/aiBudget";
 import { tenantHasActivePlan, paymentRequired } from "@/lib/requireSubscription";
 
 const SYSTEM_PROMPT = `You are a helpful assistant built into KyoriaOS, a SaaS platform for real estate photography businesses.
@@ -127,9 +128,17 @@ export async function POST(req) {
   }));
 
   try {
-    const reply = await callAI(trimmedMessages, { max_tokens: 512, temperature: 0.7, system: systemPrompt }, "ai-chat");
+    const reply = await callAI(
+      trimmedMessages,
+      { max_tokens: 512, temperature: 0.7, system: systemPrompt },
+      "ai-chat",
+      { tenantId: ctx.tenantId }
+    );
     return Response.json({ reply });
   } catch (err) {
+    if (isAiBudgetError(err)) {
+      return Response.json({ reply: err.userMessage });
+    }
     console.error("[ai-chat] Error:", err);
     return Response.json({
       reply: "Something went wrong. Please try again or contact contact@kyoriaos.com.",
