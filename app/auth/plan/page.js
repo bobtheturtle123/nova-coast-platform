@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { auth } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
@@ -58,6 +58,11 @@ export default function PlanSelectionPage() {
   const [error,      setError]      = useState("");
   const [promo,      setPromo]      = useState("");
   const [fromDemo,   setFromDemo]   = useState(false);
+  const [transient,  setTransient]  = useState(false); // DB/quota outage - never show purchase UI
+
+  const retryTimer = useRef(null);
+  const retryCount = useRef(0);
+  const checkRef   = useRef(null);
 
   // A promo code only carries over if the signup originated from the demo (the
   // demo CTA stashes it in sessionStorage). It stays fully editable/removable.
@@ -68,37 +73,71 @@ export default function PlanSelectionPage() {
     } catch {}
   }, []);
 
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (u) => {
-      if (!u) { router.push("/auth/login"); return; }
-      try {
-        const token = await u.getIdToken();
-        const res   = await fetch("/api/dashboard/tenant", { headers: { Authorization: `Bearer ${token}` } });
-        if (res.ok) {
-          const { tenant } = await res.json();
-          // Already paid (or lifetime/unlimited account) - skip plan selection
-          if (tenant?.stripeSubscriptionId || tenant?.permanentPlan || isUnlimitedTenant(tenant)) {
+  // Retry on transient failures with capped backoff. Crucially, a DB/quota
+  // outage must NEVER fall through to the purchase UI for an existing customer:
+  // we only show the plan cards once we POSITIVELY confirm no subscription.
+  const scheduleRetry = useCallback(() => {
+    setTransient(true);
+    retryCount.current += 1;
+    const delay = Math.min(15000, 2000 * retryCount.current);
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = setTimeout(() => {
+      const cur = auth.currentUser;
+      if (cur && checkRef.current) checkRef.current(cur);
+    }, delay);
+  }, []);
+
+  const checkStatus = useCallback(async (u) => {
+    let token;
+    try { token = await u.getIdToken(); }
+    catch { scheduleRetry(); return; }
+    try {
+      const res = await fetch("/api/dashboard/tenant", { headers: { Authorization: `Bearer ${token}` } });
+      // Auth genuinely rejected -> back to login (enforcement preserved).
+      if (res.status === 401 || res.status === 403) { router.push("/auth/login"); return; }
+      // No tenant record yet -> onboarding.
+      if (res.status === 404) { router.replace("/onboarding"); return; }
+      // Transient server/quota failure (incl. 503 DB_UNAVAILABLE) -> retry, DO NOT show pay page.
+      if (!res.ok) { scheduleRetry(); return; }
+      const { tenant } = await res.json();
+      // Already paid (or lifetime/unlimited account) - skip plan selection
+      if (tenant?.stripeSubscriptionId || tenant?.permanentPlan || isUnlimitedTenant(tenant)) {
+        router.replace(tenant?.onboardingCompleted ? "/dashboard" : "/onboarding");
+        return;
+      }
+      // Has a Stripe customer but no subscription recorded - webhook may have been missed.
+      // Try to sync from Stripe before showing the plan selection screen.
+      if (tenant?.stripeCustomerId) {
+        try {
+          const syncRes  = await fetch("/api/billing/sync", { headers: { Authorization: `Bearer ${token}` } });
+          const syncData = await syncRes.json();
+          if (syncData.synced) {
             router.replace(tenant?.onboardingCompleted ? "/dashboard" : "/onboarding");
             return;
           }
-          // Has a Stripe customer but no subscription recorded - webhook may have been missed.
-          // Try to sync from Stripe before showing the plan selection screen.
-          if (tenant?.stripeCustomerId) {
-            try {
-              const syncRes  = await fetch("/api/billing/sync", { headers: { Authorization: `Bearer ${token}` } });
-              const syncData = await syncRes.json();
-              if (syncData.synced) {
-                router.replace(tenant?.onboardingCompleted ? "/dashboard" : "/onboarding");
-                return;
-              }
-            } catch {}
-          }
-        }
-      } catch {}
+        } catch {}
+      }
+      // Positively confirmed: authenticated, reachable, no subscription -> show plan cards.
+      if (retryTimer.current) { clearTimeout(retryTimer.current); retryTimer.current = null; }
+      retryCount.current = 0;
+      setTransient(false);
       setReady(true);
+    } catch {
+      // Network error -> transient, retry (never show pay page).
+      scheduleRetry();
+    }
+  }, [router, scheduleRetry]);
+
+  useEffect(() => { checkRef.current = checkStatus; }, [checkStatus]);
+  useEffect(() => () => { if (retryTimer.current) clearTimeout(retryTimer.current); }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      if (!u) { router.push("/auth/login"); return; }
+      await checkStatus(u);
     });
     return unsub;
-  }, [router]);
+  }, [router, checkStatus]);
 
   async function handleSelect(planId) {
     setLoading(planId);
@@ -122,6 +161,31 @@ export default function PlanSelectionPage() {
       setError("Something went wrong. Please try again.");
       setLoading(null);
     }
+  }
+
+  if (transient) {
+    return (
+      <div className="min-h-screen bg-cream flex items-center justify-center px-6">
+        <div className="max-w-sm w-full text-center bg-white border border-gray-200 rounded-2xl p-8 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 flex items-center justify-center mx-auto mb-4">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#d97706" strokeWidth="1.8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M5.07 19h13.86a2 2 0 001.74-2.99l-6.93-12a2 2 0 00-3.48 0l-6.93 12A2 2 0 005.07 19z" />
+            </svg>
+          </div>
+          <h1 className="text-lg font-bold text-gray-900">We&rsquo;re having trouble connecting</h1>
+          <p className="text-sm text-gray-500 mt-1 mb-5">
+            Your account is fine &mdash; we just can&rsquo;t reach our servers right now. We&rsquo;re retrying automatically.
+          </p>
+          <div className="w-5 h-5 border-2 border-gray-200 border-t-[#3486cf] rounded-full animate-spin mx-auto mb-5" />
+          <button
+            onClick={() => { const cur = auth.currentUser; if (cur) checkStatus(cur); }}
+            className="w-full py-2.5 text-sm rounded-xl bg-[#3486cf] text-white font-medium hover:bg-[#2d75b8] transition-colors"
+          >
+            Try again now
+          </button>
+        </div>
+      </div>
+    );
   }
 
   if (!ready) {

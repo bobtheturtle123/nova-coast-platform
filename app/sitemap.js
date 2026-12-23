@@ -1,5 +1,10 @@
 const BASE = "https://kyoriaos.com";
 
+// Cache the generated sitemap for an hour so crawler / bot hits don't each
+// trigger a live collectionGroup("bookings") scan. Published-listing changes
+// still surface within the hour; the static URLs are unaffected.
+export const revalidate = 3600;
+
 export default async function sitemap() {
   // Load firebase-admin lazily so a missing service account / env can never 500
   // the sitemap — the static marketing + guide URLs must always be served.

@@ -15,7 +15,17 @@ export async function GET(req) {
   const ctx = await getCtx(req);
   if (!ctx) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
-  const doc = await adminDb.collection("tenants").doc(ctx.tenantId).get();
+  let doc;
+  try {
+    doc = await adminDb.collection("tenants").doc(ctx.tenantId).get();
+  } catch (err) {
+    // Firestore is unavailable (e.g. the daily read quota is exhausted, or a
+    // transient backend outage). Return 503 so the client shows a retry screen.
+    // This MUST NOT be read as "no subscription" — an existing customer must
+    // never be routed to the purchase page because the database was unreachable.
+    console.error("[tenant] Firestore read failed:", err?.code || err?.message || err);
+    return Response.json({ error: "Service temporarily unavailable", code: "DB_UNAVAILABLE" }, { status: 503 });
+  }
   if (!doc.exists) return Response.json({ error: "Not found" }, { status: 404 });
 
   // Include the doc id so the client's isUnlimitedTenant() can match the
