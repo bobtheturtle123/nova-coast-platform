@@ -48,7 +48,7 @@ export default function DPAPage() {
       </Section>
 
       <Section title="7. Retention and deletion">
-        <p>We retain personal data for as long as needed to provide the service and as described in our <a href="/legal/media-policy">Media Storage &amp; Retention Policy</a> and <a href="/legal/privacy">Privacy Policy</a>. On termination, you may export your data within a reasonable period, after which we will delete or anonymize it, except where retention is required by law.</p>
+        <p>We retain personal data for as long as needed to provide the service and as described in our <a href="/legal/media-policy">Media Storage &amp; Retention Policy</a> and <a href="/privacy">Privacy Policy</a>. On termination, you may export your data within a reasonable period, after which we will delete or anonymize it, except where retention is required by law.</p>
       </Section>
 
       <Section title="8. Breach notification">

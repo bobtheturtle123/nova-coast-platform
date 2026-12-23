@@ -14,7 +14,7 @@ export default function AcceptableUsePage() {
       <p className="text-sm text-gray-400 mb-8">Last updated: {updated}</p>
 
       <Section title="1. Purpose">
-        <p>This Acceptable Use Policy ("AUP") governs your use of the KyoriaOS platform and supplements the <a href="/legal/terms">Terms of Service</a>. By using KyoriaOS, you agree to this AUP and are responsible for the activity of anyone you allow to use your account.</p>
+        <p>This Acceptable Use Policy ("AUP") governs your use of the KyoriaOS platform and supplements the <a href="/terms">Terms of Service</a>. By using KyoriaOS, you agree to this AUP and are responsible for the activity of anyone you allow to use your account.</p>
       </Section>
 
       <Section title="2. Prohibited content">
@@ -40,7 +40,7 @@ export default function AcceptableUsePage() {
       </Section>
 
       <Section title="4. Messaging and consent">
-        <p>If you send email or SMS to your clients through the platform, you are responsible for having a lawful basis and any required consent. See our <a href="/legal/sms-consent">SMS Consent</a> policy. We may suspend messaging features for accounts that generate excessive complaints or appear to violate these rules.</p>
+        <p>If you send email or SMS to your clients through the platform, you are responsible for having a lawful basis and any required consent. See our <a href="/sms-consent">SMS Consent</a> policy. We may suspend messaging features for accounts that generate excessive complaints or appear to violate these rules.</p>
       </Section>
 
       <Section title="5. Enforcement">

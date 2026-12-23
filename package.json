@@ -9,8 +9,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "vitest run && node scripts/check-payment-fallbacks.mjs",
-    "check:payments": "node scripts/check-payment-fallbacks.mjs"
+    "test": "vitest run && node scripts/check-payment-fallbacks.mjs && node scripts/check-legal.mjs",
+    "check:payments": "node scripts/check-payment-fallbacks.mjs",
+    "check:legal": "node scripts/check-legal.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.27.3",
