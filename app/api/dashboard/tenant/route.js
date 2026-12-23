@@ -1,5 +1,5 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
-import { isSuperAdminEmail } from "@/lib/plans";
+import { isSuperAdminEmail, isFeeExemptTenantId } from "@/lib/plans";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -18,12 +18,18 @@ export async function GET(req) {
   const doc = await adminDb.collection("tenants").doc(ctx.tenantId).get();
   if (!doc.exists) return Response.json({ error: "Not found" }, { status: 404 });
 
-  let tenant = doc.data();
+  // Include the doc id so the client's isUnlimitedTenant() can match the
+  // immutable fee-exempt tenant-id exemption (isFeeExemptTenantId). Without the
+  // id that branch is dead on the client, which caused the owner/fee-exempt
+  // tenant to be bounced to /auth/plan on every sign-in.
+  let tenant = { id: doc.id, ...doc.data() };
 
-  // Owner / super-admin accounts get the free lifetime unlimited plan. Stamp it
-  // on the doc (once) keyed off the authenticated email, so every limit check and
-  // the UI see "unlimited" regardless of what was stored at signup.
-  if ((isSuperAdminEmail(ctx.email) || ctx.role === "superadmin") &&
+  // Owner / super-admin / fee-exempt accounts get the free lifetime unlimited
+  // plan. Stamp it on the doc (once) keyed off the authenticated email OR the
+  // immutable fee-exempt tenant id, so every limit check and the UI see
+  // "unlimited" regardless of what was stored at signup or whether the token
+  // carried an email claim.
+  if ((isSuperAdminEmail(ctx.email) || ctx.role === "superadmin" || isFeeExemptTenantId(ctx.tenantId)) &&
       (tenant.unlimited !== true || tenant.permanentPlan !== "scale")) {
     try {
       await doc.ref.update({ unlimited: true, permanentPlan: "scale" });
