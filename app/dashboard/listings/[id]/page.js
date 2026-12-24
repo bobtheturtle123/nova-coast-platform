@@ -15,6 +15,7 @@ import { useDashboardPermissions } from "@/lib/dashboardPermissions";
 import { isDemo, getDemoListingDetail, DEMO_VIEW_ONLY_MESSAGE } from "@/lib/demoData";
 import BrochureImagePicker from "@/components/brochure/BrochureImagePicker";
 import { galleryCoverUrl } from "@/lib/galleryCover";
+import { collectedCentsFromActivity } from "@/lib/collectedFromLedger";
 
 // ─── Agent Image Field (upload file OR paste URL) ────────────────────────────
 function AgentImageField({ label, value, onChange, folder, placeholder, hint, preview }) {
@@ -1252,9 +1253,20 @@ if (loading) return (
   const bookingTotal   = Number(booking.totalPrice) || 0;
   const promoDiscount  = Number(booking.promoDiscount) || 0;
   const netTotal       = Math.max(0, bookingTotal - promoDiscount);
-  const amountCollected = Number(booking.offlinePaymentAmount)
-    || ((booking.paidInFull || booking.balancePaid) ? netTotal
-        : booking.depositPaid ? (Number(booking.depositAmount) || 0) : 0);
+  // Authoritative "actually collected" from the payment activity ledger (what
+  // Stripe truly captured) — NOT the stored depositAmount/remainingBalance,
+  // which are EXPECTED figures that over-state what was paid when a stale
+  // payment link captured less than the booking later owed. Loaded lazily with
+  // the Payments/Activity tabs; until then we fall back to the stored figures.
+  const _ledger = collectedCentsFromActivity(activityLog);
+  const ledgerCollected = _ledger.hasLedger ? _ledger.collectedCents / 100 : null;
+  const offlineCollected = Number(booking.offlinePaymentAmount) || 0;
+  const amountCollected = Math.max(
+    offlineCollected,
+    ledgerCollected != null ? ledgerCollected
+      : ((booking.paidInFull || booking.balancePaid) ? netTotal
+          : booking.depositPaid ? (Number(booking.depositAmount) || 0) : 0)
+  );
   const accurateBalance = Math.max(0, netTotal - amountCollected);
 
   // Record an exact collected amount (single source of truth for the balance).
@@ -1350,7 +1362,7 @@ if (loading) return (
   function selectTab(t) {
     setTab(t);
     if (t === "marketing" && !analytics) loadAnalytics();
-    if (t === "activity" && activityLog.length === 0) loadActivity();
+    if ((t === "activity" || t === "orders") && activityLog.length === 0) loadActivity();
     if (t === "revisions" && revisions === null) loadRevisions();
   }
   // Progress for the collapsed mobile workflow summary.
@@ -2431,9 +2443,13 @@ if (loading) return (
                   <div className="px-[17px] py-3 border-b border-gray-100"><span className="text-[13px] font-bold text-[#0F172A]">Payment Summary</span></div>
                   <div className="px-[17px] py-3">
                     {[
-                      { k: "Total",       v: formatCurrency(booking.totalPrice, currency, locale),       bold: true },
-                      { k: "Deposit",     v: booking.depositPaid ? `${formatCurrency(booking.depositAmount, currency, locale)} paid` : `${formatCurrency(booking.depositAmount, currency, locale)} — unpaid`,  color: booking.depositPaid ? "#059669" : "#D97706" },
-                      { k: "Balance due", v: (booking.paidInFull || booking.balancePaid) ? "Paid" : formatCurrency(booking.remainingBalance, currency, locale), color: (booking.paidInFull || booking.balancePaid) ? "#059669" : "#D97706" },
+                      { k: "Total",       v: formatCurrency(bookingTotal, currency, locale),       bold: true },
+                      // "Collected" / "Balance due" reflect what was ACTUALLY
+                      // captured (payment ledger), not the stored expected
+                      // figures — so a stale-link partial payment can't show as
+                      // fully paid and the balance can't under-state what's owed.
+                      { k: booking.paidInFull || booking.balancePaid ? "Collected" : "Deposit", v: booking.depositPaid || booking.paidInFull || booking.balancePaid ? `${formatCurrency(amountCollected, currency, locale)} paid` : `${formatCurrency(booking.depositAmount, currency, locale)} — unpaid`,  color: booking.depositPaid || booking.paidInFull || booking.balancePaid ? "#059669" : "#D97706" },
+                      { k: "Balance due", v: (booking.paidInFull || booking.balancePaid) ? "Paid" : formatCurrency(accurateBalance, currency, locale), color: (booking.paidInFull || booking.balancePaid) ? "#059669" : "#D97706" },
                       ...(booking.tipAmount > 0 ? [{ k: "Tip", v: `+${formatCurrency(booking.tipAmount, currency, locale)}`, color: "#059669" }] : []),
                     ].map((r) => (
                       <div key={r.k} className="flex justify-between py-2 border-b last:border-b-0" style={{ borderColor: "#F4F0E3", fontSize: 13 }}>

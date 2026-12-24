@@ -49,7 +49,10 @@ export async function GET(req, { params }) {
       if (x.paymentType === "deposit") loggedDeposit = true;
       if (x.paymentType === "balance") loggedBalance = true;
       if (x.paymentType === "full")    loggedFull = true;
-      all.push({ id: d.id, type: x.type || "sent", paymentType: x.paymentType || null, title: x.title || null, message: x.message || null, recipient: x.recipient || null, link: x.link || null, channel: x.channel || null, actorName: x.actorName || null, actorRole: x.actorRole || null, changedAt: x.timestamp, _ms: tsMs(x.timestamp) });
+      all.push({ id: d.id, type: x.type || "sent", paymentType: x.paymentType || null, title: x.title || null, message: x.message || null, recipient: x.recipient || null, link: x.link || null, channel: x.channel || null, actorName: x.actorName || null, actorRole: x.actorRole || null, changedAt: x.timestamp, _ms: tsMs(x.timestamp),
+        // Raw amounts so the client can compute the actually-collected total
+        // from the ledger (what Stripe captured), not the stored expected figures.
+        grossCents: Number.isFinite(Number(x.grossCents)) ? Number(x.grossCents) : null, tipCents: Number.isFinite(Number(x.tipCents)) ? Number(x.tipCents) : null, status: x.status || null });
     });
   } catch {}
 

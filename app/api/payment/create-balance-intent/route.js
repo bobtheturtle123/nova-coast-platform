@@ -3,6 +3,7 @@ import { createTenantPaymentIntent, paymentDescription } from "@/lib/stripe";
 import { rateLimit } from "@/lib/rateLimit";
 import { getEffectivePlan } from "@/lib/plans";
 import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
+import { loadCollectedCents, reconcileOutstanding } from "@/lib/collectedFromLedger";
 
 // Legacy gallery balance payment. The tenant is derived ENTIRELY from the
 // gallery's strong access token (galleryTokens/{token} -> tenantId, galleryId),
@@ -48,8 +49,23 @@ export async function POST(req) {
       return Response.json({ error: "Balance already paid" }, { status: 400 });
     }
 
-    // 4) amount is computed server-side from the booking (never trusted from client)
-    const balanceCents = Math.round((Number(booking.remainingBalance) || 0) * 100);
+    // 4) amount is computed server-side from the booking (never trusted from client).
+    // The stored remainingBalance is an EXPECTED figure that can under-state the
+    // true balance when a prior payment captured less than the booking owed (a
+    // stale deposit link after a total edit). Reconcile against the payment
+    // activity ledger — what Stripe ACTUALLY captured — so the balance charge is
+    // (total − actually-collected) and never asks for too little.
+    const bookingRef = adminDb.collection("tenants").doc(tenantId)
+      .collection("bookings").doc(bookingId);
+    const ledger = await loadCollectedCents(bookingRef);
+    const recon = reconcileOutstanding({
+      totalCents: Math.round((Number(booking.totalPrice) || 0) * 100),
+      promoCents: Math.round((Number(booking.promoDiscount) || 0) * 100),
+      storedRemainingCents: Math.round((Number(booking.remainingBalance) || 0) * 100),
+      offlineCollectedCents: Math.round((Number(booking.offlinePaymentAmount) || 0) * 100),
+      ledgerCollectedCents: ledger.hasLedger ? ledger.collectedCents : null,
+    });
+    const balanceCents = recon.outstandingCents;
     if (balanceCents < 50) {
       return Response.json({ error: "Balance too low to charge" }, { status: 400 });
     }
