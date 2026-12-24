@@ -5,6 +5,7 @@ import { getTenantBySlug } from "@/lib/tenants";
 import { deliverBookingCreated } from "@/lib/bookingNotifications";
 import { logPaymentActivity } from "@/lib/activityLog";
 import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
+import { reconcilePayment, serviceCapturedCents } from "@/lib/paymentReconcile";
 
 // POST /api/payment/verify-session
 // Called from the /payment-success page as a belt-and-suspenders fallback
@@ -180,18 +181,40 @@ export async function POST(req) {
     };
 
     if (type === "deposit") {
+      // Reconcile against what Stripe ACTUALLY captured, never the doc's expected
+      // depositAmount. If the total/deposit was edited upward after the deposit
+      // link was issued, the stale link still captured the OLD (smaller) amount;
+      // crediting the new deposit figure would over-credit the client and
+      // understate the balance. serviceCapturedCents strips any tip.
+      const depCapturedCents = session.amount_total ?? sessionPi?.amount_received ?? 0;
+      let depShortfall = null;
+      let depUnlockGalleryId = null;
       await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(bookingRef);
         if (!snap.exists || snap.data().depositPaid) return;
         const data = snap.data();
-        const newRemainingBalance = Math.max(0, (data.totalPrice || 0) - (data.depositAmount || 0));
+        const depServiceCaptured = serviceCapturedCents(sessionPi, data, "deposit", depCapturedCents);
+        const r = reconcilePayment({
+          type: "deposit",
+          capturedCents: depServiceCaptured,
+          expectedOwedCents: Math.round((data.depositAmount || 0) * 100),
+          totalCents: Math.round((data.totalPrice || 0) * 100),
+        });
         tx.update(bookingRef, {
-          depositPaid: true,
-          remainingBalance: newRemainingBalance,
-          status: "requested",
+          ...r.updates,
           stripeDepositSessionId: session.id,
         });
+        if (!r.covered) depShortfall = { expected: Math.round((data.depositAmount || 0) * 100), captured: r.capturedCents };
+        if (r.unlockGallery) depUnlockGalleryId = data.galleryId || null;
       });
+      // A deposit that happened to cover the whole total unlocks the gallery.
+      if (depUnlockGalleryId) {
+        await adminDb.collection("tenants").doc(tenantId).collection("galleries").doc(depUnlockGalleryId)
+          .update({ unlocked: true, unlockedAt: new Date(), contentLockedAt: null }).catch(() => {});
+      }
+      if (depShortfall) {
+        await _alertShortfall({ tenantId, bookingId, pi: sessionPi || { id: session.id }, type: "deposit", expectedCents: depShortfall.expected, capturedCents: depShortfall.captured });
+      }
       // Notifications gated by the independent claim guard, not the depositPaid
       // flag, so a prior path (webhook/verify-payment) that marked paid but
       // failed to notify is recovered and retried here (Q6/Q7). _sendReceipt
@@ -203,28 +226,47 @@ export async function POST(req) {
     }
 
     if (type === "balance") {
+      // Reconcile against the captured amount. A stale/partial balance link that
+      // captured less than the outstanding balance must reduce what is owed
+      // WITHOUT marking the booking fully paid or unlocking the gallery.
+      const balCapturedCents = session.amount_total ?? sessionPi?.amount_received ?? 0;
       let shouldNotify = false;
+      let balCovered = false;
       let galleryId = null;
+      let balShortfall = null;
       await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(bookingRef);
         if (!snap.exists || snap.data().balancePaid) return;
-        galleryId = snap.data().galleryId || null;
+        const data = snap.data();
+        const expectedCents = Math.round((data.remainingBalance || 0) * 100);
+        const balServiceCaptured = serviceCapturedCents(sessionPi, data, "balance", balCapturedCents);
+        const r = reconcilePayment({
+          type: "balance",
+          capturedCents: balServiceCaptured,
+          expectedOwedCents: expectedCents,
+          totalCents: Math.round((data.totalPrice || 0) * 100),
+          currentRemainingCents: expectedCents,
+        });
         tx.update(bookingRef, {
-          balancePaid: true,
-          paidInFull: true,
-          remainingBalance: 0,
+          ...r.updates,
           stripeBalanceSessionId: session.id,
         });
         shouldNotify = true;
+        balCovered = r.covered;
+        if (r.unlockGallery) galleryId = data.galleryId || null;
+        if (!r.covered) balShortfall = { expected: expectedCents, captured: r.capturedCents };
       });
       if (galleryId) {
         await adminDb
           .collection("tenants").doc(tenantId)
           .collection("galleries").doc(galleryId)
-          .update({ unlocked: true, unlockedAt: new Date() });
+          .update({ unlocked: true, unlockedAt: new Date(), contentLockedAt: null });
+      }
+      if (balShortfall) {
+        await _alertShortfall({ tenantId, bookingId, pi: sessionPi || { id: session.id }, type: "balance", expectedCents: balShortfall.expected, capturedCents: balShortfall.captured });
       }
       if (shouldNotify) {
-        console.log(`[verify-session] balance confirmed bookingId=${bookingId}`);
+        console.log(`[verify-session] balance recorded bookingId=${bookingId} covered=${balCovered}`);
         _sendReceipt(tenantId, { ...booking, id: bookingId }, "balance", sessionPi, session);
       } else {
         console.log(`[verify-session] balance already recorded bookingId=${bookingId}`);
@@ -234,29 +276,46 @@ export async function POST(req) {
     }
 
     if (type === "full") {
-      // Invoice "pay full" checkout — mark everything paid (mirrors the
-      // webhook's payment_intent.succeeded "full" handler). Previously this
-      // type fell through unhandled, so the success-page fallback did nothing.
+      // Invoice "pay full" checkout — mirrors the webhook's "full" handler.
+      // Reconcile against the captured amount: a stale link that captured less
+      // than the total must record the real amount and keep the remainder owed
+      // WITHOUT completing the booking or unlocking the gallery.
+      const fullCapturedCents = session.amount_total ?? sessionPi?.amount_received ?? 0;
       let galleryId = null;
+      let fullCovered = false;
+      let fullShortfall = null;
       await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(bookingRef);
         if (!snap.exists || snap.data().paidInFull) return;
-        galleryId = snap.data().galleryId || null;
+        const data = snap.data();
+        const fullServiceCaptured = serviceCapturedCents(sessionPi, data, "full", fullCapturedCents);
+        const r = reconcilePayment({
+          type: "full",
+          capturedCents: fullServiceCaptured,
+          expectedOwedCents: Math.round((data.totalPrice || 0) * 100),
+          totalCents: Math.round((data.totalPrice || 0) * 100),
+        });
         tx.update(bookingRef, {
-          depositPaid: true, balancePaid: true, paidInFull: true,
-          remainingBalance: 0, status: "requested",
+          ...r.updates,
           stripeFullSessionId: session.id,
         });
+        fullCovered = r.covered;
+        if (r.unlockGallery) galleryId = data.galleryId || null;
+        if (!r.covered) fullShortfall = { expected: Math.round((data.totalPrice || 0) * 100), captured: r.capturedCents };
       });
       if (galleryId) {
         await adminDb
           .collection("tenants").doc(tenantId)
           .collection("galleries").doc(galleryId)
-          .update({ unlocked: true, unlockedAt: new Date() })
+          .update({ unlocked: true, unlockedAt: new Date(), contentLockedAt: null })
           .catch(() => {});
       }
+      if (fullShortfall) {
+        await _alertShortfall({ tenantId, bookingId, pi: sessionPi || { id: session.id }, type: "full", expectedCents: fullShortfall.expected, capturedCents: fullShortfall.captured });
+      }
       // See the deposit block: notifications are claim-guarded, not flag-gated.
-      deliverBookingCreated({ tenantId, bookingRef, booking: { ...booking, depositPaid: true, paidInFull: true }, logPrefix: "verify-session" });
+      // Only claim paidInFull in the notification payload when truly covered.
+      deliverBookingCreated({ tenantId, bookingRef, booking: { ...booking, depositPaid: true, paidInFull: fullCovered }, logPrefix: "verify-session" });
       _sendReceipt(tenantId, { ...booking, id: bookingId }, "full", sessionPi, session);
       await logSess("full");
       return Response.json({ ok: true, type: "full" });
@@ -267,6 +326,35 @@ export async function POST(req) {
     console.error("[verify-session] error:", err);
     return Response.json({ error: "Verification failed" }, { status: 500 });
   }
+}
+
+// A finalized payment captured LESS than the booking owed (e.g. a stale payment
+// link was paid after the total was edited upward). The booking is deliberately
+// NOT marked complete / the gallery stays locked; alert the studio + leave an
+// immutable activity-trail record so the shortfall can be collected. Mirrors the
+// webhook's alertPaymentShortfall. Never throws.
+async function _alertShortfall({ tenantId, bookingId, pi, type, expectedCents, capturedCents }) {
+  try {
+    const { sendCriticalAlert } = await import("@/lib/alerts");
+    await sendCriticalAlert({
+      type: "payment_shortfall",
+      tenantId, bookingId, paymentId: pi?.id || null,
+      expected: { type, owedCents: expectedCents },
+      actual:   { capturedCents },
+      amountCents: capturedCents,
+      message: `payment_shortfall: ${type} payment captured ${capturedCents}¢ but ${expectedCents}¢ was owed — booking left unsettled (short ${Math.max(0, expectedCents - capturedCents)}¢).`,
+    });
+  } catch (e) { console.error("[verify-session] shortfall alert failed:", e?.message || e); }
+  try {
+    logPaymentActivity(tenantId, bookingId, {
+      paymentType: "shortfall",
+      status:      "underpaid",
+      grossCents:  capturedCents,
+      piId:        pi?.id || null,
+      source:      "session verification (capture reconciliation)",
+      idKey:       `shortfall_${pi?.id || bookingId}`,
+    });
+  } catch (e) { console.error("[verify-session] shortfall log failed:", e?.message || e); }
 }
 
 // Tenant-branded receipt (§11), best-effort + de-duplicated in lib/receipts on
