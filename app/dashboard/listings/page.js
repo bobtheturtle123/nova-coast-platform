@@ -197,7 +197,7 @@ function ListingCard({ listing, revCount = 0, archived = false, canArchive = fal
           )
         )}
 
-        {/* Archive / Restore — owner/admin only, revealed on hover */}
+        {/* Archive / Restore — platform super-admin only, revealed on hover */}
         {canArchive && onArchive && (
           <button
             type="button"
@@ -272,9 +272,12 @@ export default function ListingsPage() {
   const canViewPricing    = userRole === "owner" || userRole === "admin" || !!permissions?.canViewRevenue;
   const canCreateListings = userRole === "owner" || userRole === "admin" || !!permissions?.canViewListings;
   const canViewRevenue    = userRole === "owner" || userRole === "admin" || !!permissions?.canViewRevenue;
-  // Owners/admins can archive (hide) a listing straight from this page — mirrors
-  // the "Hide booking" toggle on the detail page (PATCH bookings/{id} { hidden }).
-  const canArchive        = userRole === "owner" || userRole === "admin";
+  // Archive/restore is a PLATFORM super-admin-only tool on this page (not every
+  // tenant owner/admin). isPlatformAdmin is resolved by a server call below —
+  // never a client-side email comparison. The archive action PATCHes
+  // bookings/{id} { hidden } (same field as the detail page's Hide toggle).
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const canArchive        = isPlatformAdmin;
   const lastCol = canArchive ? "96px" : "22px";
   const COLS = canViewPricing ? `52px 1fr 126px 154px 112px 76px ${lastCol}` : `52px 1fr 126px 154px 112px ${lastCol}`;
 
@@ -331,6 +334,21 @@ export default function ListingsPage() {
     })();
     return () => { active = false; };
   }, [loadListings]);
+
+  // Resolve platform super-admin status via a SERVER call (the full email/UID
+  // allowlist model) — never a client-side email comparison. Only then is the
+  // archive/restore tooling revealed. Skipped in demo.
+  useEffect(() => {
+    if (isDemo()) { setIsPlatformAdmin(false); return; }
+    let alive = true;
+    auth.currentUser?.getIdToken().then((tok) =>
+      fetch("/api/superadmin/me", { headers: { Authorization: `Bearer ${tok}` } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (alive) setIsPlatformAdmin(!!d?.authorized); })
+        .catch(() => { if (alive) setIsPlatformAdmin(false); })
+    );
+    return () => { alive = false; };
+  }, []);
 
   // Pending-revision counts (badges) — loaded once, independent of scope.
   useEffect(() => {
@@ -563,7 +581,7 @@ export default function ListingsPage() {
               );
             })}
 
-            {/* Archived scope toggle — owner/admin only */}
+            {/* Archived scope toggle — platform super-admin only */}
             {canArchive && (
               <button onClick={() => { setScope((s) => (s === "archived" ? "active" : "archived")); setFilter("all"); }}
                 className="inline-flex items-center gap-1.5 transition-all sm:ml-auto"

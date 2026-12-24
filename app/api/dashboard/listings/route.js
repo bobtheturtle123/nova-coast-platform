@@ -1,6 +1,7 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { galleryCoverUrl } from "@/lib/galleryCover";
 import { resolveQcScope } from "@/lib/qcScope";
+import { isSuperAdmin } from "@/lib/superadmin";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -50,10 +51,11 @@ export async function GET(req) {
   const { searchParams } = new URL(req.url);
   const PAGE_SIZE  = Math.min(parseInt(searchParams.get("limit") || "50", 10), 200);
   const afterParam = searchParams.get("after"); // ISO string of last doc's createdAt (cursor)
-  // Archived view: only owners/admins may list hidden listings (to review/restore
-  // them). Any other role silently gets the normal (non-hidden) view.
+  // Archived view: ONLY the platform super-admin may list hidden listings (to
+  // review/restore them). Everyone else silently gets the normal (non-hidden)
+  // view. isSuperAdmin re-verifies the token against the email/UID allowlist.
   const wantArchived = searchParams.get("scope") === "archived"
-    && (ctx.role === "owner" || ctx.role === "admin");
+    && (await isSuperAdmin(req));
 
   const tenantRef = adminDb.collection("tenants").doc(ctx.tenantId);
 
