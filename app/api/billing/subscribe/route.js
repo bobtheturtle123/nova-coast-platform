@@ -1,6 +1,7 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { stripe, PLAN_PRICE_IDS } from "@/lib/stripe";
 import { getAppUrl } from "@/lib/appUrl";
+import { actionRequiresAcceptance, recordActionAcceptance, clientIpFrom } from "@/lib/legal/consentBundle";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -16,9 +17,19 @@ export async function POST(req) {
     const ctx = await getCtx(req);
     if (!ctx) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
-    const { plan, successPath, promoCode } = await req.json();
+    const { plan, successPath, promoCode, acceptedBilling = false } = await req.json();
     const priceId  = PLAN_PRICE_IDS[plan];
     if (!priceId) return Response.json({ error: "Invalid plan" }, { status: 400 });
+
+    // Subscription-terms acceptance gate — enforced ONLY once the billing policy
+    // is published. Dormant (no-op) while it is a draft, so preview checkout is
+    // never blocked. Does not touch payment processing itself.
+    if (actionRequiresAcceptance("subscription") && !acceptedBilling) {
+      return Response.json(
+        { error: "You must accept the Subscription & Refund Policy to continue.", code: "legal-acceptance-required" },
+        { status: 400 }
+      );
+    }
 
     // If a promo code came through (e.g. DEMO50 from the demo CTA), try to
     // pre-apply it. Falls back to manual entry if the code isn't configured.
@@ -62,6 +73,24 @@ export async function POST(req) {
         metadata: { tenantId: ctx.tenantId, plan },
       },
     });
+
+    // Record immutable acceptance of the subscription terms, bound to the exact
+    // published document hash. Best-effort and non-fatal: a failure here must not
+    // prevent the checkout session that was already created from being used.
+    if (acceptedBilling) {
+      try {
+        await recordActionAcceptance({
+          tenantId: ctx.tenantId,
+          subjectId: ctx.uid,
+          action: "subscription",
+          ip: clientIpFrom(req),
+          userAgent: req.headers.get("user-agent") || null,
+          method: "checkbox",
+        });
+      } catch (err) {
+        console.error("Legal acceptance (subscription) record failed:", err?.message);
+      }
+    }
 
     return Response.json({ url: session.url });
   } catch (err) {

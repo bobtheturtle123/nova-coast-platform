@@ -4,6 +4,7 @@ import { sendWelcomeEmail } from "@/lib/email";
 import { rateLimit } from "@/lib/rateLimit";
 import { generateReferralCode, getTenantByReferralCode, createReferralRecord } from "@/lib/referral";
 import { isSuperAdminEmail } from "@/lib/plans";
+import { actionRequiresAcceptance, recordActionAcceptance, clientIpFrom } from "@/lib/legal/consentBundle";
 
 export async function POST(req) {
   try {
@@ -22,10 +23,21 @@ export async function POST(req) {
     const uid   = decoded.uid;
     const email = decoded.email;
 
-    const { ownerName = "", businessName, phone = "", accessCode = "" } = await req.json();
+    const { ownerName = "", businessName, phone = "", accessCode = "", acceptedLegal = false } = await req.json();
 
     if (!uid || !email || !businessName) {
       return Response.json({ error: "Missing required fields" }, { status: 400 });
+    }
+
+    // Legal acceptance gate — enforced ONLY once the registration documents are
+    // actually published. While they are drafts (operator undecided) this is a
+    // no-op, so preview signup is never blocked. When in force, the client must
+    // affirmatively tick the agreement checkbox.
+    if (actionRequiresAcceptance("registration") && !acceptedLegal) {
+      return Response.json(
+        { error: "You must accept the Terms of Service and related policies to continue.", code: "legal-acceptance-required" },
+        { status: 400 }
+      );
     }
 
     // Registrations per IP per hour — prevents account spam. Owner/super-admin
@@ -91,6 +103,25 @@ export async function POST(req) {
         await createReferralRecord({ referrerId: referredBy, refereeId: tenantId, refereeEmail: email });
       } catch (err) {
         console.error("Failed to create referral record:", err?.message);
+      }
+    }
+
+    // Record immutable legal-acceptance evidence for this registration, bound to
+    // the exact {slug,version,hash} of each published registration document.
+    // Best-effort: dormant while docs are draft and fail-closed without the
+    // signing secret; it must never fail account creation that already succeeded.
+    if (acceptedLegal) {
+      try {
+        await recordActionAcceptance({
+          tenantId,
+          subjectId: uid,
+          action: "registration",
+          ip: clientIpFrom(req),
+          userAgent: req.headers.get("user-agent") || null,
+          method: "checkbox",
+        });
+      } catch (err) {
+        console.error("Legal acceptance (registration) record failed:", err?.message);
       }
     }
 

@@ -148,7 +148,7 @@ export default function PlanSelectionPage() {
       const res   = await fetch("/api/billing/subscribe", {
         method:  "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body:    JSON.stringify({ plan: planId, successPath: "/onboarding", promoCode }),
+        body:    JSON.stringify({ plan: planId, successPath: "/onboarding", promoCode, acceptedBilling: true }),
       });
       const data = await res.json();
       if (data.url) {
@@ -288,6 +288,13 @@ export default function PlanSelectionPage() {
 
         <p className="text-center text-xs text-gray-400 mt-8">
           Have a promo code? You&apos;ll be able to enter it at checkout. Cancel anytime.
+        </p>
+
+        <p className="text-center text-[11px] text-gray-400 mt-3 max-w-lg mx-auto">
+          By continuing to checkout you agree to our{" "}
+          <a href="/legal/billing" target="_blank" rel="noopener noreferrer" className="underline hover:text-gray-600">Subscription &amp; Billing Terms</a>{" "}
+          and{" "}
+          <a href="/legal/payments" target="_blank" rel="noopener noreferrer" className="underline hover:text-gray-600">Payment Processing Terms</a>.
         </p>
       </div>
     </div>

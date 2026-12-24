@@ -19,6 +19,7 @@ export default function RegisterPage() {
     accessCode: "",
   });
   const [smsConsent,  setSmsConsent]  = useState(false);
+  const [legalConsent, setLegalConsent] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [error,       setError]       = useState("");
   const [loading,     setLoading]     = useState(false);
@@ -61,6 +62,7 @@ export default function RegisterPage() {
     const phoneDigits = form.phone.replace(/\D/g, "").length;
     if (phoneDigits > 0 && phoneDigits < 10) errs.phone = "Enter a valid 10-digit phone number";
     if (phoneDigits >= 10 && !smsConsent)    errs.smsConsent = "Please check the SMS consent box to continue.";
+    if (!legalConsent)                       errs.legalConsent = "Please accept the Terms and policies to continue.";
     if (Object.keys(errs).length > 0) { setFieldErrors(errs); return; }
     setFieldErrors({});
 
@@ -99,6 +101,7 @@ export default function RegisterPage() {
           businessName: form.businessName,
           phone:        form.phone || undefined,
           accessCode:   form.accessCode.trim() || undefined,
+          acceptedLegal: legalConsent,
         }),
       });
 
@@ -272,14 +275,35 @@ export default function RegisterPage() {
               )}
             </div>
 
+            {/* Legal acceptance — required. Records versioned acceptance evidence. */}
+            <div className="space-y-1">
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={legalConsent}
+                  onChange={(e) => {
+                    setLegalConsent(e.target.checked);
+                    if (e.target.checked) setFieldErrors((err) => { const n = { ...err }; delete n.legalConsent; return n; });
+                  }}
+                  className="mt-0.5 flex-shrink-0 w-4 h-4 rounded border-gray-300 text-[#3486cf] focus:ring-navy"
+                />
+                <span className="text-sm text-gray-600">
+                  I agree to the{" "}
+                  <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-[#3486cf] hover:underline">Terms of Service</a>,{" "}
+                  <a href="/legal/acceptable-use" target="_blank" rel="noopener noreferrer" className="text-[#3486cf] hover:underline">Acceptable Use Policy</a>, and{" "}
+                  <a href="/legal/content-safety" target="_blank" rel="noopener noreferrer" className="text-[#3486cf] hover:underline">Content Safety Policy</a>, and acknowledge the{" "}
+                  <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-[#3486cf] hover:underline">Privacy Policy</a>.
+                </span>
+              </label>
+              {fieldErrors.legalConsent && (
+                <p className="text-xs text-red-500 ml-7">{fieldErrors.legalConsent}</p>
+              )}
+            </div>
+
             <button type="submit" disabled={loading} className="btn-primary w-full py-3 mt-2">
               {loading ? "Creating account…" : "Create account"}
             </button>
           </form>
-
-          <p className="text-center text-xs text-gray-400 mt-4">
-            By creating an account you agree to our Terms of Service and Privacy Policy.
-          </p>
 
           <p className="text-center text-sm text-gray-500 mt-4">
             Already have an account?{" "}
