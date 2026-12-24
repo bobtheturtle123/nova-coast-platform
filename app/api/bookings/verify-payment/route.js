@@ -1,10 +1,34 @@
 import { stripe } from "@/lib/stripe";
 import { adminDb } from "@/lib/firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 import { rateLimit } from "@/lib/rateLimit";
 import { getTenantById, getTenantBySlug } from "@/lib/tenants";
 import { deliverBookingCreated } from "@/lib/bookingNotifications";
 import { logPaymentActivity } from "@/lib/activityLog";
 import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
+import { reconcilePayment } from "@/lib/paymentReconcile";
+
+// Shortfall (captured less than owed): alert + activity record. The booking is
+// deliberately left unsettled by reconcilePayment — this only surfaces it.
+async function _alertShortfall({ tenantId, bookingId, pi, type, expectedCents, capturedCents }) {
+  try {
+    const { sendCriticalAlert } = await import("@/lib/alerts");
+    await sendCriticalAlert({
+      type: "payment_shortfall",
+      tenantId, bookingId, paymentId: pi?.id || null,
+      expected: { type, owedCents: expectedCents },
+      actual:   { capturedCents },
+      amountCents: capturedCents,
+      message: `payment_shortfall: ${type} payment captured ${capturedCents}¢ but ${expectedCents}¢ was owed — booking left unsettled (short ${Math.max(0, expectedCents - capturedCents)}¢).`,
+    });
+  } catch (e) { console.error("[verify-payment] shortfall alert failed:", e?.message || e); }
+  logPaymentActivity(tenantId, bookingId, {
+    paymentType: "shortfall", status: "underpaid",
+    grossCents: capturedCents, piId: pi?.id || null,
+    source: "payment verification (capture reconciliation)",
+    idKey: `shortfall_${pi?.id || bookingId}`,
+  });
+}
 
 export async function POST(req) {
   // 20 attempts per IP per hour — prevents payment intent probing
@@ -152,11 +176,28 @@ export async function POST(req) {
     });
 
     if (type === "deposit") {
+      const depCaptured = pi.amount_received ?? pi.amount ?? 0;
+      let depShortfall = null;
       await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(bookingRef);
-        if (!snap.exists || snap.data().depositPaid) return;
-        tx.update(bookingRef, { depositPaid: true, status: "requested", stripeDepositIntentId: pi.id });
+        if (!snap.exists) return;
+        const data = snap.data();
+        if ((data.settledPaymentIntentIds || []).includes(pi.id)) return;
+        if (data.depositPaid) return;
+        const r = reconcilePayment({
+          type: "deposit",
+          capturedCents: depCaptured,
+          expectedOwedCents: Math.round((data.depositAmount || 0) * 100),
+          totalCents: Math.round((data.totalPrice || 0) * 100),
+        });
+        tx.update(bookingRef, {
+          ...r.updates,
+          stripeDepositIntentId: pi.id,
+          settledPaymentIntentIds: FieldValue.arrayUnion(pi.id),
+        });
+        if (!r.covered) depShortfall = { expected: Math.round((data.depositAmount || 0) * 100), captured: r.capturedCents };
       });
+      if (depShortfall) await _alertShortfall({ tenantId, bookingId, pi, type: "deposit", expectedCents: depShortfall.expected, capturedCents: depShortfall.captured });
       logPi("deposit");
       // Notifications are gated by the independent claim guard (lib/notificationGuard),
       // NOT the depositPaid flag, so a prior path (webhook/verify-session) that
@@ -169,35 +210,69 @@ export async function POST(req) {
     }
 
     if (type === "full") {
+      const fullCaptured = pi.amount_received ?? pi.amount ?? 0;
+      let fullCovered = false;
+      let fullShortfall = null;
       await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(bookingRef);
-        if (!snap.exists || snap.data().paidInFull) return;
-        tx.update(bookingRef, {
-          depositPaid: true, balancePaid: true, paidInFull: true,
-          remainingBalance: 0, status: "requested", stripeDepositIntentId: pi.id,
+        if (!snap.exists) return;
+        const data = snap.data();
+        if ((data.settledPaymentIntentIds || []).includes(pi.id)) return;
+        if (data.paidInFull) { fullCovered = true; return; }
+        const r = reconcilePayment({
+          type: "full",
+          capturedCents: fullCaptured,
+          expectedOwedCents: Math.round((data.totalPrice || 0) * 100),
+          totalCents: Math.round((data.totalPrice || 0) * 100),
         });
+        tx.update(bookingRef, {
+          ...r.updates,
+          stripeDepositIntentId: pi.id,
+          settledPaymentIntentIds: FieldValue.arrayUnion(pi.id),
+        });
+        fullCovered = r.covered;
+        if (!r.covered) fullShortfall = { expected: Math.round((data.totalPrice || 0) * 100), captured: r.capturedCents };
       });
+      if (fullShortfall) await _alertShortfall({ tenantId, bookingId, pi, type: "full", expectedCents: fullShortfall.expected, capturedCents: fullShortfall.captured });
       logPi("full");
       // See the deposit block: notifications are claim-guarded, not flag-gated.
-      deliverBookingCreated({ tenantId, bookingRef, booking: { ...booking, depositPaid: true, paidInFull: true }, logPrefix: "verify-payment" });
+      deliverBookingCreated({ tenantId, bookingRef, booking: { ...booking, depositPaid: true, paidInFull: fullCovered }, logPrefix: "verify-payment" });
       _sendReceipt(tenantId, { ...booking, id: bookingId }, "full", pi);
-      return Response.json({ ok: true, paidInFull: true });
+      return Response.json({ ok: true, paidInFull: fullCovered });
     }
 
     if (type === "balance") {
       let shouldNotify = false;
       let galleryId = null;
+      let balCovered = false;
+      let balShortfall = null;
+      const balCaptured = pi.amount_received ?? pi.amount ?? 0;
       await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(bookingRef);
-        if (!snap.exists || snap.data().balancePaid) return;
-        galleryId = snap.data().galleryId || null;
+        if (!snap.exists) return;
+        const data = snap.data();
+        if ((data.settledPaymentIntentIds || []).includes(pi.id)) return;
+        if (data.balancePaid) return;
+        const expectedCents = Math.round((data.remainingBalance || 0) * 100);
+        const r = reconcilePayment({
+          type: "balance",
+          capturedCents: balCaptured,
+          expectedOwedCents: expectedCents,
+          totalCents: Math.round((data.totalPrice || 0) * 100),
+          currentRemainingCents: expectedCents,
+        });
         tx.update(bookingRef, {
-          balancePaid: true, paidInFull: true, remainingBalance: 0,
+          ...r.updates,
           stripeBalanceIntentId: pi.id,
+          settledPaymentIntentIds: FieldValue.arrayUnion(pi.id),
         });
         shouldNotify = true;
+        balCovered = r.covered;
+        if (r.unlockGallery) galleryId = data.galleryId || null;
+        if (!r.covered) balShortfall = { expected: expectedCents, captured: r.capturedCents };
       });
-      const paidAmount = (pi.amount_received ?? pi.amount ?? 0) / 100;
+      const paidAmount = balCaptured / 100;
+      if (balShortfall) await _alertShortfall({ tenantId, bookingId, pi, type: "balance", expectedCents: balShortfall.expected, capturedCents: balShortfall.captured });
       if (galleryId) {
         await adminDb
           .collection("tenants").doc(tenantId)
@@ -220,14 +295,20 @@ export async function POST(req) {
       }
       logPi("balance");
       if (shouldNotify) {
-        console.log(`[verify-payment] balance confirmed bookingId=${bookingId}`);
-        // Notify the tenant that the balance was paid.
-        _notifyBalancePaid(tenantId, bookingId, booking, paidAmount);
+        // Receipt reflects the amount actually captured, so send it whenever a
+        // new balance payment settled — covered or short.
         _sendReceipt(tenantId, { ...booking, id: bookingId }, "balance", pi);
+        if (balCovered) {
+          console.log(`[verify-payment] balance confirmed bookingId=${bookingId}`);
+          // Only tell the tenant the balance is fully paid when it actually is.
+          _notifyBalancePaid(tenantId, bookingId, booking, paidAmount);
+        } else {
+          console.log(`[verify-payment] balance UNDERPAID bookingId=${bookingId} captured=${balCaptured}`);
+        }
       } else {
         console.log(`[verify-payment] balance already recorded bookingId=${bookingId}`);
       }
-      return Response.json({ ok: true, paidInFull: true });
+      return Response.json({ ok: true, paidInFull: balCovered });
     }
 
     console.log(`[verify-payment] no update needed bookingId=${bookingId} type=${type}`);
