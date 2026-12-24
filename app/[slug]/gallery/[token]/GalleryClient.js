@@ -233,6 +233,60 @@ import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
 
+// Optional gratuity for the photographer, added ON TOP of the balance. Sent to
+// the server as tipCents; the server tracks it separately so a tip never counts
+// toward covering the service price.
+function GalleryTipPicker({ balance, tipCents, setTipCents, primary }) {
+  const [custom, setCustom] = useState("");
+  const [mode, setMode] = useState("none");
+  const pct = (p) => Math.round(balance * p * 100);
+  const presets = [
+    { id: "none", label: "No tip", cents: 0 },
+    { id: "p10",  label: "10%",    cents: pct(0.10) },
+    { id: "p15",  label: "15%",    cents: pct(0.15) },
+    { id: "p20",  label: "20%",    cents: pct(0.20) },
+  ];
+  function choose(p) { setMode(p.id); setTipCents(p.cents); }
+  function onCustom(v) {
+    setMode("custom");
+    setCustom(v);
+    const n = Math.round(parseFloat(v) * 100);
+    setTipCents(Number.isFinite(n) && n > 0 ? n : 0);
+  }
+  return (
+    <div className="mt-4 max-w-lg">
+      <p className="text-sm text-gray-600 mb-2">Add a tip for your photographer? <span className="text-gray-400">(optional)</span></p>
+      <div className="grid grid-cols-4 gap-2 mb-2">
+        {presets.map((p) => {
+          const active = mode === p.id;
+          return (
+            <button key={p.id} type="button" onClick={() => choose(p)}
+              className="py-2 rounded-lg text-sm font-semibold border transition-colors"
+              style={active
+                ? { background: primary, borderColor: primary, color: "#fff" }
+                : { background: "#fff", borderColor: "#e5e7eb", color: "#4b5563" }}>
+              {p.label}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex items-center gap-2 rounded-lg border px-3 py-2"
+        style={{ borderColor: mode === "custom" ? primary : "#e5e7eb" }}>
+        <span className="text-gray-400 text-sm">$</span>
+        <input type="number" min="0" step="1" inputMode="decimal" placeholder="Custom amount"
+          value={custom} onChange={(e) => onCustom(e.target.value)} onFocus={() => setMode("custom")}
+          className="flex-1 text-sm outline-none bg-transparent" />
+      </div>
+      {tipCents > 0 && (
+        <p className="text-sm text-gray-500 mt-2">
+          Balance ${balance} + tip ${(tipCents / 100).toFixed(2)} =
+          <strong className="text-gray-900"> ${(balance + tipCents / 100).toFixed(2)}</strong>
+        </p>
+      )}
+    </div>
+  );
+}
+
 function BalanceForm({ clientSecret, balance, onSuccess, primary }) {
   const stripe   = useStripe();
   const elements = useElements();
@@ -355,6 +409,7 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
   const [unlocked,        setUnlocked]        = useState(gallery.unlocked);
   const [clientSecret,    setClientSecret]    = useState(null);
   const [loadingPay,      setLoadingPay]      = useState(false);
+  const [tipCents,        setTipCents]        = useState(0);
   const [paymentsDisabled, setPaymentsDisabled] = useState(false);
   const [payMsg,          setPayMsg]          = useState("");
   const [lightboxIdx,     setLightboxIdx]     = useState(null);
@@ -528,7 +583,7 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
       const res = await fetch(`/api/${slug}/payment/create-balance-intent`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookingId: gallery.bookingId, galleryToken: token }),
+        body: JSON.stringify({ bookingId: gallery.bookingId, galleryToken: token, tipCents }),
       });
       const data = await res.json();
       if (data.clientSecret) setClientSecret(data.clientSecret);
@@ -932,10 +987,13 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                       className="flex-shrink-0 inline-flex items-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm text-white transition-opacity hover:opacity-90"
                       style={{ background: primary }}>
                       <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
-                      {loadingPay ? "Loading…" : `Pay & Unlock Media — $${balance}`}
+                      {loadingPay ? "Loading…" : `Pay & Unlock Media — $${(balance + tipCents / 100).toFixed(2)}`}
                     </button>
                   )}
                 </div>
+                {!clientSecret && !paymentsDisabled && (
+                  <GalleryTipPicker balance={balance} tipCents={tipCents} setTipCents={setTipCents} primary={primary} />
+                )}
                 {paymentsDisabled && (
                   <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mt-4">
                     <p className="text-xs text-amber-700">
@@ -947,7 +1005,7 @@ export default function GalleryClient({ gallery, booking, tenant, slug, token })
                   <div className="mt-5 max-w-lg">
                     <Elements stripe={stripePromise} options={{ clientSecret,
                       appearance: { theme: "stripe", variables: { colorPrimary: primary } } }}>
-                      <BalanceForm clientSecret={clientSecret} balance={balance}
+                      <BalanceForm clientSecret={clientSecret} balance={(balance + tipCents / 100).toFixed(2)}
                         onSuccess={handlePaySuccess} primary={primary} />
                     </Elements>
                   </div>

@@ -45,10 +45,20 @@ export async function POST(req, { params }) {
       offlineCollectedCents: Math.round((Number(booking.offlinePaymentAmount) || 0) * 100),
       ledgerCollectedCents: ledger.hasLedger ? ledger.collectedCents : null,
     });
-    const amountCents = recon.outstandingCents;
-    if (amountCents < 50) {
+    const balanceCents = recon.outstandingCents;
+    if (balanceCents < 50) {
       return Response.json({ error: "Balance too low to charge" }, { status: 400 });
     }
+
+    // Optional client gratuity — voluntary money for the photographer ON TOP of
+    // the balance, tracked separately (metadata.tipCents) and stripped back out
+    // by the reconciler so it never counts toward covering the service price.
+    const tipCents = (() => {
+      const t = Math.round(Number(body.tipCents) || 0);
+      if (!Number.isFinite(t) || t <= 0) return 0;
+      return Math.min(t, 1000000); // clamp to $10k to guard against bad input
+    })();
+    const amountCents = balanceCents + tipCents;
 
     // Resolve from the BOOKING's own persisted architecture — a balance must
     // route exactly like its original deposit, even if the tenant has since
@@ -80,11 +90,12 @@ export async function POST(req, { params }) {
       architecture: bookingCtx.architecture,
       amountCents,
       connectedAccountId,
-      metadata: { bookingId, type: "balance", tenantId: tenant.id },
+      metadata: { bookingId, type: "balance", tenantId: tenant.id, tipCents },
       description: paymentDescription("balance", { businessName: tenant.businessName, address: booking.fullAddress }),
       receiptEmail: booking.clientEmail,
       planId: getEffectivePlan(tenant),
-      idempotencyKey: `bal_${bookingId}_${amountCents}`,
+      // tip is part of the amount → part of the idempotency key.
+      idempotencyKey: `bal_${bookingId}_${balanceCents}_${tipCents}`,
     });
 
     return Response.json({

@@ -147,10 +147,60 @@ function BalancePaymentForm({ balance, onSuccess }) {
   );
 }
 
+// Optional gratuity for the photographer, added ON TOP of the balance. The tip
+// is sent to the server as tipCents; the server tracks it separately so it
+// never counts toward the service price.
+function TipPicker({ balance, tipCents, setTipCents }) {
+  const [custom, setCustom] = useState("");
+  const [mode, setMode] = useState("none"); // none | p10 | p15 | p20 | custom
+  const pct = (p) => Math.round(balance * p * 100); // → cents
+  const presets = [
+    { id: "none", label: "No tip",  cents: 0 },
+    { id: "p10",  label: "10%",     cents: pct(0.10) },
+    { id: "p15",  label: "15%",     cents: pct(0.15) },
+    { id: "p20",  label: "20%",     cents: pct(0.20) },
+  ];
+  function choose(p) {
+    setMode(p.id);
+    setTipCents(p.cents);
+  }
+  function onCustom(v) {
+    setMode("custom");
+    setCustom(v);
+    const n = Math.round(parseFloat(v) * 100);
+    setTipCents(Number.isFinite(n) && n > 0 ? n : 0);
+  }
+  return (
+    <div className="mb-5">
+      <p className="text-sm text-gray-600 mb-2">Add a tip for your photographer? <span className="text-gray-400">(optional)</span></p>
+      <div className="grid grid-cols-4 gap-2 mb-2">
+        {presets.map((p) => (
+          <button key={p.id} type="button" onClick={() => choose(p)}
+            className={`py-2 rounded-lg text-sm font-semibold border transition-colors ${mode === p.id ? "bg-[#c9a96e] border-[#c9a96e] text-[#0F172A]" : "bg-white border-gray-200 text-gray-600 hover:border-gray-300"}`}>
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <div className={`flex items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${mode === "custom" ? "border-[#c9a96e]" : "border-gray-200"}`}>
+        <span className="text-gray-400 text-sm">$</span>
+        <input
+          type="number" min="0" step="1" inputMode="decimal" placeholder="Custom amount"
+          value={custom} onChange={(e) => onCustom(e.target.value)}
+          onFocus={() => setMode("custom")}
+          className="flex-1 text-sm outline-none bg-transparent" />
+      </div>
+    </div>
+  );
+}
+
 function PaymentModal({ booking, token, onClose, onUnlock }) {
   const [clientSecret, setClientSecret] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [tipCents, setTipCents] = useState(0);
+
+  const balance = booking.remainingBalance || 0;
+  const totalCents = Math.round(balance * 100) + tipCents;
 
   async function initPayment() {
     setLoading(true);
@@ -160,7 +210,8 @@ function PaymentModal({ booking, token, onClose, onUnlock }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Tenant/gallery/booking are derived server-side from this strong token.
-        body: JSON.stringify({ token }),
+        // tipCents is advisory; the server re-validates and clamps it.
+        body: JSON.stringify({ token, tipCents }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
@@ -184,10 +235,25 @@ function PaymentModal({ booking, token, onClose, onUnlock }) {
         <p className="text-sm text-gray-500 mb-6">Pay your remaining balance to unlock full-resolution downloads of all media.</p>
         {!clientSecret && (
           <>
-            <div className="bg-gray-50 rounded-xl p-4 mb-5 flex items-center justify-between">
-              <span className="text-sm text-gray-600">Balance due</span>
-              <span className="font-bold text-[#0F172A]">{formatPrice(booking.remainingBalance)}</span>
+            <div className="bg-gray-50 rounded-xl p-4 mb-4 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-gray-600">Balance due</span>
+                <span className="font-semibold text-[#0F172A]">{formatPrice(balance)}</span>
+              </div>
+              {tipCents > 0 && (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-gray-600">Tip</span>
+                    <span className="font-semibold text-[#0F172A]">{formatPrice(tipCents / 100)}</span>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-gray-200 pt-1.5">
+                    <span className="text-sm font-medium text-gray-700">Total</span>
+                    <span className="font-bold text-[#0F172A]">{formatPrice(totalCents / 100)}</span>
+                  </div>
+                </>
+              )}
             </div>
+            <TipPicker balance={balance} tipCents={tipCents} setTipCents={setTipCents} />
             {error && <p className="text-red-600 text-sm mb-3">{error}</p>}
             <button onClick={initPayment} disabled={loading}
               className="w-full py-3 rounded-xl bg-[#3486cf] text-white font-semibold text-sm hover:bg-[#2a70b0] transition-colors disabled:opacity-50">
@@ -197,7 +263,7 @@ function PaymentModal({ booking, token, onClose, onUnlock }) {
         )}
         {clientSecret && (
           <Elements stripe={stripePromise} options={{ clientSecret, appearance: { theme: "stripe", variables: { colorPrimary: "#3486cf" } } }}>
-            <BalancePaymentForm balance={booking.remainingBalance} onSuccess={onUnlock} />
+            <BalancePaymentForm balance={totalCents / 100} onSuccess={onUnlock} />
           </Elements>
         )}
       </div>

@@ -70,6 +70,17 @@ export async function POST(req) {
       return Response.json({ error: "Balance too low to charge" }, { status: 400 });
     }
 
+    // Optional client gratuity. A tip is voluntary money for the photographer on
+    // TOP of the balance — it is NOT payment toward the service price, so it is
+    // tracked separately (metadata.tipCents) and the reconciler strips it back
+    // out when deciding whether the balance is covered (see lib/paymentReconcile).
+    const tipCents = (() => {
+      const t = Math.round(Number(body.tipCents) || 0);
+      if (!Number.isFinite(t) || t <= 0) return 0;
+      return Math.min(t, 1000000); // clamp to $10k to guard against bad input
+    })();
+    const chargeCents = balanceCents + tipCents;
+
     // 5) fail closed: require a verified Connect account (no platform fallback).
     // Resolve from the BOOKING's persisted architecture so a gallery balance on
     // a pre-migration booking stays on its original legacy account (spec §5).
@@ -96,13 +107,15 @@ export async function POST(req) {
     // 6) canonical per-plan fee + correct account context applied by the dispatcher
     const paymentIntent = await createTenantPaymentIntent({
       architecture: bookingCtx.architecture,
-      amountCents: balanceCents,
+      amountCents: chargeCents,
       connectedAccountId,
-      metadata: { bookingId, tenantId, galleryId, type: "balance" },
+      metadata: { bookingId, tenantId, galleryId, type: "balance", tipCents },
       description: paymentDescription("balance", { businessName: tenant?.businessName, address: booking.fullAddress }),
       receiptEmail: booking.clientEmail,
       planId: getEffectivePlan(tenant),
-      idempotencyKey: `bal_${bookingId}_${balanceCents}`,
+      // tip is part of the amount, so it must be part of the idempotency key —
+      // otherwise adding a tip after a $0-tip attempt would return the old PI.
+      idempotencyKey: `bal_${bookingId}_${balanceCents}_${tipCents}`,
     });
 
     return Response.json({
