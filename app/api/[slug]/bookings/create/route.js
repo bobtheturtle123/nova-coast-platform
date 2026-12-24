@@ -295,7 +295,7 @@ export async function POST(req, { params }) {
         architecture:       paymentCtx.architecture,
         amountCents:        chargeCents,
         connectedAccountId,
-        metadata: { bookingId, type: paymentType, tenantId: tenant.id, clientName, clientEmail },
+        metadata: { bookingId, type: paymentType, tenantId: tenant.id, clientName, clientEmail, tipCents: Math.max(0, Math.round((Number(tip) || 0) * 100)) },
         description: paymentDescription(paymentType === "full" ? "full" : "deposit", {
           businessName: tenant.businessName,
           address: [address, city].filter(Boolean).join(", "),

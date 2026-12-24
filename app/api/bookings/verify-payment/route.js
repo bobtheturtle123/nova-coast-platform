@@ -6,7 +6,7 @@ import { getTenantById, getTenantBySlug } from "@/lib/tenants";
 import { deliverBookingCreated } from "@/lib/bookingNotifications";
 import { logPaymentActivity } from "@/lib/activityLog";
 import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
-import { reconcilePayment } from "@/lib/paymentReconcile";
+import { reconcilePayment, serviceCapturedCents, tipCentsForPayment } from "@/lib/paymentReconcile";
 
 // Shortfall (captured less than owed): alert + activity record. The booking is
 // deliberately left unsettled by reconcilePayment — this only surfaces it.
@@ -164,7 +164,7 @@ export async function POST(req) {
       payerName:  booking.clientName  || null,
       payerEmail: booking.clientEmail || pi.receipt_email || null,
       grossCents: pi.amount_received ?? pi.amount ?? 0,
-      tipCents:   paymentType !== "balance" ? Math.round((Number(booking.tipAmount) || 0) * 100) : 0,
+      tipCents:   tipCentsForPayment(pi, booking, paymentType),
       feeCents:   pi.application_fee_amount ?? null,
       currency:   pi.currency || "usd",
       piId:       pi.id,
@@ -176,7 +176,8 @@ export async function POST(req) {
     });
 
     if (type === "deposit") {
-      const depCaptured = pi.amount_received ?? pi.amount ?? 0;
+      // Exclude any tip — a tip is not payment toward the service price.
+      const depCaptured = serviceCapturedCents(pi, booking, "deposit", pi.amount_received ?? pi.amount ?? 0);
       let depShortfall = null;
       await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(bookingRef);
@@ -210,7 +211,7 @@ export async function POST(req) {
     }
 
     if (type === "full") {
-      const fullCaptured = pi.amount_received ?? pi.amount ?? 0;
+      const fullCaptured = serviceCapturedCents(pi, booking, "full", pi.amount_received ?? pi.amount ?? 0);
       let fullCovered = false;
       let fullShortfall = null;
       await adminDb.runTransaction(async (tx) => {
@@ -246,7 +247,7 @@ export async function POST(req) {
       let galleryId = null;
       let balCovered = false;
       let balShortfall = null;
-      const balCaptured = pi.amount_received ?? pi.amount ?? 0;
+      const balCaptured = serviceCapturedCents(pi, booking, "balance", pi.amount_received ?? pi.amount ?? 0);
       await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(bookingRef);
         if (!snap.exists) return;

@@ -7,7 +7,7 @@ import { sendBookingConfirmedSms } from "@/lib/sms";
 import { deliverBookingCreated } from "@/lib/bookingNotifications";
 import { getTenantByStripeCustomerId, triggerReferralReward, applyPendingReferralCredits } from "@/lib/referral";
 import { logPaymentActivity } from "@/lib/activityLog";
-import { reconcilePayment } from "@/lib/paymentReconcile";
+import { reconcilePayment, serviceCapturedCents, tipCentsForPayment } from "@/lib/paymentReconcile";
 
 // A finalized payment captured LESS than the booking owed (e.g. a stale payment
 // link was paid after the total was edited upward). The booking is deliberately
@@ -35,6 +35,10 @@ async function alertPaymentShortfall({ tenantId, bookingId, pi, type, expectedCe
   });
 }
 
+// tipCentsForPayment / serviceCapturedCents (tip-exclusion so a tip never masks
+// a service-price shortfall) are shared with verify-payment — see
+// lib/paymentReconcile.js.
+
 // Idempotent payment activity entry from a PaymentIntent (fire-and-forget —
 // deterministic doc key means webhook retries and the success-page fallback
 // all land on the same entry).
@@ -44,7 +48,9 @@ function logPiActivity(tenantId, bookingId, booking, pi, paymentType, { sessionI
     payerName:  booking?.clientName  || pi.metadata?.clientName || null,
     payerEmail: booking?.clientEmail || pi.receipt_email || null,
     grossCents: pi.amount_received ?? pi.amount ?? 0,
-    tipCents:   paymentType !== "balance" ? Math.round((Number(booking?.tipAmount) || 0) * 100) : 0,
+    // Record the tip portion so the ledger's "collected toward service" math
+    // (gross − tip) is correct on every stage, including a tip added at balance.
+    tipCents:   tipCentsForPayment(pi, booking, paymentType),
     feeCents:   pi.application_fee_amount ?? null,
     currency:   pi.currency || "usd",
     status:     paymentType === "failed" ? "failed" : "succeeded",
@@ -444,9 +450,11 @@ export async function POST(req) {
             // Authoritative: reconcile against what Stripe actually captured, not
             // the doc's expected deposit (which may have been edited after the
             // payment link was issued).
+            // Exclude any tip so it never counts toward covering the service.
+            const depServiceCaptured = serviceCapturedCents(pi, data, "deposit", depCapturedCents);
             const r = reconcilePayment({
               type: "deposit",
-              capturedCents: depCapturedCents,
+              capturedCents: depServiceCaptured,
               expectedOwedCents: Math.round((data.depositAmount || 0) * 100),
               totalCents: Math.round((data.totalPrice || 0) * 100),
             });
@@ -523,9 +531,11 @@ export async function POST(req) {
             // when the captured amount actually covers the total. If a stale
             // link captured less (total edited up after issue), record the real
             // amount, keep the remainder owed, and DO NOT unlock.
+            // Exclude any tip so it never counts toward covering the service.
+            const fullServiceCaptured = serviceCapturedCents(pi, data, "full", fullCapturedCents);
             const r = reconcilePayment({
               type: "full",
-              capturedCents: fullCapturedCents,
+              capturedCents: fullServiceCaptured,
               expectedOwedCents: Math.round((data.totalPrice || 0) * 100),
               totalCents: Math.round((data.totalPrice || 0) * 100),
             });
@@ -603,9 +613,12 @@ export async function POST(req) {
             // when it actually clears the outstanding balance. A partial payment
             // reduces what is owed but keeps the booking open and locked.
             const expectedCents = Math.round((data.remainingBalance || 0) * 100);
+            // Exclude any tip added at balance time (PI metadata tipCents) so the
+            // tip never counts toward clearing the outstanding balance.
+            const balServiceCaptured = serviceCapturedCents(pi, data, "balance", balCapturedCents);
             const r = reconcilePayment({
               type: "balance",
-              capturedCents: balCapturedCents,
+              capturedCents: balServiceCaptured,
               expectedOwedCents: expectedCents,
               totalCents: Math.round((data.totalPrice || 0) * 100),
               currentRemainingCents: expectedCents,
@@ -866,9 +879,11 @@ export async function POST(req) {
             const data = snap.data();
             if ((data.settledPaymentIntentIds || []).includes(coSettleId)) return;
             if (data.depositPaid) return;
+            // Exclude any tip so it never counts toward covering the service.
+            const coServiceCaptured = serviceCapturedCents(sessionPi, data, "deposit", coCapturedCents);
             const r = reconcilePayment({
               type: "deposit",
-              capturedCents: coCapturedCents,
+              capturedCents: coServiceCaptured,
               expectedOwedCents: Math.round((data.depositAmount || 0) * 100),
               totalCents: Math.round((data.totalPrice || 0) * 100),
             });
@@ -928,9 +943,12 @@ export async function POST(req) {
             if ((data.settledPaymentIntentIds || []).includes(coBalSettleId)) return;
             if (data.balancePaid) return;
             const expectedCents = Math.round((data.remainingBalance || 0) * 100);
+            // Exclude any tip added at balance time so it never counts toward
+            // clearing the outstanding balance.
+            const coBalServiceCaptured = serviceCapturedCents(sessionPi, data, "balance", coBalCapturedCents);
             const r = reconcilePayment({
               type: "balance",
-              capturedCents: coBalCapturedCents,
+              capturedCents: coBalServiceCaptured,
               expectedOwedCents: expectedCents,
               totalCents: Math.round((data.totalPrice || 0) * 100),
               currentRemainingCents: expectedCents,
