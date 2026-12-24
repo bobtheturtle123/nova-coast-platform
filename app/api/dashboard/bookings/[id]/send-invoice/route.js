@@ -6,6 +6,7 @@ import { getAppUrl } from "@/lib/appUrl";
 import { safeDate } from "@/lib/dateUtils";
 import { logBookingActivity } from "@/lib/activityLog";
 import { resolveBookingPaymentContext } from "@/lib/paymentArchitecture";
+import { loadCollectedCents, reconcileOutstanding } from "@/lib/collectedFromLedger";
 
 const EMAIL_COOLDOWN_MS = 4 * 60 * 60 * 1000; // 4 hours between invoice sends
 
@@ -56,18 +57,39 @@ export async function POST(req, { params }) {
 
   const promoDiscount = Number(booking.promoDiscount) || 0;
 
+  // Reconcile the true outstanding balance against the payment activity ledger
+  // (what Stripe ACTUALLY captured) rather than trusting the stored
+  // remainingBalance, which can under-state the balance when a prior payment
+  // captured less than the booking owed (stale deposit link after a total edit).
+  // This guarantees a "balance due" / "full invoice" link never asks for too
+  // little. The amount is clamped to a non-negative dollar figure below.
+  const bookingRef = adminDb
+    .collection("tenants").doc(ctx.tenantId)
+    .collection("bookings").doc(params.id);
+  const ledger = await loadCollectedCents(bookingRef);
+  const recon = reconcileOutstanding({
+    totalCents: Math.round((Number(booking.totalPrice) || 0) * 100),
+    promoCents: Math.round(promoDiscount * 100),
+    storedRemainingCents: Math.round((Number(booking.remainingBalance) || 0) * 100),
+    offlineCollectedCents: Math.round((Number(booking.offlinePaymentAmount) || 0) * 100),
+    ledgerCollectedCents: ledger.hasLedger ? ledger.collectedCents : null,
+  });
+  const reconciledBalanceDue = recon.outstandingCents / 100;
+
   let amountDue, paymentLabel, paymentType;
   if (paidInFull) {
     amountDue    = 0;
     paymentLabel = "Paid";
     paymentType  = "balance";
   } else if (payFull && !depositPaid) {
-    // Tenant chose "pay full invoice" — charge total in one shot
-    amountDue    = Math.max(0, (booking.totalPrice || 0) - promoDiscount);
+    // Tenant chose "pay full invoice" — charge total minus anything already
+    // collected (normally $0, but never re-charge a captured partial).
+    const netTotal = Math.max(0, (booking.totalPrice || 0) - promoDiscount);
+    amountDue    = ledger.hasLedger ? Math.max(0, netTotal - ledger.collectedCents / 100) : netTotal;
     paymentLabel = "Full invoice";
     paymentType  = "full";
   } else if (depositPaid) {
-    amountDue    = Math.max(0, (booking.remainingBalance || 0) - promoDiscount);
+    amountDue    = reconciledBalanceDue;
     paymentLabel = "Balance due";
     paymentType  = "balance";
   } else {
