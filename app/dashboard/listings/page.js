@@ -197,14 +197,14 @@ function ListingCard({ listing, revCount = 0, archived = false, canArchive = fal
           )
         )}
 
-        {/* Archive / Restore — platform super-admin only, revealed on hover */}
+        {/* Archive — platform super-admin only, always visible so it's findable */}
         {canArchive && onArchive && (
           <button
             type="button"
             disabled={archiving}
             title={archived ? "Restore listing" : "Archive listing"}
             onClick={(e) => { e.preventDefault(); e.stopPropagation(); onArchive(listing.id, !archived); }}
-            className="absolute bottom-2.5 right-2.5 z-10 inline-flex items-center gap-1 rounded-full opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+            className="absolute bottom-2.5 right-2.5 z-10 inline-flex items-center gap-1 rounded-full transition-opacity"
             style={{ background: "rgba(255,255,255,0.96)", border: "1px solid rgba(15,23,42,0.1)", color: archived ? "#2a6dab" : "#475569", fontSize: 10.5, fontWeight: 700, padding: "4px 9px", cursor: archiving ? "default" : "pointer", boxShadow: "0 1px 4px rgba(0,0,0,0.12)" }}>
             {archived ? (
               <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 7v6h6M3 13a9 9 0 103-7.7L3 7" /></svg>
@@ -292,15 +292,14 @@ export default function ListingsPage() {
   const [search,           setSearch]           = useState("");
   const [view,             setView]             = useState("grid");
   const [pendingRevCounts, setPendingRevCounts] = useState({});
-  const [scope,            setScope]            = useState("active"); // "active" | "archived"
   const [archivingId,      setArchivingId]      = useState(null);
 
-  // Fetch a page of listings for the current scope. append=true pulls the next
-  // page via the cursor; otherwise it replaces the list (first page / scope switch).
+  // Fetch a page of listings. append=true pulls the next page via the cursor;
+  // otherwise it replaces the list (first page).
   const loadListings = useCallback(async ({ append = false, after = null } = {}) => {
     if (isDemo()) {
       const d = getDemoListings();
-      setListings(scope === "archived" ? [] : d.listings);
+      setListings(d.listings);
       setHasMore(false);
       setCursor(null);
       return;
@@ -308,7 +307,6 @@ export default function ListingsPage() {
     const token = await auth.currentUser?.getIdToken();
     if (!token) return;
     const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
-    if (scope === "archived") params.set("scope", "archived");
     if (after) params.set("after", after);
     const res = await fetch(`/api/dashboard/listings?${params.toString()}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -319,9 +317,9 @@ export default function ListingsPage() {
       setHasMore(data.hasMore || false);
       setCursor(data.nextCursor || null);
     }
-  }, [scope]);
+  }, []);
 
-  // Load the first page on mount and whenever the scope changes.
+  // Load the first page on mount.
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -393,8 +391,8 @@ export default function ListingsPage() {
         body: JSON.stringify({ hidden }),
       });
       if (res.ok) {
-        // The row leaves whichever view it's in (archived → hidden list,
-        // restored → back to the active list).
+        // Archived rows are hidden, so drop the row from the list immediately.
+        // (Restore is still available from the listing detail page.)
         setListings((prev) => prev.filter((l) => l.id !== id));
       }
     } catch { /* ignore */ }
@@ -511,7 +509,7 @@ export default function ListingsPage() {
             <h1 className="text-[26px] font-bold text-[#0F172A] leading-tight tracking-tight">Listings</h1>
             {!loading && (
               <p className="text-sm text-gray-400 mt-1.5 flex items-center gap-2 flex-wrap">
-                <span>{listings.length}{hasMore ? "+" : ""} {scope === "archived" ? "archived" : "total"}</span>
+                <span>{listings.length}{hasMore ? "+" : ""} total</span>
                 {counts.active > 0 && (
                   <><span className="text-gray-200">·</span><span className="text-[#3486cf] font-semibold">{counts.active} active</span></>
                 )}
@@ -580,25 +578,6 @@ export default function ListingsPage() {
                 </button>
               );
             })}
-
-            {/* Archived scope toggle — platform super-admin only */}
-            {canArchive && (
-              <button onClick={() => { setScope((s) => (s === "archived" ? "active" : "archived")); setFilter("all"); }}
-                className="inline-flex items-center gap-1.5 transition-all sm:ml-auto"
-                title={scope === "archived" ? "Back to active listings" : "View archived listings"}
-                style={{
-                  height: 32, padding: "0 14px", borderRadius: 99,
-                  border: scope === "archived" ? "1px solid #0F172A" : "1px solid #E9ECF0",
-                  background: scope === "archived" ? "#0F172A" : "#fff",
-                  color: scope === "archived" ? "#fff" : "#4B5261",
-                  fontSize: 12.5, fontWeight: 600, cursor: "pointer",
-                }}>
-                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 01-2-2V5a1 1 0 011-1h16a1 1 0 011 1v1a2 2 0 01-2 2M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8M10 12h4" />
-                </svg>
-                {scope === "archived" ? "Viewing archived" : "Archived"}
-              </button>
-            )}
           </div>
 
           {/* Row 2: Search + dropdowns + view toggle */}
@@ -683,11 +662,6 @@ export default function ListingsPage() {
                   Reset filters
                 </button>
               </>
-            ) : scope === "archived" ? (
-              <>
-                <p className="text-[15px] font-semibold text-[#0F172A] mb-1">No archived listings</p>
-                <p className="text-sm text-gray-400">Listings you archive are hidden from the main view and show up here.</p>
-              </>
             ) : (
               <>
                 <p className="text-[15px] font-semibold text-[#0F172A] mb-1">No listings found</p>
@@ -698,10 +672,10 @@ export default function ListingsPage() {
 
         ) : view === "grid" ? (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {filtered.map((listing) => (
                 <ListingCard key={listing.id} listing={listing} revCount={pendingRevCounts[listing.id] || 0}
-                  archived={scope === "archived"} canArchive={canArchive}
+                  canArchive={canArchive}
                   archiving={archivingId === listing.id} onArchive={archiveListing} />
               ))}
             </div>
@@ -819,15 +793,11 @@ export default function ListingsPage() {
                           <button
                             type="button"
                             disabled={archivingId === listing.id}
-                            title={scope === "archived" ? "Restore listing" : "Archive listing"}
-                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); archiveListing(listing.id, scope !== "archived"); }}
-                            className="inline-flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
-                            style={{ width: 26, height: 26, border: "1px solid #E9ECF0", background: "#fff", color: scope === "archived" ? "#2a6dab" : "#64748B", cursor: archivingId === listing.id ? "default" : "pointer", flexShrink: 0 }}>
-                            {scope === "archived" ? (
-                              <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 7v6h6M3 13a9 9 0 103-7.7L3 7" /></svg>
-                            ) : (
-                              <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 01-2-2V5a1 1 0 011-1h16a1 1 0 011 1v1a2 2 0 01-2 2M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8M10 12h4" /></svg>
-                            )}
+                            title="Archive listing"
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); archiveListing(listing.id, true); }}
+                            className="inline-flex items-center justify-center rounded-lg transition-opacity"
+                            style={{ width: 26, height: 26, border: "1px solid #E9ECF0", background: "#fff", color: "#64748B", cursor: archivingId === listing.id ? "default" : "pointer", flexShrink: 0 }}>
+                            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 01-2-2V5a1 1 0 011-1h16a1 1 0 011 1v1a2 2 0 01-2 2M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8M10 12h4" /></svg>
                           </button>
                         )}
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" strokeWidth="2"

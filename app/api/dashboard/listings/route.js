@@ -1,7 +1,6 @@
 import { adminDb, adminAuth } from "@/lib/firebase-admin";
 import { galleryCoverUrl } from "@/lib/galleryCover";
 import { resolveQcScope } from "@/lib/qcScope";
-import { isSuperAdmin } from "@/lib/superadmin";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -51,41 +50,68 @@ export async function GET(req) {
   const { searchParams } = new URL(req.url);
   const PAGE_SIZE  = Math.min(parseInt(searchParams.get("limit") || "50", 10), 200);
   const afterParam = searchParams.get("after"); // ISO string of last doc's createdAt (cursor)
-  // Archived view: ONLY the platform super-admin may list hidden listings (to
-  // review/restore them). Everyone else silently gets the normal (non-hidden)
-  // view. isSuperAdmin re-verifies the token against the email/UID allowlist.
-  const wantArchived = searchParams.get("scope") === "archived"
-    && (await isSuperAdmin(req));
+
+  // Several raw bookings get filtered out below (pending_payment, hidden,
+  // isListing === false, QC isolation). If we only fetched PAGE_SIZE raw docs
+  // the visible page would come up short (e.g. 6 of 8). So OVER-FETCH a wider
+  // window, filter, then slice to exactly PAGE_SIZE visible listings.
+  const OVERFETCH = Math.min(PAGE_SIZE * 5, 200);
+
+  const toIso = (v) =>
+    v ? (v.toDate ? v.toDate().toISOString() : new Date(v).toISOString()) : null;
 
   const tenantRef = adminDb.collection("tenants").doc(ctx.tenantId);
 
-  // Build paginated bookings query — fetch PAGE_SIZE + 1 to detect hasMore
+  // Build the paginated bookings query over the wider OVERFETCH window.
   let bookingsQuery = tenantRef
     .collection("bookings")
     .orderBy("createdAt", "desc")
-    .limit(PAGE_SIZE + 1);
+    .limit(OVERFETCH);
 
   if (afterParam) {
     bookingsQuery = bookingsQuery.startAfter(new Date(afterParam));
   }
 
-  // Run bookings query and a gallery fetch in parallel
-  // Galleries limited to same window — covers the returned bookings
+  // Run bookings query and a gallery fetch in parallel.
   const [bookingSnap, gallerySnap] = await Promise.all([
     bookingsQuery.get(),
     tenantRef.collection("galleries").orderBy("createdAt", "desc").limit(PAGE_SIZE + 50).get(),
   ]);
 
-  // Determine if there is a next page
-  const hasMore = bookingSnap.docs.length > PAGE_SIZE;
-  const docs    = hasMore ? bookingSnap.docs.slice(0, PAGE_SIZE) : bookingSnap.docs;
+  // Once the raw window returns fewer than OVERFETCH docs, there are no more
+  // bookings left to scan — the listing set is fully exhausted.
+  const rawExhausted = bookingSnap.docs.length < OVERFETCH;
 
-  // Cursor is the createdAt of the last returned doc (for next page request)
-  const lastDoc     = docs[docs.length - 1];
-  const lastCreated = lastDoc?.data().createdAt;
-  const nextCursor  = lastCreated
-    ? (lastCreated.toDate ? lastCreated.toDate().toISOString() : new Date(lastCreated).toISOString())
-    : null;
+  // Visible listings = raw docs that survive the filters, newest first.
+  const visibleDocs = bookingSnap.docs.filter((doc) => {
+    const d = doc.data();
+    if (d.status === "pending_payment") return false;
+    if (d.hidden) return false;                      // hidden = archived
+    if (d.isListing === false) return false;         // excluded when auto-convert is off
+    if (qc.restrict && d.qcId !== qc.memberId) return false; // QC isolation
+    return true;
+  });
+
+  // Slice to exactly PAGE_SIZE visible listings for this page.
+  const docs = visibleDocs.slice(0, PAGE_SIZE);
+
+  // Pagination: more pages exist if we have more visible docs than this page,
+  // OR we exhausted the OVERFETCH window without filling the page but more raw
+  // bookings remain to scan. The cursor is the createdAt the next page starts
+  // after: the last VISIBLE doc we return when the page is full, otherwise the
+  // last RAW doc scanned (so the next fetch keeps walking past the filtered-out
+  // tail instead of re-scanning it).
+  let hasMore = false;
+  let cursorSource = null;
+  if (visibleDocs.length > PAGE_SIZE) {
+    hasMore = true;
+    cursorSource = docs[docs.length - 1]?.data().createdAt;
+  } else if (!rawExhausted) {
+    hasMore = true;
+    const lastRaw = bookingSnap.docs[bookingSnap.docs.length - 1];
+    cursorSource = lastRaw?.data().createdAt;
+  }
+  const nextCursor = toIso(cursorSource);
 
   // Build gallery map by bookingId
   const galleryMap = {};
@@ -111,16 +137,6 @@ export async function GET(req) {
   }
 
   const listings = docs
-    .filter((doc) => {
-      const d = doc.data();
-      if (d.status === "pending_payment") return false;
-      // Archived view returns ONLY hidden listings; normal view excludes them.
-      if (wantArchived) { if (!d.hidden) return false; }
-      else if (d.hidden) return false;
-      if (d.isListing === false) return false; // excluded when auto-convert is off
-      if (qc.restrict && d.qcId !== qc.memberId) return false; // QC isolation
-      return true;
-    })
     .map((doc) => {
       const b = serialize(doc.data());
       return {
