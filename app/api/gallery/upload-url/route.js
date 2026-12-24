@@ -11,6 +11,22 @@ const MAX_FILES_PER_GALLERY = 1000;
 const MAX_VIDEO_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
 const MAX_IMAGE_BYTES = 100 * 1024 * 1024;      // 100 MB
 const MAX_OTHER_BYTES = 100 * 1024 * 1024;      // 100 MB (PDFs / floor plans)
+// Archives / CAD bundles (e.g. a zipped folder of CAD drawings) run large, so
+// give them a dedicated cap above ordinary documents. Still well under video,
+// and the 10 TB account cap continues to bound total storage.
+const MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB
+
+// Recognized safe attachment extensions. Browsers report archives and CAD files
+// with inconsistent or empty MIME types (a .zip is often application/x-zip-compressed;
+// CAD files are usually application/octet-stream or empty), so a known-safe
+// extension is enough to allow the upload and to pick the right size cap.
+const ARCHIVE_EXT_RE = /\.(zip|rar|7z|tar|gz|tgz)$/i;
+const ARCHIVE_MIMES = [
+  "application/zip", "application/x-zip-compressed", "application/x-zip",
+  "application/x-7z-compressed", "application/x-rar-compressed", "application/vnd.rar",
+  "application/gzip", "application/x-gzip", "application/x-tar",
+];
+const SAFE_ATTACH_EXT_RE = /\.(zip|rar|7z|tar|gz|tgz|dwg|dxf|rvt|rfa|skp|iges|igs|step|stp|stl|3ds|obj|fbx|ifc|pdf|docx?|xlsx?|pptx?|txt|csv|rtf)$/i;
 // Max upload URL requests per tenant per hour. Must comfortably exceed a real
 // bulk upload: a single gallery holds up to MAX_FILES_PER_GALLERY (1000), and a
 // busy studio uploads several shoots an hour. 120 was far too low and blocked
@@ -49,10 +65,15 @@ export async function POST(req) {
     // Enforce per-file size limit (type-aware)
     if (fileSize) {
       const ft = (fileType || "").toLowerCase();
-      const isVideo = ft.startsWith("video/");
-      const isImage = ft.startsWith("image/");
-      const cap   = isVideo ? MAX_VIDEO_BYTES : isImage ? MAX_IMAGE_BYTES : MAX_OTHER_BYTES;
-      const label = isVideo ? "5 GB" : isImage ? "100 MB" : "100 MB";
+      const name = fileName || "";
+      const isVideo   = ft.startsWith("video/");
+      const isImage   = ft.startsWith("image/");
+      const isArchive = ARCHIVE_EXT_RE.test(name) || ARCHIVE_MIMES.includes(ft);
+      let cap, label;
+      if (isVideo)        { cap = MAX_VIDEO_BYTES;   label = "5 GB"; }
+      else if (isArchive) { cap = MAX_ARCHIVE_BYTES; label = "2 GB"; }
+      else if (isImage)   { cap = MAX_IMAGE_BYTES;   label = "100 MB"; }
+      else                { cap = MAX_OTHER_BYTES;   label = "100 MB"; }
       if (fileSize > cap) {
         return Response.json({ error: `File too large. Maximum size is ${label} per ${isVideo ? "video" : "file"}.` }, { status: 400 });
       }
@@ -72,13 +93,32 @@ export async function POST(req) {
       }
     } catch (e) { console.error("[upload-url] storage check failed (allowing):", e?.message); }
 
-    // Validate file type — allow image, video, and PDF (for floor plans)
+    // Validate file type. Allow images, video, and downloadable attachments
+    // (floor plans, documents, and zipped / CAD bundles delivered through the
+    // gallery's "Documents & Files" section). Archives and CAD files carry
+    // inconsistent or empty MIME types across browsers, so a recognized safe
+    // extension also passes the gate.
     const ALLOWED_TYPES = [
       "image/jpeg", "image/jpg", "image/png", "image/webp", "image/tiff", "image/heic",
       "video/mp4", "video/mov", "video/quicktime", "video/webm",
       "application/pdf",
+      // Archives
+      ...ARCHIVE_MIMES,
+      // Office documents
+      "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "text/plain", "text/csv", "application/rtf",
+      // Common CAD MIME variants (many CAD apps send octet-stream / empty instead)
+      "image/vnd.dwg", "image/x-dwg", "application/acad", "application/x-acad",
+      "application/dxf", "image/vnd.dxf",
     ];
-    if (fileType && !ALLOWED_TYPES.includes(fileType.toLowerCase())) {
+    // A non-empty MIME must be on the allow-list OR the file must carry a
+    // recognized safe extension. Empty MIME still passes (unchanged — some images
+    // report none); a non-empty unrecognized MIME with no safe extension (e.g. an
+    // executable) is still rejected.
+    const extAllowed = SAFE_ATTACH_EXT_RE.test(fileName || "");
+    if (fileType && !ALLOWED_TYPES.includes(fileType.toLowerCase()) && !extAllowed) {
       return Response.json({ error: "File type not allowed" }, { status: 400 });
     }
 
