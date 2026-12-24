@@ -50,6 +50,10 @@ export async function GET(req) {
   const { searchParams } = new URL(req.url);
   const PAGE_SIZE  = Math.min(parseInt(searchParams.get("limit") || "50", 10), 200);
   const afterParam = searchParams.get("after"); // ISO string of last doc's createdAt (cursor)
+  // Archived view: only owners/admins may list hidden listings (to review/restore
+  // them). Any other role silently gets the normal (non-hidden) view.
+  const wantArchived = searchParams.get("scope") === "archived"
+    && (ctx.role === "owner" || ctx.role === "admin");
 
   const tenantRef = adminDb.collection("tenants").doc(ctx.tenantId);
 
@@ -108,7 +112,9 @@ export async function GET(req) {
     .filter((doc) => {
       const d = doc.data();
       if (d.status === "pending_payment") return false;
-      if (d.hidden) return false;
+      // Archived view returns ONLY hidden listings; normal view excludes them.
+      if (wantArchived) { if (!d.hidden) return false; }
+      else if (d.hidden) return false;
       if (d.isListing === false) return false; // excluded when auto-convert is off
       if (qc.restrict && d.qcId !== qc.memberId) return false; // QC isolation
       return true;

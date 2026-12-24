@@ -10,6 +10,10 @@ import { avatarColor, initials } from "@/lib/avatar";
 import { isDemo, getDemoListings } from "@/lib/demoData";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
+// Load a small page at a time to keep Firestore reads down; "Load more" fetches
+// the next page via the cursor the API returns.
+const PAGE_SIZE = 8;
+
 const ACTIVE_STAGES = ["booked","appointment_confirmed","photographer_assigned","shot_completed","editing_complete","qa_review","postponed"];
 
 const STATUS_FILTERS = [
@@ -95,7 +99,7 @@ function DateChip({ d }) {
 }
 
 // ── Grid card ─────────────────────────────────────────────────────────────────
-function ListingCard({ listing, revCount = 0 }) {
+function ListingCard({ listing, revCount = 0, archived = false, canArchive = false, archiving = false, onArchive }) {
   const { permissions, userRole } = useDashboardPermissions();
   const canViewPricing  = userRole === "owner" || userRole === "admin" || !!permissions?.canViewRevenue;
   const coverUrl        = listing.gallery?.coverUrl;
@@ -192,6 +196,24 @@ function ListingCard({ listing, revCount = 0 }) {
             </div>
           )
         )}
+
+        {/* Archive / Restore — owner/admin only, revealed on hover */}
+        {canArchive && onArchive && (
+          <button
+            type="button"
+            disabled={archiving}
+            title={archived ? "Restore listing" : "Archive listing"}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onArchive(listing.id, !archived); }}
+            className="absolute bottom-2.5 right-2.5 z-10 inline-flex items-center gap-1 rounded-full opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+            style={{ background: "rgba(255,255,255,0.96)", border: "1px solid rgba(15,23,42,0.1)", color: archived ? "#2a6dab" : "#475569", fontSize: 10.5, fontWeight: 700, padding: "4px 9px", cursor: archiving ? "default" : "pointer", boxShadow: "0 1px 4px rgba(0,0,0,0.12)" }}>
+            {archived ? (
+              <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 7v6h6M3 13a9 9 0 103-7.7L3 7" /></svg>
+            ) : (
+              <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 01-2-2V5a1 1 0 011-1h16a1 1 0 011 1v1a2 2 0 01-2 2M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8M10 12h4" /></svg>
+            )}
+            {archiving ? "…" : archived ? "Restore" : "Archive"}
+          </button>
+        )}
       </div>
 
       {/* Card body */}
@@ -250,7 +272,11 @@ export default function ListingsPage() {
   const canViewPricing    = userRole === "owner" || userRole === "admin" || !!permissions?.canViewRevenue;
   const canCreateListings = userRole === "owner" || userRole === "admin" || !!permissions?.canViewListings;
   const canViewRevenue    = userRole === "owner" || userRole === "admin" || !!permissions?.canViewRevenue;
-  const COLS = canViewPricing ? "52px 1fr 126px 154px 112px 76px 22px" : "52px 1fr 126px 154px 112px 22px";
+  // Owners/admins can archive (hide) a listing straight from this page — mirrors
+  // the "Hide booking" toggle on the detail page (PATCH bookings/{id} { hidden }).
+  const canArchive        = userRole === "owner" || userRole === "admin";
+  const lastCol = canArchive ? "96px" : "22px";
+  const COLS = canViewPricing ? `52px 1fr 126px 154px 112px 76px ${lastCol}` : `52px 1fr 126px 154px 112px ${lastCol}`;
 
   const [listings,         setListings]         = useState([]);
   const [loading,          setLoading]          = useState(true);
@@ -263,58 +289,98 @@ export default function ListingsPage() {
   const [search,           setSearch]           = useState("");
   const [view,             setView]             = useState("grid");
   const [pendingRevCounts, setPendingRevCounts] = useState({});
+  const [scope,            setScope]            = useState("active"); // "active" | "archived"
+  const [archivingId,      setArchivingId]      = useState(null);
 
-  useEffect(() => {
+  // Fetch a page of listings for the current scope. append=true pulls the next
+  // page via the cursor; otherwise it replaces the list (first page / scope switch).
+  const loadListings = useCallback(async ({ append = false, after = null } = {}) => {
     if (isDemo()) {
       const d = getDemoListings();
-      setListings(d.listings);
-      setPendingRevCounts(d.pendingRevCounts);
+      setListings(scope === "archived" ? [] : d.listings);
       setHasMore(false);
-      setLoading(false);
+      setCursor(null);
       return;
     }
-    auth.currentUser?.getIdToken(true).then(async (token) => {
-      const headers = { Authorization: `Bearer ${token}` };
-      const [listRes, revRes] = await Promise.all([
-        fetch("/api/dashboard/listings?limit=50", { headers }),
-        fetch("/api/dashboard/revisions?status=pending", { headers }),
-      ]);
-      if (listRes.ok) {
-        const data = await listRes.json();
-        setListings(data.listings || []);
-        setHasMore(data.hasMore || false);
-        setCursor(data.nextCursor || null);
-      }
-      if (revRes.ok) {
-        const revData = await revRes.json();
-        const counts = {};
-        (revData.revisions || []).forEach((r) => {
-          if (r.bookingId) counts[r.bookingId] = (counts[r.bookingId] || 0) + 1;
-        });
-        setPendingRevCounts(counts);
-      }
-      setLoading(false);
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return;
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
+    if (scope === "archived") params.set("scope", "archived");
+    if (after) params.set("after", after);
+    const res = await fetch(`/api/dashboard/listings?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setListings((prev) => (append ? [...prev, ...(data.listings || [])] : (data.listings || [])));
+      setHasMore(data.hasMore || false);
+      setCursor(data.nextCursor || null);
+    }
+  }, [scope]);
+
+  // Load the first page on mount and whenever the scope changes.
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setListings([]);
+    setCursor(null);
+    setHasMore(false);
+    (async () => {
+      await loadListings({ append: false });
+      if (active) setLoading(false);
+    })();
+    return () => { active = false; };
+  }, [loadListings]);
+
+  // Pending-revision counts (badges) — loaded once, independent of scope.
+  useEffect(() => {
+    if (isDemo()) {
+      setPendingRevCounts(getDemoListings().pendingRevCounts);
+      return;
+    }
+    auth.currentUser?.getIdToken().then(async (token) => {
+      if (!token) return;
+      const res = await fetch("/api/dashboard/revisions?status=pending", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const revData = await res.json();
+      const counts = {};
+      (revData.revisions || []).forEach((r) => {
+        if (r.bookingId) counts[r.bookingId] = (counts[r.bookingId] || 0) + 1;
+      });
+      setPendingRevCounts(counts);
     });
   }, []);
 
   async function loadMore() {
     if (!cursor || loadingMore) return;
     setLoadingMore(true);
+    try { await loadListings({ append: true, after: cursor }); }
+    catch { /* ignore */ }
+    setLoadingMore(false);
+  }
+
+  // Archive (hide) or restore a listing without leaving the page. Mirrors the
+  // detail page's "Hide booking" toggle — PATCH bookings/{id} { hidden }.
+  async function archiveListing(id, hidden) {
+    if (archivingId) return;
+    setArchivingId(id);
     try {
       const token = await auth.currentUser?.getIdToken();
       if (!token) return;
-      const res = await fetch(
-        `/api/dashboard/listings?limit=50&after=${encodeURIComponent(cursor)}`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const res = await fetch(`/api/dashboard/bookings/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ hidden }),
+      });
       if (res.ok) {
-        const data = await res.json();
-        setListings((prev) => [...prev, ...(data.listings || [])]);
-        setHasMore(data.hasMore || false);
-        setCursor(data.nextCursor || null);
+        // The row leaves whichever view it's in (archived → hidden list,
+        // restored → back to the active list).
+        setListings((prev) => prev.filter((l) => l.id !== id));
       }
     } catch { /* ignore */ }
-    setLoadingMore(false);
+    setArchivingId(null);
   }
 
   // Resolve a listing's workflow status using the gallery + pending-revision
@@ -427,7 +493,7 @@ export default function ListingsPage() {
             <h1 className="text-[26px] font-bold text-[#0F172A] leading-tight tracking-tight">Listings</h1>
             {!loading && (
               <p className="text-sm text-gray-400 mt-1.5 flex items-center gap-2 flex-wrap">
-                <span>{listings.length} total</span>
+                <span>{listings.length}{hasMore ? "+" : ""} {scope === "archived" ? "archived" : "total"}</span>
                 {counts.active > 0 && (
                   <><span className="text-gray-200">·</span><span className="text-[#3486cf] font-semibold">{counts.active} active</span></>
                 )}
@@ -496,6 +562,25 @@ export default function ListingsPage() {
                 </button>
               );
             })}
+
+            {/* Archived scope toggle — owner/admin only */}
+            {canArchive && (
+              <button onClick={() => { setScope((s) => (s === "archived" ? "active" : "archived")); setFilter("all"); }}
+                className="inline-flex items-center gap-1.5 transition-all sm:ml-auto"
+                title={scope === "archived" ? "Back to active listings" : "View archived listings"}
+                style={{
+                  height: 32, padding: "0 14px", borderRadius: 99,
+                  border: scope === "archived" ? "1px solid #0F172A" : "1px solid #E9ECF0",
+                  background: scope === "archived" ? "#0F172A" : "#fff",
+                  color: scope === "archived" ? "#fff" : "#4B5261",
+                  fontSize: 12.5, fontWeight: 600, cursor: "pointer",
+                }}>
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 01-2-2V5a1 1 0 011-1h16a1 1 0 011 1v1a2 2 0 01-2 2M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8M10 12h4" />
+                </svg>
+                {scope === "archived" ? "Viewing archived" : "Archived"}
+              </button>
+            )}
           </div>
 
           {/* Row 2: Search + dropdowns + view toggle */}
@@ -580,6 +665,11 @@ export default function ListingsPage() {
                   Reset filters
                 </button>
               </>
+            ) : scope === "archived" ? (
+              <>
+                <p className="text-[15px] font-semibold text-[#0F172A] mb-1">No archived listings</p>
+                <p className="text-sm text-gray-400">Listings you archive are hidden from the main view and show up here.</p>
+              </>
             ) : (
               <>
                 <p className="text-[15px] font-semibold text-[#0F172A] mb-1">No listings found</p>
@@ -592,7 +682,9 @@ export default function ListingsPage() {
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {filtered.map((listing) => (
-                <ListingCard key={listing.id} listing={listing} revCount={pendingRevCounts[listing.id] || 0} />
+                <ListingCard key={listing.id} listing={listing} revCount={pendingRevCounts[listing.id] || 0}
+                  archived={scope === "archived"} canArchive={canArchive}
+                  archiving={archivingId === listing.id} onArchive={archiveListing} />
               ))}
             </div>
             {hasMore && (
@@ -704,7 +796,22 @@ export default function ListingsPage() {
                         </div>
                       )}
 
-                      <div className="flex justify-end">
+                      <div className="flex justify-end items-center gap-1.5">
+                        {canArchive && (
+                          <button
+                            type="button"
+                            disabled={archivingId === listing.id}
+                            title={scope === "archived" ? "Restore listing" : "Archive listing"}
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); archiveListing(listing.id, scope !== "archived"); }}
+                            className="inline-flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                            style={{ width: 26, height: 26, border: "1px solid #E9ECF0", background: "#fff", color: scope === "archived" ? "#2a6dab" : "#64748B", cursor: archivingId === listing.id ? "default" : "pointer", flexShrink: 0 }}>
+                            {scope === "archived" ? (
+                              <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 7v6h6M3 13a9 9 0 103-7.7L3 7" /></svg>
+                            ) : (
+                              <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 01-2-2V5a1 1 0 011-1h16a1 1 0 011 1v1a2 2 0 01-2 2M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8M10 12h4" /></svg>
+                            )}
+                          </button>
+                        )}
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" strokeWidth="2"
                           stroke="#CBD5E1" className="group-hover:stroke-[#9CA3AF] transition-colors flex-shrink-0">
                           <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
