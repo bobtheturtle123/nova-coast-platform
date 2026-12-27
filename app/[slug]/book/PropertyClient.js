@@ -198,75 +198,78 @@ export default function PropertyClient({ slug, tenantId, tenantName, catalog, fo
             )}
           </div>
 
-          {/* Unit + square footage — two columns on desktop, stacked on mobile.
-              `unit` is the existing, single apt/suite field reused here (§6). */}
-          <div className="bkf-group bkf-row">
-            <div>
-              <label className="bkf-label">
-                Unit or suite <span className="bkf-opt">(optional)</span>
-              </label>
-              <input
-                name="unit"
-                value={unit}
-                onChange={handleChange}
-                placeholder="Apt, unit or suite"
-                className="bkf-input"
-              />
-            </div>
-            {showSqft && (
-              <div>
-                <label className="bkf-label">
-                  {sizeLabel} {sqftRequired && <span className="bkf-req">*</span>}
-                </label>
-                <div className="bkf-field">
-                  <input
-                    name="squareFootage"
-                    value={squareFootage}
-                    onChange={handleChange}
-                    placeholder={sizePlaceholder}
-                    type="number"
-                    inputMode="numeric"
-                    className="bkf-input bkf-input--suffix"
-                  />
-                  <span className="bkf-suffix">{unitLabel}</span>
-                </div>
-              </div>
-            )}
-          </div>
+          {/* Square footage — the ONLY other field shown up front, and only when
+              enabled. Size-priced catalogs need it to price; others use it for
+              shoot prep. Everything else (unit/suite, city/state/zip, optional
+              fields) is held back until an address is in play. */}
           {showSqft && (
-            <p className="bkf-help">
-              {needsSize
-                ? "We use the interior size to calculate your price."
-                : "Interior size — helps your photographer prepare for the shoot."}
-            </p>
+            <div className="bkf-group">
+              <label className="bkf-label">
+                {sizeLabel} {sqftRequired && <span className="bkf-req">*</span>}
+              </label>
+              <div className="bkf-field">
+                <input
+                  name="squareFootage"
+                  value={squareFootage}
+                  onChange={handleChange}
+                  placeholder={sizePlaceholder}
+                  type="number"
+                  inputMode="numeric"
+                  className="bkf-input bkf-input--suffix"
+                />
+                <span className="bkf-suffix">{unitLabel}</span>
+              </div>
+              <p className="bkf-help">
+                {needsSize
+                  ? "We use the interior size to calculate your price."
+                  : "Interior size — helps your photographer prepare for the shoot."}
+              </p>
+            </div>
           )}
 
-          {/* Revealed, pre-filled, editable address detail fields */}
+          {/* Revealed, pre-filled, editable address detail fields. The unit/suite
+              field (the existing `unit` field, §6) lives here too, so the opening
+              screen stays to just the address + square footage and the unit only
+              appears once an address has been entered. */}
           {detailsOpen && (
-            <div className="bkf-group bkf-row animate-fade-up">
-              <div>
+            <>
+              <div className="bkf-group animate-fade-up">
                 <label className="bkf-label">
-                  City {addressRequired && <span className="bkf-req">*</span>}
+                  Unit or suite <span className="bkf-opt">(optional)</span>
                 </label>
-                <input name="city" value={city} onChange={handleChange} placeholder="San Diego" className="bkf-input" />
+                <input
+                  name="unit"
+                  value={unit}
+                  onChange={handleChange}
+                  placeholder="Apt, unit or suite"
+                  className="bkf-input"
+                />
               </div>
-              <div className="bkf-row">
-                <div>
-                  <label className="bkf-label">{stateLabel}</label>
-                  <input name="state" value={state} onChange={handleChange}
-                    placeholder={tenantCountry === "CA" ? "ON" : tenantCountry === "GB" ? "" : "CA"}
-                    maxLength={tenantCountry === "US" ? 2 : 50} className="bkf-input bkf-upper" />
-                </div>
+              <div className="bkf-group bkf-row">
                 <div>
                   <label className="bkf-label">
-                    {zipLabel} {addressRequired && <span className="bkf-req">*</span>}
+                    City {addressRequired && <span className="bkf-req">*</span>}
                   </label>
-                  <input name="zip" value={zip} onChange={handleChange}
-                    placeholder={tenantCountry === "CA" ? "M5V 3A5" : tenantCountry === "GB" ? "SW1A 1AA" : tenantCountry === "AU" ? "2000" : "92101"}
-                    maxLength={tenantCountry === "US" ? 5 : 10} className="bkf-input" />
+                  <input name="city" value={city} onChange={handleChange} placeholder="San Diego" className="bkf-input" />
+                </div>
+                <div className="bkf-row">
+                  <div>
+                    <label className="bkf-label">{stateLabel}</label>
+                    <input name="state" value={state} onChange={handleChange}
+                      placeholder={tenantCountry === "CA" ? "ON" : tenantCountry === "GB" ? "" : "CA"}
+                      maxLength={tenantCountry === "US" ? 2 : 50} className="bkf-input bkf-upper" />
+                  </div>
+                  <div>
+                    <label className="bkf-label">
+                      {zipLabel} {addressRequired && <span className="bkf-req">*</span>}
+                    </label>
+                    <input name="zip" value={zip} onChange={handleChange}
+                      placeholder={tenantCountry === "CA" ? "M5V 3A5" : tenantCountry === "GB" ? "SW1A 1AA" : tenantCountry === "AU" ? "2000" : "92101"}
+                      maxLength={tenantCountry === "US" ? 5 : 10} className="bkf-input" />
+                  </div>
                 </div>
               </div>
-            </div>
+            </>
           )}
 
           {/* Optional, config-driven fields — only once an address is in play */}
