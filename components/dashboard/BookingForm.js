@@ -295,9 +295,19 @@ export default function BookingForm({ mode = "create", bookingId, initialValues,
   function confirmApptDraft() {
     if (!apptDraft?.date || !apptDraft?.time) return; // require date + time
     setForm((f) => {
+      if (apptPopupIdx === "new") {
+        // The primary shoot date (shootDate/shootTime) IS appointment 1 in the
+        // listing view. If the user adds their first appointment via "+ Add
+        // appointment" without having set the primary date, promote it to the
+        // primary — otherwise the listing shows an empty "Appt 1: Not set" and
+        // mislabels the real appointments as Appt 2 / Appt 3.
+        if (!f.shootDate) {
+          return { ...f, shootDate: apptDraft.date, shootTime: apptDraft.time };
+        }
+        return { ...f, additionalAppointments: [...f.additionalAppointments, apptDraft] };
+      }
       const arr = [...f.additionalAppointments];
-      if (apptPopupIdx === "new") arr.push(apptDraft);
-      else arr[apptPopupIdx] = apptDraft;
+      arr[apptPopupIdx] = apptDraft;
       return { ...f, additionalAppointments: arr };
     });
     setApptPopupIdx(null);

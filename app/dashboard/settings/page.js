@@ -915,6 +915,7 @@ export default function SettingsPage() {
 
   // Integrations
   const [googleReviewUrl,              setGoogleReviewUrl]              = useState("");
+  const [feedbackFormUrl,              setFeedbackFormUrl]              = useState("");
   const [requestReviewsAfterDelivery,  setRequestReviewsAfterDelivery]  = useState(false);
   const [zapierWebhooks,               setZapierWebhooks]               = useState([]); // string[]
   const [newZapUrl,                    setNewZapUrl]                    = useState("");
@@ -1128,6 +1129,7 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ integrations: {
           googleReviewUrl:             googleReviewUrl.trim(),
+          feedbackFormUrl:             feedbackFormUrl.trim(),
           requestReviewsAfterDelivery: !!requestReviewsAfterDelivery,
           zapierWebhooks:              zapierWebhooks
             .filter((h) => h.url && h.url.trim())
@@ -1374,6 +1376,7 @@ export default function SettingsPage() {
         if (data.tenant.integrations) {
           const ig = data.tenant.integrations;
           if (ig.googleReviewUrl) setGoogleReviewUrl(ig.googleReviewUrl);
+          if (ig.feedbackFormUrl) setFeedbackFormUrl(ig.feedbackFormUrl);
           if (ig.requestReviewsAfterDelivery !== undefined) setRequestReviewsAfterDelivery(ig.requestReviewsAfterDelivery);
           // Normalize legacy plain-string webhooks (which received every event)
           // into { url, event } objects.
@@ -4132,7 +4135,7 @@ export default function SettingsPage() {
         <div className="flex items-center justify-between p-3 bg-gray-50 rounded-xl mb-4">
           <div>
             <p className="text-sm font-medium text-[#0F172A]">Request a review after delivery</p>
-            <p className="text-xs text-gray-400">Adds a “Leave us a review” button to the gallery delivery email.</p>
+            <p className="text-xs text-gray-400">Sends a separate review-request email about 1 day after the gallery is delivered.</p>
           </div>
           <button type="button"
             onClick={() => setRequestReviewsAfterDelivery((v) => !v)}
@@ -4146,6 +4149,13 @@ export default function SettingsPage() {
           className="input-field w-full" placeholder="https://g.page/r/…/review" />
         <p className="text-xs text-gray-400 mt-1">
           Find it in your Google Business Profile → Ask for reviews → copy the short link (g.page/r/…). Paste it here.
+        </p>
+
+        <label className="label-field mt-4">Feedback form link <span className="text-gray-400 font-normal">(optional)</span></label>
+        <input type="url" value={feedbackFormUrl} onChange={(e) => setFeedbackFormUrl(e.target.value)}
+          className="input-field w-full" placeholder="https://…" />
+        <p className="text-xs text-gray-400 mt-1">
+          A private form (e.g. a Notion or Google form) offered in the review email as an alternative to a public Google review.
         </p>
 
         <button onClick={saveIntegrations} disabled={savingIntegrations} className="btn-primary mt-4 px-6 py-2.5">

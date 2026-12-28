@@ -5,6 +5,7 @@ import { sendAgentPortalEmail } from "@/lib/sendAgentPortal";
 import { sendMediaDeliveredSms } from "@/lib/sms";
 import { getAppUrl } from "@/lib/appUrl";
 import { safeDate } from "@/lib/dateUtils";
+import { scheduleReviewRequest } from "@/lib/reviewRequests";
 
 export const dynamic = "force-dynamic";
 
@@ -138,6 +139,13 @@ export async function GET(req) {
               .update(bookingUpdate)
               .catch((e) => console.error("[cron/gallery-deliveries] booking update failed:", e?.message)),
           ]);
+
+          // Schedule the post-delivery review-request email (~1 day later) when
+          // the tenant has it enabled. First delivery only.
+          scheduleReviewRequest({
+            tenantId, tenant, booking, galleryId,
+            recipients: (to || []), isFirstDelivery: !gallery.deliveredAt,
+          }).catch(() => {});
 
           // Log the scheduled delivery in the gallery activity log. The send was
           // automated, so credit the member who scheduled it (jobs created before

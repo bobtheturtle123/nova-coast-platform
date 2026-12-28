@@ -7,6 +7,7 @@ import { safeDate } from "@/lib/dateUtils";
 import { getEffectivePlan } from "@/lib/plans";
 import { resolveActor } from "@/lib/actor";
 import { prepareGalleryPackage } from "@/lib/zipJobs";
+import { scheduleReviewRequest } from "@/lib/reviewRequests";
 
 async function getCtx(req) {
   const auth = req.headers.get("Authorization")?.replace("Bearer ", "");
@@ -157,6 +158,9 @@ export async function POST(req, { params }) {
   const allRecipients = [...new Set([...resolvedTo, ...resolvedCc])];
   const existingAuth  = gallery.authorizedEmails || [];
   const mergedAuth    = [...new Set([...existingAuth, ...allRecipients])];
+  // Capture before we stamp deliveredAt — only the first delivery schedules the
+  // post-delivery review email.
+  const isFirstReviewDelivery = !gallery.deliveredAt;
   await galleryRef.update({
     delivered: true,
     deliveredAt: new Date(),
@@ -164,6 +168,12 @@ export async function POST(req, { params }) {
     authorizedEmails: mergedAuth,
     ...(agentCanShare !== undefined ? { agentCanShare } : {}),
   });
+
+  // Schedule the post-delivery review-request email (~1 day later) when enabled.
+  scheduleReviewRequest({
+    tenantId: ctx.tenantId, tenant, booking, galleryId: params.id,
+    recipients: resolvedTo, isFirstDelivery: isFirstReviewDelivery,
+  }).catch(() => {});
 
   // Record the delivery in the gallery activity log so the tenant can see when
   // (and to whom) it was sent.

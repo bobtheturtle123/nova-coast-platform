@@ -36,6 +36,9 @@
     "app/api/cron/build-zip-jobs/route.js": {
       "maxDuration": 300
     },
+    "app/api/cron/review-requests/route.js": {
+      "maxDuration": 300
+    },
     "app/api/dashboard/galleries/[id]/media/import-dropbox/route.js": {
       "maxDuration": 300
     }
@@ -76,6 +79,10 @@
     {
       "path": "/api/cron/cleanup-previews",
       "schedule": "30 5 * * *"
+    },
+    {
+      "path": "/api/cron/review-requests",
+      "schedule": "5 * * * *"
     }
   ]
 }
