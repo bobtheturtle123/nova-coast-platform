@@ -2125,7 +2125,7 @@ if (loading) return (
                 )}
               </div>
 
-              <div className="mt-4 pt-4 border-t border-gray-100 space-y-0">
+              <div className={`space-y-0 ${(booking.additionalAppointments || []).length > 0 ? "mt-4 pt-4 border-t border-gray-100" : "mt-2"}`}>
                 {/* weather */}
                 {showWeather && (booking.shootDate || booking.preferredDate) && (booking.fullAddress || booking.address) && (
                   <div className="pt-2.5">
@@ -2137,7 +2137,7 @@ if (loading) return (
                 )}
                 {/* Appointments — the primary shoot (Appt 1) plus any additional,
                     numbered together so multi-appointment bookings read clearly. */}
-                <div className="pt-2.5 space-y-1.5">
+                <div className={(booking.additionalAppointments || []).length > 0 ? "pt-2.5 space-y-1.5" : ""}>
                   {(booking.additionalAppointments || []).length > 0 && (
                     <>
                       <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Appointments</p>
