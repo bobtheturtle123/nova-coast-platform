@@ -503,6 +503,8 @@ export default function ListingDetailPage() {
   const [propSiteMsg,   setPropSiteMsg]   = useState({ text: "", type: "" });
   const [tenantSlug,    setTenantSlug]    = useState("");
   const [showWeather,   setShowWeather]   = useState(true);
+  // Compact admin header "more actions" dropdown.
+  const [headerMenu,    setHeaderMenu]    = useState(false);
 
   // Marketing tab state
   const [analytics,        setAnalytics]        = useState(null);
@@ -1371,11 +1373,26 @@ if (loading) return (
     !hasMedia ? "Upload media to the gallery" :
     "Review and deliver the gallery";
 
-  // Deliver readiness checklist
+  // A property website only counts toward delivery readiness when it's actually
+  // part of THIS listing's deliverables — i.e. the tenant started building one.
+  // Previously "Property site saved" was an unconditional check, so a completed,
+  // paid, delivered listing that never ordered a website still showed as only
+  // partially ready (e.g. 67%). There is no platform-wide "website required"
+  // config today, so we treat the site as required when it has any meaningful
+  // content started (address/beds/baths/price/MLS/template/published/features).
+  const propSiteStarted = !!(
+    propSite.address || propSite.beds || propSite.baths || propSite.published ||
+    propSite.price || propSite.mlsNumber || propSite.template ||
+    (Array.isArray(propSite.features) && propSite.features.some((f) => String(f || "").trim()))
+  );
+  const propSiteSaved = !!(propSite.address && propSite.beds);
+  // Deliver readiness checklist — payment is advisory (tenant-specific payment
+  // policies decide whether a balance actually blocks delivery; this does not
+  // introduce a universal payment-before-delivery gate).
   const readinessItems = [
-    { label: "Media uploaded",      done: hasMedia },
-    { label: "Payment on file",     done: !!(booking.depositPaid || booking.paidInFull) },
-    { label: "Property site saved", done: !!(propSite.address && propSite.beds) },
+    { label: "Media uploaded",  done: hasMedia },
+    { label: "Payment on file", done: !!(booking.depositPaid || booking.paidInFull) },
+    ...(propSiteStarted ? [{ label: "Property site saved", done: propSiteSaved }] : []),
   ];
   const readinessPct = Math.round((readinessItems.filter((x) => x.done).length / readinessItems.length) * 100);
 
@@ -1425,138 +1442,100 @@ if (loading) return (
         </div>
       )}
 
-      {/* ── Mobile property header — all meta/actions OFF the cover photo ── */}
-      <div className="lg:hidden px-4 pt-3">
-        <div className="rounded-2xl overflow-hidden relative w-full" style={{ aspectRatio: "16 / 10", background: "#1f2733" }}>
-          {coverUrl
-            ? <img src={coverUrl} alt={address} className="absolute inset-0 w-full h-full object-cover" />
-            : <div className="absolute inset-0" style={{ background: "linear-gradient(135deg,#2c3a4d,#1a2230)" }} />}
-        </div>
+      {/* ── Compact administrative header (replaces the cinematic cover hero) ──
+          One sans-serif header that works at every breakpoint: identity on the
+          left, primary actions on the right. ~80–100px tall on desktop. */}
+      {(() => {
+        const locationLine = [booking.city, booking.state, booking.zip].filter(Boolean).join(", ");
+        const allItems = [...(catalog?.packages || []), ...(catalog?.services || []), ...(catalog?.addons || [])];
+        const pkgIds = booking.packageIds?.length > 0 ? booking.packageIds : (booking.packageId ? [booking.packageId] : []);
+        const pkgName = pkgIds[0] ? (productNames[pkgIds[0]] || allItems.find((x) => x.id === pkgIds[0])?.name || null) : null;
+        const sqft = booking.squareFootage || booking.sqft;
+        const sep = <span className="text-gray-300" aria-hidden>·</span>;
+        const actionBtn = "inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white text-[#0F172A] text-[13px] font-semibold hover:bg-gray-50 active:bg-gray-100 transition-colors whitespace-nowrap";
+        return (
+          <div className="mx-4 lg:mx-7 mt-3.5 bg-white border border-gray-200 rounded-2xl px-4 py-3.5 lg:px-6 lg:py-4">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              {/* Identity */}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="font-bold text-[#0F172A] [overflow-wrap:anywhere]" style={{ fontSize: 23, letterSpacing: "-0.4px", lineHeight: 1.15 }}>{address}</h1>
+                  <WorkflowStatusBadge status={wfStatus} size="xs" />
+                  {balanceDue && booking.remainingBalance > 0 && (
+                    <span className="font-semibold rounded-full text-amber-700 bg-amber-50 border border-amber-200" style={{ fontSize: 11, padding: "3px 10px" }}>
+                      Balance {formatCurrency(booking.remainingBalance, currency, locale)}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-x-2 gap-y-0.5 mt-1 flex-wrap text-gray-500" style={{ fontSize: 13 }}>
+                  {locationLine && <span className="[overflow-wrap:anywhere]">{locationLine}</span>}
+                  {sqft && <>{locationLine && sep}<span>{sqft.toLocaleString()} sqft</span></>}
+                  {propSite.beds && <>{sep}<span>{propSite.beds} BD</span></>}
+                  {propSite.baths && <>{sep}<span>{propSite.baths} BA</span></>}
+                  {pkgName && <>{sep}<span className="truncate max-w-[180px]">{pkgName}</span></>}
+                  {booking.id && <>{sep}<span className="font-medium text-gray-400">#{booking.id.slice(-6).toUpperCase()}</span></>}
+                </div>
+              </div>
 
-        {/* Listing ID + status */}
-        <div className="flex items-center gap-2 flex-wrap mt-3">
-          {booking.id && (
-            <span className="font-semibold rounded-full text-gray-600 bg-gray-100" style={{ fontSize: 11, padding: "4px 11px" }}>
-              #{booking.id.slice(-6).toUpperCase()}
-            </span>
-          )}
-          <WorkflowStatusBadge status={wfStatus} size="xs" />
-          {balanceDue && booking.remainingBalance > 0 && (
-            <span className="font-semibold rounded-full text-amber-700 bg-amber-50 border border-amber-200" style={{ fontSize: 11, padding: "4px 11px" }}>
-              Balance {formatCurrency(booking.remainingBalance, currency, locale)}
-            </span>
-          )}
-        </div>
-
-        {/* Address */}
-        <h1 className="mt-2 break-words [overflow-wrap:anywhere]" style={{ fontFamily: "'Playfair Display',serif", fontSize: 24, fontWeight: 700, color: "#0F172A", lineHeight: 1.15, letterSpacing: "-0.3px" }}>
-          {address}
-        </h1>
-
-        {/* sqft / beds / baths */}
-        <div className="flex items-center gap-2 mt-1.5 flex-wrap text-gray-500" style={{ fontSize: 14 }}>
-          {(booking.squareFootage || booking.sqft) && <span>{(booking.squareFootage || booking.sqft).toLocaleString()} sqft</span>}
-          {propSite.beds && <span>· {propSite.beds} BD</span>}
-          {propSite.baths && <span>· {propSite.baths} BA</span>}
-        </div>
-
-        {/* Action group — Upload Media lives here on mobile (out of the tabs) */}
-        <div className="flex flex-col gap-2 mt-3.5">
-          <div className="flex gap-2">
-            <button onClick={() => setShowDeliver(true)}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#3486cf] text-white font-semibold active:opacity-90"
-              style={{ minHeight: 44, fontSize: 14 }}>
-              {isDelivered ? "Re-Deliver" : "Deliver"}
-            </button>
-            <button onClick={openGalleryEditor}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white text-[#0F172A] font-semibold active:bg-gray-50"
-              style={{ minHeight: 44, fontSize: 14 }}>
-              <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
-              Upload Media
-            </button>
-          </div>
-          <div className="flex gap-2">
-            <a href={`mailto:${booking.clientEmail}`} target="_blank" rel="noopener noreferrer"
-              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white text-[#0F172A] font-semibold active:bg-gray-50"
-              style={{ minHeight: 44, fontSize: 14 }}>
-              <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
-              Email Client
-            </a>
-            {propSite.published && tenantSlug && (
-              <a href={`/${tenantSlug}/property/${id}`} target="_blank" rel="noopener noreferrer"
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white text-[#0F172A] font-semibold active:bg-gray-50"
-                style={{ minHeight: 44, fontSize: 14 }}>
-                <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
-                View Site
-              </a>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Hero (desktop) */}
-      <div className="hidden lg:block mx-7 mt-3.5 rounded-[18px] overflow-hidden relative" style={{ height: 240, background: "#1f2733" }}>
-        {coverUrl
-          ? <img src={coverUrl} alt={address} className="absolute inset-0 w-full h-full object-cover" />
-          : <div className="absolute inset-0" style={{ background: "linear-gradient(135deg,#2c3a4d,#1a2230)" }} />}
-        <div className="absolute inset-0" style={{ background: "linear-gradient(180deg,rgba(15,23,42,.12) 0%,rgba(15,23,42,.75) 100%)" }} />
-
-        <div className="absolute inset-0 flex flex-col justify-between p-6" style={{ paddingTop: 22 }}>
-          {/* Top row: badges + quick actions */}
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-center gap-2 flex-wrap">
-              {booking.id && (
-                <span className="text-white font-semibold rounded-full" style={{ fontSize: 11, padding: "4px 11px", background: "rgba(255,255,255,0.18)", backdropFilter: "blur(8px)" }}>
-                  #{booking.id.slice(-6).toUpperCase()}
-                </span>
-              )}
-              {/* Workflow stage — plain glass pill, no double-badge */}
-              <span className="font-semibold rounded-full text-white" style={{ fontSize: 11, padding: "4px 11px", background: "rgba(255,255,255,0.18)", backdropFilter: "blur(8px)" }}>
-                <WorkflowStatusBadge status={wfStatus} size="xs" className="inline" />
-              </span>
-              {balanceDue && booking.remainingBalance > 0 && (
-                <span className="font-semibold rounded-full text-white" style={{ fontSize: 11, padding: "4px 11px", background: "rgba(255,255,255,0.18)", backdropFilter: "blur(8px)", border: "1px solid rgba(255,255,255,0.3)" }}>
-                  Balance {formatCurrency(booking.remainingBalance, currency, locale)}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2 flex-shrink-0">
-              <button onClick={() => setShowDeliver(true)}
-                style={{ height: 36, padding: "0 16px", background: "#fff", color: "#0F172A", border: "none", borderRadius: 9, fontSize: 13, fontWeight: 700, cursor: "pointer", flexShrink: 0, whiteSpace: "nowrap" }}>
-                {isDelivered ? "Re-Deliver →" : "Deliver →"}
-              </button>
-              <a href={`mailto:${booking.clientEmail}`} title="Message client" target="_blank" rel="noopener noreferrer"
-                className="w-9 h-9 rounded-[9px] flex items-center justify-center border border-white/20 text-white hover:bg-white/20 transition-colors" style={{ background: "rgba(255,255,255,0.14)", backdropFilter: "blur(8px)" }}>
-                <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
-              </a>
-              {propSite.published && tenantSlug && (
-                <a href={`/${tenantSlug}/property/${id}`} target="_blank" rel="noopener noreferrer" title="Open public site"
-                  className="w-9 h-9 rounded-[9px] flex items-center justify-center border border-white/20 text-white hover:bg-white/20 transition-colors" style={{ background: "rgba(255,255,255,0.14)", backdropFilter: "blur(8px)" }}>
-                  <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
-                </a>
-              )}
+              {/* Primary actions */}
+              <div className="flex items-center gap-2 flex-wrap lg:flex-nowrap lg:flex-shrink-0">
+                {gallery?.accessToken && tenantSlug ? (
+                  <a href={`/${tenantSlug}/gallery/${gallery.accessToken}`} target="_blank" rel="noopener noreferrer"
+                    className={`${actionBtn} h-10 lg:h-9 px-3.5 flex-1 lg:flex-none`}>
+                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /><circle cx="12" cy="12" r="3" /></svg>
+                    View Gallery
+                  </a>
+                ) : (
+                  <button onClick={() => setTab("gallery")} className={`${actionBtn} h-10 lg:h-9 px-3.5 flex-1 lg:flex-none`}>
+                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /><circle cx="12" cy="12" r="3" /></svg>
+                    View Gallery
+                  </button>
+                )}
+                <button onClick={openGalleryEditor} className={`${actionBtn} h-10 lg:h-9 px-3.5 flex-1 lg:flex-none`}>
+                  <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+                  Upload Media
+                </button>
+                <button onClick={() => setShowDeliver(true)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#3486cf] text-white text-[13px] font-semibold hover:bg-[#2a6dab] active:opacity-90 transition-colors whitespace-nowrap h-10 lg:h-9 px-4 flex-1 lg:flex-none">
+                  {isDelivered ? "Re-Deliver →" : "Deliver →"}
+                </button>
+                <div className="relative flex-shrink-0">
+                  <button onClick={() => setHeaderMenu((v) => !v)} aria-label="More actions" aria-haspopup="true" aria-expanded={headerMenu}
+                    className={`${actionBtn} h-10 lg:h-9 w-10 lg:w-9 !px-0 text-gray-500`}>
+                    <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+                  </button>
+                  {headerMenu && (
+                    <>
+                      <div className="fixed inset-0 z-20" onClick={() => setHeaderMenu(false)} />
+                      <div className="absolute right-0 top-[calc(100%+6px)] z-30 w-52 bg-white border border-gray-200 rounded-xl shadow-lg p-1.5" role="menu">
+                        {booking.clientEmail && (
+                          <a href={`mailto:${booking.clientEmail}`} target="_blank" rel="noopener noreferrer" onClick={() => setHeaderMenu(false)}
+                            className="flex items-center gap-2.5 w-full text-left px-3 py-2 rounded-lg text-[13px] text-[#0F172A] hover:bg-gray-50" role="menuitem">
+                            <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
+                            Email client
+                          </a>
+                        )}
+                        {propSite.published && tenantSlug && (
+                          <a href={`/${tenantSlug}/property/${id}`} target="_blank" rel="noopener noreferrer" onClick={() => setHeaderMenu(false)}
+                            className="flex items-center gap-2.5 w-full text-left px-3 py-2 rounded-lg text-[13px] text-[#0F172A] hover:bg-gray-50" role="menuitem">
+                            <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
+                            View property site
+                          </a>
+                        )}
+                        <Link href={`/dashboard/bookings/${id}/edit`} onClick={() => setHeaderMenu(false)}
+                          className="flex items-center gap-2.5 w-full text-left px-3 py-2 rounded-lg text-[13px] text-[#0F172A] hover:bg-gray-50" role="menuitem">
+                          <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                          Edit client &amp; booking
+                        </Link>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
-
-          {/* Bottom: address + meta */}
-          <div>
-            <h1 style={{ fontFamily: "'Playfair Display',serif", fontSize: 30, fontWeight: 700, color: "#fff", margin: 0, letterSpacing: "-0.4px", lineHeight: 1.1 }}>
-              {address}
-            </h1>
-            <div className="flex items-center gap-3 mt-1.5 flex-wrap" style={{ color: "rgba(255,255,255,0.82)", fontSize: 13 }}>
-              {(booking.squareFootage || booking.sqft) && <span>{(booking.squareFootage || booking.sqft).toLocaleString()} sqft</span>}
-              {propSite.beds && <><span style={{ width: 3, height: 3, borderRadius: "50%", background: "rgba(255,255,255,0.5)", display: "inline-block" }} /><span>{propSite.beds} BD</span></>}
-              {propSite.baths && <><span style={{ width: 3, height: 3, borderRadius: "50%", background: "rgba(255,255,255,0.5)", display: "inline-block" }} /><span>{propSite.baths} BA</span></>}
-              {(() => {
-                const allItems = [...(catalog?.packages||[]),...(catalog?.services||[]),...(catalog?.addons||[])];
-                const pkgIds = booking.packageIds?.length > 0 ? booking.packageIds : (booking.packageId ? [booking.packageId] : []);
-                const pkgName = pkgIds[0] ? (productNames[pkgIds[0]] || allItems.find((x) => x.id === pkgIds[0])?.name || null) : null;
-                return pkgName ? <><span style={{ width: 3, height: 3, borderRadius: "50%", background: "rgba(255,255,255,0.5)", display: "inline-block" }} /><span>{pkgName}</span></> : null;
-              })()}
-            </div>
-          </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Workflow Stepper */}
       <div className="mx-4 lg:mx-7 mt-4 bg-white rounded-2xl border border-gray-200 p-4 lg:p-[18px_22px]">
@@ -1646,8 +1625,9 @@ if (loading) return (
             ))}
           </select>
         </div>
-        {/* Desktop: horizontal tab strip */}
-        <div className="hidden lg:flex items-center justify-between gap-2">
+        {/* Desktop: horizontal tab strip (Upload Media now lives in the
+            persistent compact header, so it is not duplicated here) */}
+        <div className="hidden lg:flex items-center gap-2">
           <div className="flex gap-0 overflow-x-auto whitespace-nowrap min-w-0 flex-1 -mb-px">
             {listingTabs.map((t) => (
               <button key={t.id} onClick={() => selectTab(t.id)}
@@ -1657,11 +1637,6 @@ if (loading) return (
               </button>
             ))}
           </div>
-          <button onClick={openGalleryEditor}
-            className="flex-shrink-0 inline-flex items-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-lg bg-[#3486cf] text-white hover:bg-[#2a6dab] transition-colors my-2">
-            <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
-            Upload Media
-          </button>
         </div>
       </div>
 
@@ -1722,84 +1697,88 @@ if (loading) return (
 
         {/* ── OVERVIEW TAB ─────────────────────────────────────────────────── */}
         {tab === "overview" && (
-          <div className="grid gap-4 grid-cols-1 lg:[grid-template-columns:1fr_340px]" style={{ alignItems: "start" }}>
-            {/* ── Main column ── */}
-            <div className="space-y-4">
-            {/* Client / Agent */}
-            <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-              <div className="px-[18px] py-3.5 border-b border-gray-100 flex items-center justify-between">
-                <span className="text-[13.5px] font-bold text-[#0F172A]">Agent / Client</span>
-                <Link href={`/dashboard/bookings/${id}/edit`} className="text-xs text-[#3486cf] font-semibold">Edit</Link>
-              </div>
-              <div className="p-[18px]">
-                <div className="flex items-center gap-3">
+          <div className="space-y-3.5 max-w-[1180px]">
+            {/* ─────────────────────────────────────────────────────────────
+                SECTION 1 — Client & Project (full-width horizontal)
+                Identity + contact actions on one row. Send Portal Access was
+                intentionally removed from this page (portal/auth system is
+                unchanged elsewhere). Additional agents + notes appear inline
+                only when they exist. ───────────────────────────────────── */}
+            <div className="bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="w-11 h-11 rounded-full flex items-center justify-center text-white font-bold flex-shrink-0" style={{ background: "#3486cf", fontSize: 15 }}>
                     {(booking.clientName || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-[#0F172A]" style={{ fontSize: 15 }}>{booking.clientName}</p>
-                    <p className="text-gray-500" style={{ fontSize: 12.5 }}>{booking.clientEmail}</p>
-                    {booking.clientPhone && <p className="text-gray-500" style={{ fontSize: 12.5 }}>{booking.clientPhone}</p>}
-                  </div>
-                </div>
-                <div className="mt-3.5 space-y-2">
-                  {(booking.clientEmail || booking.clientPhone) && (
-                    <div className="flex gap-2">
-                      {booking.clientEmail && (
-                        <a href={`mailto:${booking.clientEmail}`} target="_blank" rel="noopener noreferrer"
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold px-3 py-2.5 sm:py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
-                          <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
-                          Email
-                        </a>
-                      )}
-                      {booking.clientPhone && (
-                        <a href={`tel:${booking.clientPhone}`}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold px-3 py-2.5 sm:py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
-                          <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>
-                          Call
-                        </a>
-                      )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-semibold text-[#0F172A] [overflow-wrap:anywhere]" style={{ fontSize: 15 }}>{booking.clientName}</p>
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400">Client</span>
                     </div>
-                  )}
-                  <button onClick={() => sendAgentAccess(true)} disabled={sendingAgentAccess}
-                    className="w-full inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold px-3 py-2.5 sm:py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
-                    <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
-                    {sendingAgentAccess ? "Sending…" : "Send Portal Access"}
-                  </button>
-                </div>
-                {agentAccessMsg && <p className="text-xs text-green-600 mt-2">{agentAccessMsg}</p>}
-                <AdditionalAgentsEditor
-                  value={booking.additionalClients}
-                  saving={saving}
-                  agents={agents}
-                  onSaveCustomer={saveCustomer}
-                  onSave={(clean) => patchBooking({ additionalClients: clean })}
-                />
-                {booking.notes && (
-                  <div className="mt-3.5 p-3 rounded-[10px]" style={{ background: "#FAFAFA", borderLeft: "3px solid #C9A96E" }}>
-                    <p className="text-[10px] font-bold uppercase tracking-wide mb-1" style={{ color: "#A8843F" }}>Note</p>
-                    <p className="text-[#4B5261] italic leading-relaxed" style={{ fontSize: 12.5 }}>"{booking.notes}"</p>
+                    <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap text-gray-500 mt-0.5" style={{ fontSize: 12.5 }}>
+                      {booking.clientEmail && <span className="[overflow-wrap:anywhere]">{booking.clientEmail}</span>}
+                      {booking.clientEmail && booking.clientPhone && <span className="text-gray-300" aria-hidden>·</span>}
+                      {booking.clientPhone && <span>{booking.clientPhone}</span>}
+                    </div>
                   </div>
-                )}
+                </div>
+                <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap sm:flex-shrink-0">
+                  {booking.clientEmail && (
+                    <a href={`mailto:${booking.clientEmail}`} target="_blank" rel="noopener noreferrer"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold px-3.5 h-9 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
+                      <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
+                      Email
+                    </a>
+                  )}
+                  {booking.clientPhone && (
+                    <a href={`tel:${booking.clientPhone}`}
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold px-3.5 h-9 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
+                      <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>
+                      Call
+                    </a>
+                  )}
+                  <Link href={`/dashboard/bookings/${id}/edit`}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold px-3.5 h-9 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
+                    <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                    Edit client
+                  </Link>
+                </div>
               </div>
+              <AdditionalAgentsEditor
+                value={booking.additionalClients}
+                saving={saving}
+                agents={agents}
+                onSaveCustomer={saveCustomer}
+                onSave={(clean) => patchBooking({ additionalClients: clean })}
+              />
+              {booking.notes && (
+                <div className="mt-3 flex items-start gap-2.5 px-3 py-2 rounded-[10px]" style={{ background: "#FAFAFA", borderLeft: "3px solid #C9A96E" }}>
+                  <span className="text-[10px] font-bold uppercase tracking-wide flex-shrink-0 mt-0.5" style={{ color: "#A8843F" }}>Note</span>
+                  <p className="text-[#4B5261] italic leading-relaxed [overflow-wrap:anywhere]" style={{ fontSize: 12.5 }}>"{booking.notes}"</p>
+                </div>
+              )}
             </div>
 
-            {/* Shoot Details */}
-            <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-              <div className="px-5 py-4 border-b border-gray-100">
-                <span className="text-[15px] font-bold text-[#0F172A]">Shoot Details</span>
+            {/* ─────────────────────────────────────────────────────────────
+                SECTION 2 — Shoot Details & Team (full-width)
+                Shoot Date & Time | Photographer | QC Reviewer share ONE
+                responsive row (3-col grid) on desktop. Compact action row
+                below. Appointments, weather, schedule-approval preserved.
+                ───────────────────────────────────────────────────────── */}
+            <div className="bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[14px] font-bold text-[#0F172A]">Shoot Details &amp; Team</span>
               </div>
-              <div className="p-5 space-y-0">
-                {/* shoot date row */}
-                <div className="flex items-center justify-between py-3.5 border-b border-gray-50">
-                  <span className="text-[13.5px] text-gray-500 flex items-center gap-2">
-                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                    Shoot date
-                  </span>
-                  <span className="font-semibold text-[#0F172A] text-[14px] flex items-center gap-2 flex-wrap justify-end">
+              {/* Date | Photographer | QC — single row on desktop */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
+                {/* shoot date */}
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide flex items-center gap-1.5 mb-1">
+                    <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    Shoot Date &amp; Time
+                  </div>
+                  <div className="font-semibold text-[#0F172A] text-[14px] flex items-center gap-2 flex-wrap">
                     {booking.status === "cancelled"
-                      // Keep the shoot date visible after cancellation — show it
-                      // (struck through) next to a Cancelled tag rather than hiding it.
                       ? <>
                           {shootDateDisplay && (
                             <span className="text-gray-400 line-through font-normal">
@@ -1818,10 +1797,14 @@ if (loading) return (
                                 onClick={() => { setReschedApptIdx(null); setReschedDate(""); setReschedTime(""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
                                 className="text-[11px] text-[#3486cf] font-semibold">Set date</button>
                             </>}
-                  </span>
+                  </div>
                 </div>
-                {/* photographer row */}
-                <div className="py-3.5 border-b border-gray-50">
+                {/* photographer */}
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide flex items-center gap-1.5 mb-1">
+                    <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
+                    Photographer
+                  </div>
                   {showAssignPicker ? (
                     <div className="flex items-center gap-2">
                       <select
@@ -1849,26 +1832,21 @@ if (loading) return (
                       <button onClick={() => setShowAssignPicker(false)} className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between">
-                      <span className="text-[13.5px] text-gray-500 flex items-center gap-2">
-                        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-                        Photographer
-                      </span>
-                      <span className="font-semibold text-[#0F172A] text-[14px] flex items-center gap-2">
-                        {booking.photographerName || <span className="text-gray-400 font-normal">Unassigned</span>}
-                        <button type="button" onClick={() => setShowAssignPicker(true)} className="text-[11px] text-[#3486cf] font-semibold">
-                          {booking.photographerName ? "Reassign" : "Assign"}
-                        </button>
-                      </span>
+                    <div className="font-semibold text-[#0F172A] text-[14px] flex items-center gap-2">
+                      {booking.photographerName || <span className="text-gray-400 font-normal">Unassigned</span>}
+                      <button type="button" onClick={() => setShowAssignPicker(true)} className="text-[11px] text-[#3486cf] font-semibold">
+                        {booking.photographerName ? "Reassign" : "Assign"}
+                      </button>
                     </div>
                   )}
                 </div>
-
-                {/* QC reviewer row — shown whenever the team has any flagged QC
-                    (or the account is in assign mode). The assigned QC is the
-                    only QC who can see this listing. Optional. */}
+                {/* QC reviewer — same row; only when the team uses QC */}
                 {(qcMode === "assign" || teamMembers.some((m) => m.isQc === true)) && (
-                  <div className="py-3.5 border-b border-gray-50">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide flex items-center gap-1.5 mb-1">
+                      <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                      QC Reviewer
+                    </div>
                     {showQcPicker ? (
                       <div className="flex items-center gap-2">
                         <select
@@ -1892,43 +1870,18 @@ if (loading) return (
                         <button onClick={() => setShowQcPicker(false)} className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
                       </div>
                     ) : (
-                      <div className="flex items-center justify-between">
-                        <span className="text-[13.5px] text-gray-500 flex items-center gap-2">
-                          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                          QC Reviewer
-                        </span>
-                        <span className="font-semibold text-[#0F172A] text-[14px] flex items-center gap-2">
-                          {booking.qcName || <span className="text-gray-400 font-normal">Unassigned</span>}
-                          <button type="button" onClick={() => setShowQcPicker(true)} className="text-[11px] text-[#3486cf] font-semibold">
-                            {booking.qcName ? "Reassign" : "Assign"}
-                          </button>
-                        </span>
+                      <div className="font-semibold text-[#0F172A] text-[14px] flex items-center gap-2">
+                        {booking.qcName || <span className="text-gray-400 font-normal">Unassigned</span>}
+                        <button type="button" onClick={() => setShowQcPicker(true)} className="text-[11px] text-[#3486cf] font-semibold">
+                          {booking.qcName ? "Reassign" : "Assign"}
+                        </button>
                       </div>
                     )}
                   </div>
                 )}
-                {/* payment status row */}
-                {canViewRevenue && (
-                  <div className="flex items-center justify-between py-3.5 border-b border-gray-50">
-                    <span className="text-[13.5px] text-gray-500">Payment</span>
-                    <select
-                      value={booking.paidInFull || booking.balancePaid ? "paid_full" : booking.depositPaid ? "deposit_paid" : "unpaid"}
-                      disabled={userRole === "manager"}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        // Drive everything off the collected amount so the balance
-                        // stays accurate and consistent with the Collected field.
-                        if (v === "paid_full")         setCollectedAmount(bookingTotal);
-                        else if (v === "deposit_paid") setCollectedAmount(amountCollected > 0 ? amountCollected : (Number(booking.depositAmount) || 0));
-                        else                           setCollectedAmount(0);
-                      }}
-                      className="input-field text-xs disabled:opacity-50 disabled:cursor-not-allowed" style={{ width: "auto", minWidth: 150, height: 30 }}>
-                      <option value="unpaid">○ Unpaid</option>
-                      <option value="deposit_paid">◑ Deposit Paid</option>
-                      <option value="paid_full">✓ Paid in Full</option>
-                    </select>
-                  </div>
-                )}
+              </div>
+
+              <div className="mt-4 pt-4 border-t border-gray-100 space-y-0">
                 {/* weather */}
                 {showWeather && (booking.shootDate || booking.preferredDate) && (booking.fullAddress || booking.address) && (
                   <div className="pt-2.5">
@@ -2144,114 +2097,161 @@ if (loading) return (
               </div>
             </div>
 
-            {/* Services */}
-            {((booking.packageIds?.length > 0 || booking.packageId) || booking.serviceIds?.length > 0 || booking.customLineItems?.length > 0) && (
-              <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                <div className="px-[18px] py-3.5 border-b border-gray-100"><span className="text-[13.5px] font-bold text-[#0F172A]">Services Ordered</span></div>
-                <div className="p-[18px]">
-                {(() => {
-                  const allItems = [
-                    ...(catalog?.packages || []),
-                    ...(catalog?.services  || []),
-                    ...(catalog?.addons    || []),
-                  ];
-                  const nameOf = (id) => productNames[id] || allItems.find((x) => x.id === id)?.name || "Removed product";
-                  const pkgIds = booking.packageIds?.length > 0 ? booking.packageIds : (booking.packageId ? [booking.packageId] : []);
-                  return (
-                    <div className="space-y-1.5">
-                      {pkgIds.map((pid) => (
-                        <div key={pid} className="flex items-center gap-2">
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium">Package</span>
-                          <span className="text-sm font-medium text-[#0F172A]">{nameOf(pid)}</span>
-                        </div>
-                      ))}
-                      {booking.serviceIds?.map((s) => (
-                        <div key={s} className="flex items-center gap-2">
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 font-medium">Service</span>
-                          <span className="text-sm text-[#0F172A]">{nameOf(s)}</span>
-                        </div>
-                      ))}
-                      {booking.addonIds?.map((a) => (
-                        <div key={a} className="flex items-center gap-2">
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-medium">Add-on</span>
-                          <span className="text-sm text-[#0F172A]">{nameOf(a)}</span>
-                        </div>
-                      ))}
-                      {booking.customLineItems?.map((l, i) => (
-                        <div key={i} className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 font-medium">Custom</span>
-                            <span className="text-sm text-[#0F172A]">{l.label}</span>
-                          </div>
-                          {canViewRevenue && <span className="text-sm font-medium text-[#3486cf]">${l.price}</span>}
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })()}
-              </div>
-            </div>
-            )}
-
-            </div>{/* end main column */}
-
-            {/* ── Right Rail ── */}
-            <div className="space-y-4">
-
-              {/* Deliver Readiness */}
-              <div className="rounded-2xl border p-[18px]" style={{ background: "linear-gradient(160deg,#fff,#EEF4FA)", borderColor: "#DAE6F4" }}>
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0" style={{
-                    background: `conic-gradient(#3486cf ${readinessPct}%,#E3EAF2 0)`,
-                  }}>
-                    <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center text-[11px] font-bold" style={{ color: "#3486cf" }}>{readinessPct}%</div>
-                  </div>
-                  <div>
-                    <p className="font-bold text-[#0F172A]" style={{ fontSize: 14 }}>Ready to Deliver</p>
-                    <p className="text-gray-500" style={{ fontSize: 11.5 }}>{readinessItems.filter((x) => x.done).length} of {readinessItems.length} checks complete</p>
-                  </div>
-                </div>
-                <div className="space-y-2 mb-4">
-                  {readinessItems.map((item, i) => (
-                    <div key={i} className="flex items-center gap-2.5" style={{ fontSize: 12.5, color: item.done ? "#374151" : "#9CA3AF" }}>
-                      <div className="w-4 h-4 rounded-[5px] flex items-center justify-center flex-shrink-0 text-[10px]" style={{
-                        background: item.done ? "#059669" : "transparent",
-                        border: item.done ? "none" : "1.5px solid #D1D5DB",
-                        color: "#fff",
-                      }}>{item.done ? "✓" : ""}</div>
-                      {item.label}
-                    </div>
-                  ))}
-                </div>
-                {/* Three actions, one place: upload media, deliver (scheduling
-                    lives inside the deliver dialog), and view the live gallery. */}
-                <div className="space-y-2">
-                  <button onClick={openGalleryEditor}
-                    className="w-full text-sm font-semibold py-2 rounded-xl border border-[#3486cf]/30 text-[#3486cf] hover:bg-[#3486cf]/5 transition-colors">
-                    Upload Media
-                  </button>
-                  <button onClick={() => setShowDeliver(true)}
-                    className="w-full btn-primary text-sm font-semibold py-2 rounded-xl">
-                    {isDelivered ? "Re-Deliver Gallery →" : "Deliver Gallery →"}
-                  </button>
-                  {gallery?.accessToken && tenantSlug ? (
-                    <a href={`/${tenantSlug}/gallery/${gallery.accessToken}`}
-                      target="_blank" rel="noopener noreferrer"
-                      className="block w-full text-center text-sm font-semibold py-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
-                      View Gallery
-                    </a>
-                  ) : (
-                    <button onClick={() => setTab("gallery")}
-                      className="w-full text-sm font-semibold py-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
-                      View Gallery
-                    </button>
+            {/* ─────────────────────────────────────────────────────────────
+                SECTION 3 — Services & Payment (full-width, merged)
+                Services ordered + payment summary + manual fulfillment in one
+                section. Payment block is revenue-gated; all controls preserved
+                (editable Collected, status select, balance resync, fulfillment).
+                ───────────────────────────────────────────────────────── */}
+            {(((booking.packageIds?.length > 0 || booking.packageId) || booking.serviceIds?.length > 0 || booking.addonIds?.length > 0 || booking.customLineItems?.length > 0) || canViewRevenue) && (
+              <div className="bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[14px] font-bold text-[#0F172A]">Services &amp; Payment</span>
+                  {canViewRevenue && (
+                    <button onClick={() => setTab("orders")} className="text-xs text-[#3486cf] font-semibold">Payment details →</button>
                   )}
                 </div>
-                {/* Manual fulfillment — a quiet secondary control, not a 4th
-                    action button. The studio's final say that the order is truly
-                    done, independent of paid/delivered auto-status. */}
-                <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-gray-100">
-                  <span className="text-xs font-medium text-gray-500">Order fulfillment</span>
+
+                <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-x-6 gap-y-4 items-start">
+                  {/* Services ordered */}
+                  <div className="min-w-0">
+                    {((booking.packageIds?.length > 0 || booking.packageId) || booking.serviceIds?.length > 0 || booking.addonIds?.length > 0 || booking.customLineItems?.length > 0) ? (() => {
+                      const allItems = [
+                        ...(catalog?.packages || []),
+                        ...(catalog?.services  || []),
+                        ...(catalog?.addons    || []),
+                      ];
+                      const nameOf = (id) => productNames[id] || allItems.find((x) => x.id === id)?.name || "Removed product";
+                      const pkgIds = booking.packageIds?.length > 0 ? booking.packageIds : (booking.packageId ? [booking.packageId] : []);
+                      return (
+                        <div className="flex flex-wrap gap-1.5">
+                          {pkgIds.map((pid) => (
+                            <span key={pid} className="inline-flex items-center gap-1.5 text-sm font-medium text-[#0F172A] bg-blue-50 border border-blue-100 rounded-lg px-2.5 py-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-blue-500">Pkg</span>{nameOf(pid)}
+                            </span>
+                          ))}
+                          {booking.serviceIds?.map((s) => (
+                            <span key={s} className="inline-flex items-center gap-1.5 text-sm text-[#0F172A] bg-purple-50 border border-purple-100 rounded-lg px-2.5 py-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-purple-500">Svc</span>{nameOf(s)}
+                            </span>
+                          ))}
+                          {booking.addonIds?.map((a) => (
+                            <span key={a} className="inline-flex items-center gap-1.5 text-sm text-[#0F172A] bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-amber-500">Add</span>{nameOf(a)}
+                            </span>
+                          ))}
+                          {booking.customLineItems?.map((l, i) => (
+                            <span key={i} className="inline-flex items-center gap-1.5 text-sm text-[#0F172A] bg-gray-100 border border-gray-200 rounded-lg px-2.5 py-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400">Custom</span>{l.label}{canViewRevenue && <span className="font-medium text-[#3486cf]">${l.price}</span>}
+                            </span>
+                          ))}
+                        </div>
+                      );
+                    })() : (
+                      <p className="text-sm text-gray-400">No services recorded on this booking.</p>
+                    )}
+                  </div>
+
+                  {/* Payment summary — revenue-gated */}
+                  {canViewRevenue && (
+                    <div className="lg:border-l lg:border-gray-100 lg:pl-6">
+                      <div className="space-y-0">
+                        <div className="flex items-baseline justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
+                          <span style={{ fontSize: 12.5, color: "#6B7280" }}>Order total</span>
+                          <span style={{ fontSize: 13, fontWeight: 600, color: "#0F172A" }}>{formatCurrency(bookingTotal, currency, locale)}</span>
+                        </div>
+                        {promoDiscount > 0 && (
+                          <div className="flex items-baseline justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
+                            <span style={{ fontSize: 12.5, color: "#6B7280" }}>Discount{booking.promoCode ? ` (${booking.promoCode})` : ""}</span>
+                            <span style={{ fontSize: 13, fontWeight: 600, color: "#059669" }}>−{formatCurrency(promoDiscount, currency, locale)}</span>
+                          </div>
+                        )}
+                        {/* Collected — editable single source of truth for the balance */}
+                        <div className="flex items-center justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
+                          <span style={{ fontSize: 12.5, color: "#6B7280" }}>Collected</span>
+                          {editingCollected ? (
+                            <span className="flex items-center gap-1">
+                              <span style={{ fontSize: 12, color: "#9CA3AF" }}>{currency === "USD" ? "$" : ""}</span>
+                              <input type="number" min="0" step="0.01" value={collectedDraft} autoFocus
+                                onChange={(e) => setCollectedDraft(e.target.value)}
+                                className="input-field text-xs" style={{ width: 80, height: 26 }} />
+                              <button onClick={async () => { await setCollectedAmount(collectedDraft); setEditingCollected(false); }}
+                                className="text-[11px] font-semibold text-white bg-[#3486cf] rounded px-2 py-1">Save</button>
+                              <button onClick={() => setEditingCollected(false)} className="text-[11px] text-gray-400">✕</button>
+                            </span>
+                          ) : (
+                            <button onClick={() => { setCollectedDraft(String(amountCollected || "")); setEditingCollected(true); }}
+                              className="flex items-center gap-1" style={{ fontSize: 13, fontWeight: 600, color: "#059669" }}>
+                              {formatCurrency(amountCollected, currency, locale)}
+                              <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-baseline justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
+                          <span style={{ fontSize: 12.5, color: "#6B7280" }}>Balance</span>
+                          <span style={{ fontSize: 13, fontWeight: 600, color: accurateBalance <= 0 ? "#059669" : "#D97706" }}>
+                            {accurateBalance <= 0 ? "Paid" : formatCurrency(accurateBalance, currency, locale)}
+                          </span>
+                        </div>
+                        {booking.tipAmount > 0 && (
+                          <div className="flex items-baseline justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
+                            <span style={{ fontSize: 12.5, color: "#6B7280" }}>Tip</span>
+                            <span style={{ fontSize: 13, fontWeight: 600, color: "#059669" }}>+{formatCurrency(booking.tipAmount, currency, locale)}</span>
+                          </div>
+                        )}
+                        {/* Payment status — quick control (drives collected amount) */}
+                        <div className="flex items-center justify-between py-1.5">
+                          <span style={{ fontSize: 12.5, color: "#6B7280" }}>Payment status</span>
+                          <select
+                            value={booking.paidInFull || booking.balancePaid ? "paid_full" : booking.depositPaid ? "deposit_paid" : "unpaid"}
+                            disabled={userRole === "manager"}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              // Drive everything off the collected amount so the balance
+                              // stays accurate and consistent with the Collected field.
+                              if (v === "paid_full")         setCollectedAmount(bookingTotal);
+                              else if (v === "deposit_paid") setCollectedAmount(amountCollected > 0 ? amountCollected : (Number(booking.depositAmount) || 0));
+                              else                           setCollectedAmount(0);
+                            }}
+                            className="input-field text-xs disabled:opacity-50 disabled:cursor-not-allowed" style={{ width: "auto", minWidth: 140, height: 28 }}>
+                            <option value="unpaid">○ Unpaid</option>
+                            <option value="deposit_paid">◑ Deposit Paid</option>
+                            <option value="paid_full">✓ Paid in Full</option>
+                          </select>
+                        </div>
+                      </div>
+                      {/* Stored balance drifted from the real one — the client would be
+                          charged the wrong amount. Offer a one-click resync. */}
+                      {balanceMismatch && (
+                        <div className="mt-3 p-2.5 rounded-[10px]" style={{ background: "#FEF2F2", border: "1px solid #FECACA" }}>
+                          <p className="font-bold" style={{ fontSize: 12, color: "#B91C1C" }}>Balance needs updating</p>
+                          <p style={{ fontSize: 11, color: "#B91C1C", marginTop: 2 }}>
+                            The client is currently set to owe {formatCurrency(storedBalance, currency, locale)}, but after payments collected the real balance is {formatCurrency(accurateBalance, currency, locale)}. Update it so they&apos;re charged the correct amount.
+                          </p>
+                          <button onClick={recalcBalance} disabled={saving}
+                            className="mt-2 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors disabled:opacity-50">
+                            {saving ? "Updating…" : `Update balance to ${formatCurrency(accurateBalance, currency, locale)}`}
+                          </button>
+                        </div>
+                      )}
+                      {balanceDue && !balanceMismatch && booking.remainingBalance > 0 && (
+                        <div className="mt-3 p-2.5 rounded-[10px]" style={{ background: "#FEF3C7", border: "1px solid #FCD34D" }}>
+                          <p className="font-bold" style={{ fontSize: 12, color: "#92400E" }}>Balance outstanding</p>
+                          <p style={{ fontSize: 11, color: "#92400E", marginTop: 2 }}>Collected automatically on delivery</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Fulfillment — summary row (studio's final say on order completion) */}
+                <div className="flex items-center justify-between gap-2 mt-4 pt-3 border-t border-gray-100">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-gray-500">Fulfillment</span>
+                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${wfStatus === "fulfilled" ? "bg-emerald-50 text-emerald-600" : "bg-gray-100 text-gray-500"}`}>
+                      {wfStatus === "fulfilled" ? "Fulfilled" : "In progress"}
+                    </span>
+                  </div>
                   <div className="flex rounded-lg border border-gray-200 overflow-hidden text-xs">
                     <button onClick={() => setFulfilled(false)} disabled={markingFulfilled}
                       className={`px-2.5 py-1 font-medium transition-colors disabled:opacity-60 ${
@@ -2268,114 +2268,94 @@ if (loading) return (
                   </div>
                 </div>
               </div>
+            )}
 
-              {/* Gallery Summary */}
-              <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                <div className="px-[18px] py-3.5 border-b border-gray-100 flex items-center justify-between">
-                  <span className="text-[13.5px] font-bold text-[#0F172A]">Gallery</span>
-                  <button onClick={() => setTab("gallery")} className="text-xs text-[#3486cf] font-semibold">View →</button>
+            {/* ─────────────────────────────────────────────────────────────
+                SECTION 4 — Media & Deliverables (full-width horizontal)
+                Compact counts + delivery status + gallery actions. No oversized
+                stat cards. ──────────────────────────────────────────────── */}
+            {(() => {
+              const totalAssets = images.length + videos.length + (gallery?.floorPlans || []).length + (gallery?.attachedFiles || []).length;
+              const counts = [
+                { v: images.length,                         l: "Photos" },
+                { v: videos.length,                         l: "Videos" },
+                { v: (gallery?.floorPlans || []).length,    l: "Floor Plans" },
+                { v: (gallery?.attachedFiles || []).length, l: "Documents" },
+                { v: totalAssets,                           l: "Total Assets", strong: true },
+              ];
+              return (
+                <div className="bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-[14px] font-bold text-[#0F172A]">Media &amp; Deliverables</span>
+                    <button onClick={() => setTab("gallery")} className="text-xs text-[#3486cf] font-semibold">View gallery →</button>
+                  </div>
+                  <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-5">
+                    {/* Horizontal counts */}
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 flex-1 min-w-0">
+                      {counts.map((c) => (
+                        <div key={c.l} className="flex items-baseline gap-1.5">
+                          <span className="font-bold text-[#0F172A]" style={{ fontSize: c.strong ? 18 : 16 }}>{c.v}</span>
+                          <span className="text-gray-500" style={{ fontSize: 12 }}>{c.l}</span>
+                        </div>
+                      ))}
+                    </div>
+                    {/* Delivery status + actions */}
+                    <div className="flex items-center gap-2 flex-wrap lg:flex-nowrap lg:flex-shrink-0">
+                      <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg ${gallery?.delivered ? "bg-green-50 text-green-700 border border-green-200" : gallery?.unlocked ? "bg-blue-50 text-blue-700 border border-blue-200" : "bg-amber-50 text-amber-700 border border-amber-200"}`}>
+                        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${gallery?.delivered ? "bg-green-500" : gallery?.unlocked ? "bg-blue-500" : "bg-amber-400"}`} />
+                        {gallery?.delivered ? "Delivered" : gallery?.unlocked ? "Unlocked for preview" : "Not yet delivered"}
+                      </span>
+                      {gallery?.accessToken && tenantSlug ? (
+                        <a href={`/${tenantSlug}/gallery/${gallery.accessToken}`} target="_blank" rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center text-[13px] font-semibold px-3.5 h-9 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">View Gallery</a>
+                      ) : (
+                        <button onClick={() => setTab("gallery")}
+                          className="inline-flex items-center justify-center text-[13px] font-semibold px-3.5 h-9 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">View Gallery</button>
+                      )}
+                      <button onClick={openGalleryEditor}
+                        className="inline-flex items-center justify-center text-[13px] font-semibold px-3.5 h-9 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">Upload Media</button>
+                    </div>
+                  </div>
                 </div>
-                <div className="p-[18px]">
-                  <div className="grid grid-cols-2 gap-2 mb-3">
-                    {[
-                      { v: images.length,                                            l: "Photos" },
-                      { v: videos.length,                                            l: "Videos" },
-                      { v: (gallery?.floorPlans || []).length,                       l: "Floor Plans" },
-                      { v: (gallery?.attachedFiles || []).length,                    l: "Docs" },
-                    ].map((s) => (
-                      <div key={s.l} className="rounded-[10px] p-2.5" style={{ background: "#FAFAFA" }}>
-                        <p className="font-bold text-[#0F172A]" style={{ fontSize: 18 }}>{s.v}</p>
-                        <p className="text-gray-500 mt-0.5" style={{ fontSize: 10.5 }}>{s.l}</p>
+              );
+            })()}
+
+            {/* ─────────────────────────────────────────────────────────────
+                SECTION 5 — Delivery Readiness (CONTEXTUAL)
+                Hidden once the gallery is delivered (no stale checklist on a
+                completed listing). While still in flight, a compact horizontal
+                checklist plus a prominent deliver action.
+                ───────────────────────────────────────────────────────── */}
+            {!isDelivered && (
+              <div className="rounded-[12px] border px-4 py-3.5 lg:px-5 lg:py-4" style={{ background: "linear-gradient(160deg,#fff,#EEF4FA)", borderColor: "#DAE6F4" }}>
+                <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-5">
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: `conic-gradient(#3486cf ${readinessPct}%,#E3EAF2 0)` }}>
+                      <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-[10px] font-bold" style={{ color: "#3486cf" }}>{readinessPct}%</div>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#0F172A]" style={{ fontSize: 13.5 }}>Delivery Readiness</p>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1">
+                        {readinessItems.map((item, i) => (
+                          <span key={i} className="flex items-center gap-1.5" style={{ fontSize: 12, color: item.done ? "#374151" : "#9CA3AF" }}>
+                            <span className="w-4 h-4 rounded-[5px] flex items-center justify-center flex-shrink-0 text-[9px]" style={{
+                              background: item.done ? "#059669" : "transparent",
+                              border: item.done ? "none" : "1.5px solid #D1D5DB",
+                              color: "#fff",
+                            }}>{item.done ? "✓" : ""}</span>
+                            {item.label}
+                          </span>
+                        ))}
                       </div>
-                    ))}
+                    </div>
                   </div>
-                  <div className={`flex items-center gap-2 p-2.5 rounded-[10px] mb-3 ${gallery?.delivered ? "bg-green-50 border border-green-200" : gallery?.unlocked ? "bg-blue-50 border border-blue-200" : "bg-amber-50 border border-amber-200"}`}>
-                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${gallery?.delivered ? "bg-green-500" : gallery?.unlocked ? "bg-blue-500" : "bg-amber-400"}`} />
-                    <span className={`text-xs font-semibold ${gallery?.delivered ? "text-green-700" : gallery?.unlocked ? "text-blue-700" : "text-amber-700"}`}>
-                      {gallery?.delivered ? "Delivered to client" : gallery?.unlocked ? "Unlocked for preview" : "Ready, not yet delivered"}
-                    </span>
-                  </div>
+                  <button onClick={() => setShowDeliver(true)}
+                    className="btn-primary text-sm font-semibold px-5 h-10 rounded-lg flex-shrink-0 whitespace-nowrap">
+                    Deliver Gallery →
+                  </button>
                 </div>
               </div>
-
-              {/* Payment Summary */}
-              {canViewRevenue && (
-                <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[18px] py-3.5 border-b border-gray-100 flex items-center justify-between">
-                    <span className="text-[13.5px] font-bold text-[#0F172A]">Payment</span>
-                    <button onClick={() => setTab("orders")} className="text-xs text-[#3486cf] font-semibold">Details →</button>
-                  </div>
-                  <div className="p-[18px]">
-                    <div className="space-y-0">
-                      <div className="flex items-baseline justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
-                        <span style={{ fontSize: 12.5, color: "#6B7280" }}>Total</span>
-                        <span style={{ fontSize: 13, fontWeight: 600, color: "#0F172A" }}>{formatCurrency(bookingTotal, currency, locale)}</span>
-                      </div>
-                      {promoDiscount > 0 && (
-                        <div className="flex items-baseline justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
-                          <span style={{ fontSize: 12.5, color: "#6B7280" }}>Discount{booking.promoCode ? ` (${booking.promoCode})` : ""}</span>
-                          <span style={{ fontSize: 13, fontWeight: 600, color: "#059669" }}>−{formatCurrency(promoDiscount, currency, locale)}</span>
-                        </div>
-                      )}
-                      {/* Collected — editable single source of truth for the balance */}
-                      <div className="flex items-center justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
-                        <span style={{ fontSize: 12.5, color: "#6B7280" }}>Collected</span>
-                        {editingCollected ? (
-                          <span className="flex items-center gap-1">
-                            <span style={{ fontSize: 12, color: "#9CA3AF" }}>{currency === "USD" ? "$" : ""}</span>
-                            <input type="number" min="0" step="0.01" value={collectedDraft} autoFocus
-                              onChange={(e) => setCollectedDraft(e.target.value)}
-                              className="input-field text-xs" style={{ width: 80, height: 26 }} />
-                            <button onClick={async () => { await setCollectedAmount(collectedDraft); setEditingCollected(false); }}
-                              className="text-[11px] font-semibold text-white bg-[#3486cf] rounded px-2 py-1">Save</button>
-                            <button onClick={() => setEditingCollected(false)} className="text-[11px] text-gray-400">✕</button>
-                          </span>
-                        ) : (
-                          <button onClick={() => { setCollectedDraft(String(amountCollected || "")); setEditingCollected(true); }}
-                            className="flex items-center gap-1" style={{ fontSize: 13, fontWeight: 600, color: "#059669" }}>
-                            {formatCurrency(amountCollected, currency, locale)}
-                            <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex items-baseline justify-between py-1.5 border-b last:border-b-0" style={{ borderColor: "#F4F0E3" }}>
-                        <span style={{ fontSize: 12.5, color: "#6B7280" }}>Balance</span>
-                        <span style={{ fontSize: 13, fontWeight: 600, color: accurateBalance <= 0 ? "#059669" : "#D97706" }}>
-                          {accurateBalance <= 0 ? "Paid" : formatCurrency(accurateBalance, currency, locale)}
-                        </span>
-                      </div>
-                      {booking.tipAmount > 0 && (
-                        <div className="flex items-baseline justify-between py-1.5">
-                          <span style={{ fontSize: 12.5, color: "#6B7280" }}>Tip</span>
-                          <span style={{ fontSize: 13, fontWeight: 600, color: "#059669" }}>+{formatCurrency(booking.tipAmount, currency, locale)}</span>
-                        </div>
-                      )}
-                    </div>
-                    {/* Stored balance drifted from the real one — the client would be
-                        charged the wrong amount. Offer a one-click resync. */}
-                    {balanceMismatch && (
-                      <div className="mt-3 p-2.5 rounded-[10px]" style={{ background: "#FEF2F2", border: "1px solid #FECACA" }}>
-                        <p className="font-bold" style={{ fontSize: 12, color: "#B91C1C" }}>Balance needs updating</p>
-                        <p style={{ fontSize: 11, color: "#B91C1C", marginTop: 2 }}>
-                          The client is currently set to owe {formatCurrency(storedBalance, currency, locale)}, but after payments collected the real balance is {formatCurrency(accurateBalance, currency, locale)}. Update it so they&apos;re charged the correct amount.
-                        </p>
-                        <button onClick={recalcBalance} disabled={saving}
-                          className="mt-2 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors disabled:opacity-50">
-                          {saving ? "Updating…" : `Update balance to ${formatCurrency(accurateBalance, currency, locale)}`}
-                        </button>
-                      </div>
-                    )}
-                    {balanceDue && !balanceMismatch && booking.remainingBalance > 0 && (
-                      <div className="mt-3 p-2.5 rounded-[10px]" style={{ background: "#FEF3C7", border: "1px solid #FCD34D" }}>
-                        <p className="font-bold" style={{ fontSize: 12, color: "#92400E" }}>Balance outstanding</p>
-                        <p style={{ fontSize: 11, color: "#92400E", marginTop: 2 }}>Collected automatically on delivery</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-            </div>{/* end right rail */}
+            )}
           </div>
         )}
 
