@@ -167,11 +167,28 @@ function AutocompleteField({ value, onChange, onPick, suggestions = [], placehol
   );
 }
 
-function AdditionalAgentsEditor({ value, onSave, saving, disabled, agents = [], onSaveCustomer }) {
-  const [editing, setEditing] = useState(false);
+function AdditionalAgentsEditor({ value, onSave, saving, disabled, agents = [], onSaveCustomer, hideReadonly = false, open, onClose }) {
+  // `open`/`onClose` make the form controllable from the parent (so the trigger
+  // can live in the section header). Falls back to internal state when
+  // uncontrolled. `hideReadonly` suppresses the built-in list/heading entirely —
+  // the parent renders the agents inline beside the primary client instead.
+  const controlled = open !== undefined;
+  const [internalEditing, setInternalEditing] = useState(false);
+  const editing = controlled ? open : internalEditing;
+  const setEditing = (v) => { if (controlled) { if (!v) onClose?.(); } else { setInternalEditing(v); } };
   const [rows,    setRows]    = useState(() => (Array.isArray(value) ? value.map((a) => ({ ...a })) : []));
   const [savingRow, setSavingRow] = useState(-1);
   const [savedRows, setSavedRows] = useState({}); // idx -> true once saved to customers this session
+
+  // When opened by the parent (controlled), seed the editable rows from the
+  // current saved value, mirroring uncontrolled begin().
+  useEffect(() => {
+    if (controlled && open) {
+      setRows(Array.isArray(value) ? value.map((a) => ({ ...a })) : []);
+      setSavedRows({});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [controlled, open]);
 
   const nameSuggestions  = agents.map((a) => a.name).filter(Boolean);
   const emailSuggestions = agents.map((a) => a.email).filter(Boolean);
@@ -225,6 +242,45 @@ function AdditionalAgentsEditor({ value, onSave, saving, disabled, agents = [], 
   }
 
   const saved = Array.isArray(value) ? value.filter((a) => a?.email) : [];
+
+  // Parent-driven, form-only mode: no heading, no read-only list, no empty
+  // helper text. Renders nothing until opened, then just the editing form.
+  if (hideReadonly) {
+    if (!editing) return null;
+    return (
+      <div className="mt-3 pt-3 border-t border-gray-100">
+        <p className="text-[12px] font-semibold text-[#0F172A] mb-2">Additional agents</p>
+        <div className="space-y-2.5">
+          {rows.map((r, idx) => {
+            const known      = isKnown(r.email);
+            const wasSaved   = savedRows[idx];
+            const canSave    = !!(r.email || "").trim() && !known && !wasSaved && !!onSaveCustomer;
+            return (
+              <div key={idx} className="rounded-lg border border-gray-100 p-2 space-y-1.5">
+                <div className="grid grid-cols-[1fr_auto] gap-1.5 items-start">
+                  <AutocompleteField value={r.name} onChange={(v) => update(idx, "name", v)} onPick={(n) => pickByName(idx, n)} suggestions={nameSuggestions} placeholder="Name" />
+                  <button type="button" onClick={() => remove(idx)} className="text-gray-400 hover:text-red-500 px-1.5 text-sm mt-1.5" aria-label="Remove agent">✕</button>
+                </div>
+                <AutocompleteField type="email" value={r.email} onChange={(v) => update(idx, "email", v)} onPick={(e) => pickByEmail(idx, e)} suggestions={emailSuggestions} placeholder="agent@example.com" />
+                <input type="tel" value={r.phone || ""} onChange={(e) => update(idx, "phone", e.target.value)} className="input-field w-full text-sm" placeholder="Phone (optional)" />
+                <div className="flex items-center gap-2 min-h-[20px]">
+                  {known ? <span className="text-[11px] font-semibold text-green-600">✓ In customers</span>
+                    : wasSaved ? <span className="text-[11px] font-semibold text-green-600">✓ Saved to customers</span>
+                    : canSave ? <button type="button" onClick={() => saveCustomerRow(idx)} disabled={savingRow === idx} className="text-[11px] font-semibold text-[#3486cf] hover:underline disabled:opacity-50">{savingRow === idx ? "Saving…" : "+ Save to customers"}</button>
+                    : null}
+                </div>
+              </div>
+            );
+          })}
+          <button type="button" onClick={add} className="text-xs text-[#3486cf] font-semibold">+ Add agent</button>
+          <div className="flex gap-2 pt-1">
+            <button type="button" onClick={save} disabled={saving} className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white bg-[#3486cf] hover:opacity-90 disabled:opacity-50">{saving ? "Saving…" : "Save"}</button>
+            <button type="button" onClick={() => setEditing(false)} className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50">Cancel</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mt-3.5 pt-3.5 border-t border-gray-100">
@@ -505,6 +561,11 @@ export default function ListingDetailPage() {
   const [showWeather,   setShowWeather]   = useState(true);
   // Compact admin header "more actions" dropdown.
   const [headerMenu,    setHeaderMenu]    = useState(false);
+  // Controlled open state for the additional-agents editor form (the read-only
+  // list now lives inline in the Client & Project row, beside the primary client).
+  const [agentsEditOpen, setAgentsEditOpen] = useState(false);
+  // Shoot & Team "More" dropdown (holds Postpone / Cancel booking).
+  const [shootMoreMenu,  setShootMoreMenu]  = useState(false);
 
   // Marketing tab state
   const [analytics,        setAnalytics]        = useState(null);
@@ -1338,10 +1399,25 @@ if (loading) return (
   const hasMedia    = (gallery?.media?.length || 0) > 0;
   const isDelivered = !!gallery?.delivered;
 
+  // Friendly display names for assigned team members. Assignments made via
+  // "Assign me" store displayName||email, so some records surface a raw email or
+  // username. Prefer the member's name from already-loaded teamMembers; fall
+  // back to a non-email stored name, then the member email, then whatever was
+  // stored. No extra Firestore reads — teamMembers is already in state.
+  const _member = (mid) => (mid ? teamMembers.find((m) => m.id === mid) : null);
+  const resolveMemberName = (mid, stored) => {
+    const m = _member(mid);
+    if (m?.name) return m.name;
+    if (stored && !/@/.test(stored)) return stored;
+    return m?.email || stored || null;
+  };
+  const photographerDisplay = resolveMemberName(booking.photographerId, booking.photographerName);
+  const qcDisplay           = resolveMemberName(booking.qcId, booking.qcName);
+
   const STEPS = [
     { label: "Booked",     sub: null },
     { label: "Confirmed",  sub: booking.shootDate ? new Date((booking.shootDate.split("T")[0]) + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : null },
-    { label: "Assigned",   sub: booking.photographerName || null },
+    { label: "Assigned",   sub: photographerDisplay || null },
     { label: "Shot",       sub: isShootPast ? "Complete" : null },
     { label: "Editing",    sub: null },
     { label: "QA",         sub: null },
@@ -1373,18 +1449,35 @@ if (loading) return (
     !hasMedia ? "Upload media to the gallery" :
     "Review and deliver the gallery";
 
-  // A property website only counts toward delivery readiness when it's actually
-  // part of THIS listing's deliverables — i.e. the tenant started building one.
-  // Previously "Property site saved" was an unconditional check, so a completed,
-  // paid, delivered listing that never ordered a website still showed as only
-  // partially ready (e.g. 67%). There is no platform-wide "website required"
-  // config today, so we treat the site as required when it has any meaningful
-  // content started (address/beds/baths/price/MLS/template/published/features).
-  const propSiteStarted = !!(
-    propSite.address || propSite.beds || propSite.baths || propSite.published ||
-    propSite.price || propSite.mlsNumber || propSite.template ||
-    (Array.isArray(propSite.features) && propSite.features.some((f) => String(f || "").trim()))
-  );
+  // A property website is a delivery REQUIREMENT only when it was actually
+  // ORDERED for this listing — never merely because someone opened the Property
+  // Site tab and typed a draft. Two independent signals, both from data already
+  // loaded (no extra reads):
+  //   1. The ordered products/line-items name a website/property site in their
+  //      product name, deliverables, description or feature list, AND
+  //   2. The studio has not excluded the site from this delivery
+  //      (gallery.showPropertyWebsiteLink !== false; undefined = included).
+  // This correctly keeps an ordered-but-unstarted site as an outstanding
+  // requirement, and correctly ignores an unordered started draft. It never
+  // weakens an existing hard gate — this checklist is advisory only.
+  const _siteRe = /\b(web ?site|property site|property website|single[- ]property|listing site|microsite)\b/i;
+  const _orderedCatalogItems = (() => {
+    if (!catalog) return [];
+    const all = [...(catalog.packages || []), ...(catalog.services || []), ...(catalog.addons || [])];
+    const ids = new Set([
+      ...(booking.packageIds?.length > 0 ? booking.packageIds : (booking.packageId ? [booking.packageId] : [])),
+      ...(booking.serviceIds || []),
+      ...(booking.addonIds || []),
+    ]);
+    return all.filter((x) => ids.has(x.id));
+  })();
+  const _orderMentionsSite =
+    _orderedCatalogItems.some((it) => _siteRe.test(
+      [it?.name, it?.description, it?.deliverables, ...(Array.isArray(it?.features) ? it.features : [])]
+        .filter(Boolean).join(" ")
+    )) ||
+    (booking.customLineItems || []).some((li) => _siteRe.test(String(li?.name || li?.label || li?.description || "")));
+  const websiteOrdered = _orderMentionsSite && gallery?.showPropertyWebsiteLink !== false;
   const propSiteSaved = !!(propSite.address && propSite.beds);
   // Deliver readiness checklist — payment is advisory (tenant-specific payment
   // policies decide whether a balance actually blocks delivery; this does not
@@ -1392,9 +1485,13 @@ if (loading) return (
   const readinessItems = [
     { label: "Media uploaded",  done: hasMedia },
     { label: "Payment on file", done: !!(booking.depositPaid || booking.paidInFull) },
-    ...(propSiteStarted ? [{ label: "Property site saved", done: propSiteSaved }] : []),
+    ...(websiteOrdered ? [{ label: "Property site saved", done: propSiteSaved }] : []),
   ];
   const readinessPct = Math.round((readinessItems.filter((x) => x.done).length / readinessItems.length) * 100);
+  // When production is still outstanding (not delivered + requirements unmet),
+  // the overview surfaces delivery readiness at the top and leads with the
+  // Shoot & Team section ahead of Client & Project (#9 ordering).
+  const productionOutstanding = !isDelivered && readinessPct < 100;
 
   // Section tabs — hoisted so both the desktop strip and the mobile <select>
   // render from one source and share the same lazy-load side effects.
@@ -1446,7 +1543,23 @@ if (loading) return (
           One sans-serif header that works at every breakpoint: identity on the
           left, primary actions on the right. ~80–100px tall on desktop. */}
       {(() => {
-        const locationLine = [booking.city, booking.state, booking.zip].filter(Boolean).join(", ");
+        // Location sub-line in the prototype's form: "San Diego, CA 92037"
+        // (comma before state only, space before ZIP — never a comma before it).
+        const _cityState = [booking.city, booking.state].filter(Boolean).join(", ");
+        const locationLine = [_cityState, booking.zip].filter(Boolean).join(" ");
+        // Street-only heading: the address fields may hold a full address that
+        // already contains the city/state/ZIP. Strip those trailing tokens so
+        // the heading shows the street line only and the location lives in the
+        // sub-line (no duplication). Safe fallback: show the raw address.
+        const streetAddress = (() => {
+          if (!address || address === "Property") return address;
+          let s = address;
+          for (const t of [booking.zip, booking.state, booking.city].filter(Boolean)) {
+            s = s.replace(new RegExp(`[,\\s]*${String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"), "");
+          }
+          s = s.replace(/[,\s]+$/, "").trim();
+          return s || address;
+        })();
         const allItems = [...(catalog?.packages || []), ...(catalog?.services || []), ...(catalog?.addons || [])];
         const pkgIds = booking.packageIds?.length > 0 ? booking.packageIds : (booking.packageId ? [booking.packageId] : []);
         const pkgName = pkgIds[0] ? (productNames[pkgIds[0]] || allItems.find((x) => x.id === pkgIds[0])?.name || null) : null;
@@ -1454,12 +1567,12 @@ if (loading) return (
         const sep = <span className="text-gray-300" aria-hidden>·</span>;
         const actionBtn = "inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white text-[#0F172A] text-[13px] font-semibold hover:bg-gray-50 active:bg-gray-100 transition-colors whitespace-nowrap";
         return (
-          <div className="mx-4 lg:mx-7 mt-3.5 bg-white border border-gray-200 rounded-2xl px-4 py-3.5 lg:px-6 lg:py-4">
+          <div className="mx-4 lg:mx-7 mt-4">
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
               {/* Identity */}
               <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="font-bold text-[#0F172A] [overflow-wrap:anywhere]" style={{ fontSize: 23, letterSpacing: "-0.4px", lineHeight: 1.15 }}>{address}</h1>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h1 className="font-semibold text-[#0F172A] [overflow-wrap:anywhere]" style={{ fontSize: 25, letterSpacing: "-0.4px", lineHeight: 1.2 }}>{streetAddress}</h1>
                   <WorkflowStatusBadge status={wfStatus} size="xs" />
                   {balanceDue && booking.remainingBalance > 0 && (
                     <span className="font-semibold rounded-full text-amber-700 bg-amber-50 border border-amber-200" style={{ fontSize: 11, padding: "3px 10px" }}>
@@ -1537,15 +1650,63 @@ if (loading) return (
         );
       })()}
 
-      {/* Workflow Stepper */}
-      <div className="mx-4 lg:mx-7 mt-4 bg-white rounded-2xl border border-gray-200 p-4 lg:p-[18px_22px]">
-        <div className="hidden lg:flex items-center justify-between mb-4">
-          <span style={{ fontSize: 11, fontWeight: 700, color: "#6B7280", letterSpacing: "0.08em", textTransform: "uppercase" }}>Workflow</span>
-          <span style={{ fontSize: 12, color: "#6B7280" }}>Next: <b style={{ color: "#0F172A" }}>{nextHint}</b></span>
+      {/* ── Workflow tracker ──
+          Compact single-row tracker on desktop (~44px collapsed): title + the
+          seven steps with labels BESIDE their checkmarks on one horizontal line,
+          thin connecting lines, and an expandable "Details" panel that holds the
+          per-step timestamps/metadata. Mobile keeps the collapsible summary.
+          All step/state logic (resolveWorkflowStatus, stepState, activeIdx) is
+          unchanged. */}
+      <div className="mx-4 lg:mx-7 mt-3 bg-white rounded-[10px] border border-gray-200">
+        {/* ── Desktop: single-row tracker ── */}
+        <div className="hidden lg:block">
+          <div className="flex items-center gap-4 px-[18px] py-2.5">
+            <span className="flex-shrink-0" style={{ fontSize: 14, fontWeight: 600, color: "#0F172A" }}>Workflow</span>
+            <div className="flex-1 flex items-center min-w-0">
+              {STEPS.map((step, i) => {
+                const state = isDelivered ? "done" : i < activeIdx ? "done" : i === activeIdx ? "active" : "none";
+                const doneConnector = isDelivered || i <= activeIdx;
+                return (
+                  <div key={i} className="flex items-center min-w-0" style={{ flex: i === 0 ? "0 0 auto" : "1 1 0" }}>
+                    {i > 0 && <div className="h-px flex-1 mx-1.5" style={{ background: doneConnector ? "#bfe3cf" : "#e3e8ee" }} />}
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <span className="flex items-center justify-center rounded-full" style={{
+                        width: 18, height: 18, fontSize: 10, fontWeight: 700,
+                        background: state === "done" ? "#e8f8ef" : "#fff",
+                        border: state === "done" ? "1px solid #bfe3cf" : state === "active" ? "1.5px solid #3486cf" : "1.5px solid #e3e8ee",
+                        color: state === "done" ? "#087f5b" : state === "active" ? "#3486cf" : "#9CA3AF",
+                        boxShadow: state === "active" ? "0 0 0 3px #eaf3fb" : "none",
+                      }}>{state === "done" ? "✓" : i + 1}</span>
+                      <span style={{ fontSize: 12.5, fontWeight: state === "active" ? 600 : 500, color: state === "done" ? "#475569" : state === "active" ? "#3486cf" : "#9CA3AF", whiteSpace: "nowrap" }}>{step.label}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <button onClick={() => setWfExpanded((v) => !v)} className="flex-shrink-0 inline-flex items-center gap-1 font-medium hover:text-[#2a6dab] transition-colors" style={{ fontSize: 12, color: "#3486cf" }} aria-expanded={wfExpanded}>
+              Details {wfExpanded ? "▴" : "▾"}
+            </button>
+          </div>
+          {wfExpanded && (
+            <div className="px-[18px] pb-3 pt-2.5 border-t border-gray-100">
+              {!isDelivered && <p className="mb-2.5" style={{ fontSize: 12, color: "#6B7280" }}>Next: <b style={{ color: "#0F172A" }}>{nextHint}</b></p>}
+              <div className="grid grid-cols-7 gap-2">
+                {STEPS.map((step, i) => {
+                  const state = isDelivered ? "done" : i < activeIdx ? "done" : i === activeIdx ? "active" : "none";
+                  return (
+                    <div key={i} className="min-w-0">
+                      <div style={{ fontSize: 10.5, fontWeight: 600, color: state === "none" ? "#9CA3AF" : "#64748b", textTransform: "uppercase", letterSpacing: "0.04em" }}>{step.label}</div>
+                      <div className="truncate" style={{ fontSize: 11.5, color: step.sub ? "#0F172A" : "#CBD5E1" }}>{step.sub || "—"}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* ── Mobile: collapsible workflow ── */}
-        <div className="lg:hidden">
+        <div className="lg:hidden p-4">
           {!wfExpanded ? (
             <div>
               <div className="flex items-center justify-between mb-2">
@@ -1588,29 +1749,6 @@ if (loading) return (
           )}
         </div>
 
-        {/* ── Desktop: horizontal stepper ── */}
-        <div className="hidden lg:flex items-start">
-          {STEPS.map((step, i) => {
-            const state = isDelivered ? "done" : i < activeIdx ? "done" : i === activeIdx ? "active" : "none";
-            return (
-              <div key={i} className="flex-1 flex flex-col items-center gap-1.5 relative">
-                {i > 0 && (
-                  <div className="absolute" style={{ left: "-50%", right: "50%", top: 14, height: 1.6, background: (state === "done" || (i <= activeIdx)) ? "#059669" : "#E5E7EB", zIndex: 1 }} />
-                )}
-                <div className="w-7 h-7 rounded-full flex items-center justify-center relative z-10 text-xs font-bold" style={{
-                  background: state === "done" ? "#059669" : state === "active" ? "#fff" : "#fff",
-                  border: state === "done" ? "1.6px solid #059669" : state === "active" ? "1.6px solid #3486cf" : "1.6px solid #E5E7EB",
-                  color: state === "done" ? "#fff" : state === "active" ? "#3486cf" : "#9CA3AF",
-                  boxShadow: state === "active" ? "0 0 0 4px #EEF4FA" : "none",
-                }}>
-                  {state === "done" ? "✓" : i + 1}
-                </div>
-                <span style={{ fontSize: 11.5, fontWeight: 600, color: state === "done" ? "#0F172A" : state === "active" ? "#3486cf" : "#9CA3AF", textAlign: "center" }}>{step.label}</span>
-                {step.sub && <span style={{ fontSize: 10, color: "#9CA3AF" }}>{step.sub}</span>}
-              </div>
-            );
-          })}
-        </div>
       </div>
 
       {/* Sticky Tabs — the strip scrolls horizontally on phones instead of
@@ -1640,7 +1778,7 @@ if (loading) return (
         </div>
       </div>
 
-      <div className="px-4 sm:px-7 py-5 max-w-[1200px]">
+      <div className="px-4 lg:px-7 py-5">
         {/* Scheduled delivery banner */}
         {gallery?.scheduledDelivery && ["pending", "processing", "error"].includes(gallery.scheduledDelivery.status) && (() => {
           const status = gallery.scheduledDelivery.status;
@@ -1697,67 +1835,82 @@ if (loading) return (
 
         {/* ── OVERVIEW TAB ─────────────────────────────────────────────────── */}
         {tab === "overview" && (
-          <div className="space-y-3.5 max-w-[1180px]">
+          <div className="flex flex-col gap-3">
             {/* ─────────────────────────────────────────────────────────────
-                SECTION 1 — Client & Project (full-width horizontal)
-                Identity + contact actions on one row. Send Portal Access was
-                intentionally removed from this page (portal/auth system is
-                unchanged elsewhere). Additional agents + notes appear inline
-                only when they exist. ───────────────────────────────────── */}
-            <div className="bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
-                <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="w-11 h-11 rounded-full flex items-center justify-center text-white font-bold flex-shrink-0" style={{ background: "#3486cf", fontSize: 15 }}>
-                    {(booking.clientName || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
+                SECTION 1 — Client & Project
+                Section header (title + Edit client / Add agent) · one contacts
+                row with the primary client and any additional agents side by
+                side, divided subtly and wrapping naturally · an optional project
+                note row. Send Portal Access stays removed; empty agents/notes
+                render nothing. ──────────────────────────────────────────── */}
+            {(() => {
+              const fmtPhone = (p) => {
+                const d = String(p || "").replace(/\D/g, "");
+                if (d.length === 10) return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
+                if (d.length === 11 && d[0] === "1") return `(${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7)}`;
+                return p;
+              };
+              const savedAgents = Array.isArray(booking.additionalClients) ? booking.additionalClients.filter((a) => a?.email) : [];
+              const Contact = ({ name, email, phone, role, accent }) => (
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="rounded-full flex items-center justify-center text-white font-semibold flex-shrink-0" style={{ width: 36, height: 36, fontSize: 13, background: accent }}>
+                    {(name || email || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
                   </div>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="font-semibold text-[#0F172A] [overflow-wrap:anywhere]" style={{ fontSize: 15 }}>{booking.clientName}</p>
-                      <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400">Client</span>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="font-semibold text-[#0F172A] truncate" style={{ fontSize: 13.5 }}>{name || email}</span>
+                      <span className="text-gray-400 flex-shrink-0" style={{ fontSize: 11 }}>{role}</span>
                     </div>
-                    <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap text-gray-500 mt-0.5" style={{ fontSize: 12.5 }}>
-                      {booking.clientEmail && <span className="[overflow-wrap:anywhere]">{booking.clientEmail}</span>}
-                      {booking.clientEmail && booking.clientPhone && <span className="text-gray-300" aria-hidden>·</span>}
-                      {booking.clientPhone && <span>{booking.clientPhone}</span>}
+                    <div className="flex items-center gap-x-1.5 flex-wrap text-gray-500" style={{ fontSize: 12 }}>
+                      {email && <a href={`mailto:${email}`} target="_blank" rel="noopener noreferrer" className="hover:text-[#3486cf] truncate [overflow-wrap:anywhere]">{email}</a>}
+                      {email && phone && <span className="text-gray-300" aria-hidden>·</span>}
+                      {phone && <a href={`tel:${phone}`} className="hover:text-[#3486cf] whitespace-nowrap">{fmtPhone(phone)}</a>}
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap sm:flex-shrink-0">
-                  {booking.clientEmail && (
-                    <a href={`mailto:${booking.clientEmail}`} target="_blank" rel="noopener noreferrer"
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold px-3.5 h-9 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
-                      <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
-                      Email
-                    </a>
+              );
+              return (
+                <div className={`bg-white border border-gray-200 rounded-[10px] ${productionOutstanding ? "order-3" : "order-2"}`}>
+                  <div className="flex items-center justify-between px-4 lg:px-[18px] py-2.5 border-b border-gray-100">
+                    <span style={{ fontSize: 14, fontWeight: 600, color: "#0F172A" }}>Client &amp; project</span>
+                    <div className="flex items-center gap-3.5">
+                      <Link href={`/dashboard/bookings/${id}/edit`} className="font-medium text-[#3486cf] hover:text-[#2a6dab] transition-colors" style={{ fontSize: 12 }}>Edit client</Link>
+                      <button onClick={() => setAgentsEditOpen(true)} className="font-medium text-[#3486cf] hover:text-[#2a6dab] transition-colors" style={{ fontSize: 12 }}>
+                        {savedAgents.length ? "Edit agents" : "+ Add agent"}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="px-4 lg:px-[18px] py-3.5">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+                      <Contact name={booking.clientName} email={booking.clientEmail} phone={booking.clientPhone} role="Client" accent="#3486cf" />
+                      {savedAgents.map((a, i) => (
+                        <div key={i} className="flex items-center gap-5">
+                          <div className="w-px self-stretch bg-gray-200" style={{ minHeight: 34 }} />
+                          <Contact name={a.name} email={a.email} phone={a.phone} role="Agent" accent="#7c93a8" />
+                        </div>
+                      ))}
+                    </div>
+                    <AdditionalAgentsEditor
+                      hideReadonly
+                      open={agentsEditOpen}
+                      onClose={() => setAgentsEditOpen(false)}
+                      value={booking.additionalClients}
+                      saving={saving}
+                      agents={agents}
+                      onSaveCustomer={saveCustomer}
+                      onSave={(clean) => patchBooking({ additionalClients: clean })}
+                    />
+                  </div>
+                  {booking.notes && (
+                    <div className="px-4 lg:px-[18px] py-2.5 border-t border-gray-100 flex items-start gap-2" style={{ fontSize: 12.5 }}>
+                      <span className="text-gray-400 font-medium flex-shrink-0">Project note:</span>
+                      <span className="text-[#4B5261] leading-relaxed [overflow-wrap:anywhere]">{booking.notes}</span>
+                      <Link href={`/dashboard/bookings/${id}/edit`} className="ml-auto flex-shrink-0 font-medium text-[#3486cf] hover:text-[#2a6dab]">Edit</Link>
+                    </div>
                   )}
-                  {booking.clientPhone && (
-                    <a href={`tel:${booking.clientPhone}`}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold px-3.5 h-9 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
-                      <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>
-                      Call
-                    </a>
-                  )}
-                  <Link href={`/dashboard/bookings/${id}/edit`}
-                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold px-3.5 h-9 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
-                    <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
-                    Edit client
-                  </Link>
                 </div>
-              </div>
-              <AdditionalAgentsEditor
-                value={booking.additionalClients}
-                saving={saving}
-                agents={agents}
-                onSaveCustomer={saveCustomer}
-                onSave={(clean) => patchBooking({ additionalClients: clean })}
-              />
-              {booking.notes && (
-                <div className="mt-3 flex items-start gap-2.5 px-3 py-2 rounded-[10px]" style={{ background: "#FAFAFA", borderLeft: "3px solid #C9A96E" }}>
-                  <span className="text-[10px] font-bold uppercase tracking-wide flex-shrink-0 mt-0.5" style={{ color: "#A8843F" }}>Note</span>
-                  <p className="text-[#4B5261] italic leading-relaxed [overflow-wrap:anywhere]" style={{ fontSize: 12.5 }}>"{booking.notes}"</p>
-                </div>
-              )}
-            </div>
+              );
+            })()}
 
             {/* ─────────────────────────────────────────────────────────────
                 SECTION 2 — Shoot Details & Team (full-width)
@@ -1765,9 +1918,16 @@ if (loading) return (
                 responsive row (3-col grid) on desktop. Compact action row
                 below. Appointments, weather, schedule-approval preserved.
                 ───────────────────────────────────────────────────────── */}
-            <div className="bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4">
+            <div className={`bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4 ${productionOutstanding ? "order-2" : "order-3"}`}>
               <div className="flex items-center justify-between mb-3">
                 <span className="text-[14px] font-bold text-[#0F172A]">Shoot Details &amp; Team</span>
+                {booking.status !== "cancelled" && (
+                  <button type="button"
+                    onClick={() => { setReschedApptIdx("add"); setReschedDate(""); setReschedTime(""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
+                    className="text-xs text-[#3486cf] font-semibold">
+                    {booking.shootDate ? "+ Add appointment" : "+ Set appointment"}
+                  </button>
+                )}
               </div>
               {/* Date | Photographer | QC — single row on desktop */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
@@ -1833,9 +1993,9 @@ if (loading) return (
                     </div>
                   ) : (
                     <div className="font-semibold text-[#0F172A] text-[14px] flex items-center gap-2">
-                      {booking.photographerName || <span className="text-gray-400 font-normal">Unassigned</span>}
+                      {photographerDisplay || <span className="text-gray-400 font-normal">Unassigned</span>}
                       <button type="button" onClick={() => setShowAssignPicker(true)} className="text-[11px] text-[#3486cf] font-semibold">
-                        {booking.photographerName ? "Reassign" : "Assign"}
+                        {photographerDisplay ? "Reassign" : "Assign"}
                       </button>
                     </div>
                   )}
@@ -1871,9 +2031,9 @@ if (loading) return (
                       </div>
                     ) : (
                       <div className="font-semibold text-[#0F172A] text-[14px] flex items-center gap-2">
-                        {booking.qcName || <span className="text-gray-400 font-normal">Unassigned</span>}
+                        {qcDisplay || <span className="text-gray-400 font-normal">Unassigned</span>}
                         <button type="button" onClick={() => setShowQcPicker(true)} className="text-[11px] text-[#3486cf] font-semibold">
-                          {booking.qcName ? "Reassign" : "Assign"}
+                          {qcDisplay ? "Reassign" : "Assign"}
                         </button>
                       </div>
                     )}
@@ -1925,11 +2085,6 @@ if (loading) return (
                       </span>
                     </div>
                   ))}
-                  <button type="button"
-                    onClick={() => { setReschedApptIdx("add"); setReschedDate(""); setReschedTime(""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
-                    className="w-full text-[12px] text-[#3486cf] border border-dashed border-[#3486cf]/30 px-3 py-2 rounded-lg hover:bg-[#3486cf]/5 transition-colors font-semibold">
-                    {booking.shootDate ? "+ Add appointment" : "+ Set appointment"}
-                  </button>
                 </div>
                 {/* Re-push every appointment to the photographer's Google Calendar. */}
                 {booking.photographerId && (booking.shootDate || booking.preferredDate) && (
@@ -2072,26 +2227,43 @@ if (loading) return (
                     </button>
                   </div>
                 ) : (
-                  <div className="pt-4 mt-2 border-t border-gray-100 flex flex-wrap gap-2.5">
-                    {/* Always available (this is how a postponed shoot gets a new date) */}
+                  <div className="pt-3.5 mt-2 border-t border-gray-100 flex flex-wrap items-center gap-2">
+                    {/* Reschedule — primary action (also how a postponed shoot gets a new date) */}
                     <button type="button"
                       onClick={() => { setReschedApptIdx(null); setReschedDate(booking.shootDate?.split?.("T")?.[0] || ""); setReschedTime(booking.shootTime || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
-                      className="inline-flex items-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-lg border border-[#3486cf]/30 text-[#3486cf] hover:bg-[#3486cf]/5 transition-colors">
-                      <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                      className="inline-flex items-center gap-2 text-[13px] font-semibold h-9 px-3.5 rounded-lg border border-[#3486cf]/30 text-[#3486cf] hover:bg-[#3486cf]/5 transition-colors">
+                      <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                       {booking.workflowStatus === "postponed" || !booking.shootDate ? "Set new date" : "Reschedule"}
                     </button>
-                    {booking.workflowStatus !== "postponed" && booking.shootDate && (
-                      <button type="button" onClick={postponeBooking}
-                        className="inline-flex items-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-lg border border-amber-300 text-amber-700 hover:bg-amber-50 transition-colors">
-                        <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
-                        Postpone
+                    {/* Secondary actions tucked behind More ▾ (no permanently visible red Cancel) */}
+                    <div className="relative">
+                      <button type="button" onClick={() => setShootMoreMenu((v) => !v)}
+                        className="inline-flex items-center gap-1.5 text-[13px] font-semibold h-9 px-3.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
+                        More
+                        <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
                       </button>
-                    )}
-                    <button type="button" onClick={cancelBooking}
-                      className="inline-flex items-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-50 transition-colors">
-                      <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-                      Cancel booking
-                    </button>
+                      {shootMoreMenu && (
+                        <>
+                          <div className="fixed inset-0 z-10" onClick={() => setShootMoreMenu(false)} />
+                          <div className="absolute left-0 mt-1 z-20 w-48 bg-white border border-gray-200 rounded-lg shadow-lg py-1">
+                            {booking.workflowStatus !== "postponed" && booking.shootDate && (
+                              <button type="button"
+                                onClick={() => { setShootMoreMenu(false); postponeBooking(); }}
+                                className="w-full flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-amber-700 hover:bg-amber-50 transition-colors text-left">
+                                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+                                Postpone shoot
+                              </button>
+                            )}
+                            <button type="button"
+                              onClick={() => { setShootMoreMenu(false); cancelBooking(); }}
+                              className="w-full flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-red-500 hover:bg-red-50 transition-colors text-left">
+                              <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                              Cancel booking
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -2104,7 +2276,7 @@ if (loading) return (
                 (editable Collected, status select, balance resync, fulfillment).
                 ───────────────────────────────────────────────────────── */}
             {(((booking.packageIds?.length > 0 || booking.packageId) || booking.serviceIds?.length > 0 || booking.addonIds?.length > 0 || booking.customLineItems?.length > 0) || canViewRevenue) && (
-              <div className="bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4">
+              <div className="bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4 order-4">
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-[14px] font-bold text-[#0F172A]">Services &amp; Payment</span>
                   {canViewRevenue && (
@@ -2112,161 +2284,151 @@ if (loading) return (
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-x-6 gap-y-4 items-start">
-                  {/* Services ordered */}
-                  <div className="min-w-0">
-                    {((booking.packageIds?.length > 0 || booking.packageId) || booking.serviceIds?.length > 0 || booking.addonIds?.length > 0 || booking.customLineItems?.length > 0) ? (() => {
-                      const allItems = [
-                        ...(catalog?.packages || []),
-                        ...(catalog?.services  || []),
-                        ...(catalog?.addons    || []),
-                      ];
-                      const nameOf = (id) => productNames[id] || allItems.find((x) => x.id === id)?.name || "Removed product";
-                      const pkgIds = booking.packageIds?.length > 0 ? booking.packageIds : (booking.packageId ? [booking.packageId] : []);
-                      return (
-                        <div className="flex flex-wrap gap-1.5">
-                          {pkgIds.map((pid) => (
-                            <span key={pid} className="inline-flex items-center gap-1.5 text-sm font-medium text-[#0F172A] bg-blue-50 border border-blue-100 rounded-lg px-2.5 py-1">
-                              <span className="text-[10px] font-bold uppercase tracking-wide text-blue-500">Pkg</span>{nameOf(pid)}
-                            </span>
-                          ))}
-                          {booking.serviceIds?.map((s) => (
-                            <span key={s} className="inline-flex items-center gap-1.5 text-sm text-[#0F172A] bg-purple-50 border border-purple-100 rounded-lg px-2.5 py-1">
-                              <span className="text-[10px] font-bold uppercase tracking-wide text-purple-500">Svc</span>{nameOf(s)}
-                            </span>
-                          ))}
-                          {booking.addonIds?.map((a) => (
-                            <span key={a} className="inline-flex items-center gap-1.5 text-sm text-[#0F172A] bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1">
-                              <span className="text-[10px] font-bold uppercase tracking-wide text-amber-500">Add</span>{nameOf(a)}
-                            </span>
-                          ))}
-                          {booking.customLineItems?.map((l, i) => (
-                            <span key={i} className="inline-flex items-center gap-1.5 text-sm text-[#0F172A] bg-gray-100 border border-gray-200 rounded-lg px-2.5 py-1">
-                              <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400">Custom</span>{l.label}{canViewRevenue && <span className="font-medium text-[#3486cf]">${l.price}</span>}
-                            </span>
-                          ))}
-                        </div>
-                      );
-                    })() : (
-                      <p className="text-sm text-gray-400">No services recorded on this booking.</p>
-                    )}
-                  </div>
-
-                  {/* Payment summary — revenue-gated */}
-                  {canViewRevenue && (
-                    <div className="lg:border-l lg:border-gray-100 lg:pl-6">
-                      <div className="space-y-0">
-                        <div className="flex items-baseline justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
-                          <span style={{ fontSize: 12.5, color: "#6B7280" }}>Order total</span>
-                          <span style={{ fontSize: 13, fontWeight: 600, color: "#0F172A" }}>{formatCurrency(bookingTotal, currency, locale)}</span>
-                        </div>
-                        {promoDiscount > 0 && (
-                          <div className="flex items-baseline justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
-                            <span style={{ fontSize: 12.5, color: "#6B7280" }}>Discount{booking.promoCode ? ` (${booking.promoCode})` : ""}</span>
-                            <span style={{ fontSize: 13, fontWeight: 600, color: "#059669" }}>−{formatCurrency(promoDiscount, currency, locale)}</span>
-                          </div>
-                        )}
-                        {/* Collected — editable single source of truth for the balance */}
-                        <div className="flex items-center justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
-                          <span style={{ fontSize: 12.5, color: "#6B7280" }}>Collected</span>
-                          {editingCollected ? (
-                            <span className="flex items-center gap-1">
-                              <span style={{ fontSize: 12, color: "#9CA3AF" }}>{currency === "USD" ? "$" : ""}</span>
-                              <input type="number" min="0" step="0.01" value={collectedDraft} autoFocus
-                                onChange={(e) => setCollectedDraft(e.target.value)}
-                                className="input-field text-xs" style={{ width: 80, height: 26 }} />
-                              <button onClick={async () => { await setCollectedAmount(collectedDraft); setEditingCollected(false); }}
-                                className="text-[11px] font-semibold text-white bg-[#3486cf] rounded px-2 py-1">Save</button>
-                              <button onClick={() => setEditingCollected(false)} className="text-[11px] text-gray-400">✕</button>
-                            </span>
-                          ) : (
-                            <button onClick={() => { setCollectedDraft(String(amountCollected || "")); setEditingCollected(true); }}
-                              className="flex items-center gap-1" style={{ fontSize: 13, fontWeight: 600, color: "#059669" }}>
-                              {formatCurrency(amountCollected, currency, locale)}
-                              <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
-                            </button>
-                          )}
-                        </div>
-                        <div className="flex items-baseline justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
-                          <span style={{ fontSize: 12.5, color: "#6B7280" }}>Balance</span>
-                          <span style={{ fontSize: 13, fontWeight: 600, color: accurateBalance <= 0 ? "#059669" : "#D97706" }}>
-                            {accurateBalance <= 0 ? "Paid" : formatCurrency(accurateBalance, currency, locale)}
-                          </span>
-                        </div>
-                        {booking.tipAmount > 0 && (
-                          <div className="flex items-baseline justify-between py-1.5 border-b" style={{ borderColor: "#F4F0E3" }}>
-                            <span style={{ fontSize: 12.5, color: "#6B7280" }}>Tip</span>
-                            <span style={{ fontSize: 13, fontWeight: 600, color: "#059669" }}>+{formatCurrency(booking.tipAmount, currency, locale)}</span>
-                          </div>
-                        )}
-                        {/* Payment status — quick control (drives collected amount) */}
-                        <div className="flex items-center justify-between py-1.5">
-                          <span style={{ fontSize: 12.5, color: "#6B7280" }}>Payment status</span>
-                          <select
-                            value={booking.paidInFull || booking.balancePaid ? "paid_full" : booking.depositPaid ? "deposit_paid" : "unpaid"}
-                            disabled={userRole === "manager"}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              // Drive everything off the collected amount so the balance
-                              // stays accurate and consistent with the Collected field.
-                              if (v === "paid_full")         setCollectedAmount(bookingTotal);
-                              else if (v === "deposit_paid") setCollectedAmount(amountCollected > 0 ? amountCollected : (Number(booking.depositAmount) || 0));
-                              else                           setCollectedAmount(0);
-                            }}
-                            className="input-field text-xs disabled:opacity-50 disabled:cursor-not-allowed" style={{ width: "auto", minWidth: 140, height: 28 }}>
-                            <option value="unpaid">○ Unpaid</option>
-                            <option value="deposit_paid">◑ Deposit Paid</option>
-                            <option value="paid_full">✓ Paid in Full</option>
-                          </select>
-                        </div>
-                      </div>
-                      {/* Stored balance drifted from the real one — the client would be
-                          charged the wrong amount. Offer a one-click resync. */}
-                      {balanceMismatch && (
-                        <div className="mt-3 p-2.5 rounded-[10px]" style={{ background: "#FEF2F2", border: "1px solid #FECACA" }}>
-                          <p className="font-bold" style={{ fontSize: 12, color: "#B91C1C" }}>Balance needs updating</p>
-                          <p style={{ fontSize: 11, color: "#B91C1C", marginTop: 2 }}>
-                            The client is currently set to owe {formatCurrency(storedBalance, currency, locale)}, but after payments collected the real balance is {formatCurrency(accurateBalance, currency, locale)}. Update it so they&apos;re charged the correct amount.
-                          </p>
-                          <button onClick={recalcBalance} disabled={saving}
-                            className="mt-2 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors disabled:opacity-50">
-                            {saving ? "Updating…" : `Update balance to ${formatCurrency(accurateBalance, currency, locale)}`}
-                          </button>
-                        </div>
-                      )}
-                      {balanceDue && !balanceMismatch && booking.remainingBalance > 0 && (
-                        <div className="mt-3 p-2.5 rounded-[10px]" style={{ background: "#FEF3C7", border: "1px solid #FCD34D" }}>
-                          <p className="font-bold" style={{ fontSize: 12, color: "#92400E" }}>Balance outstanding</p>
-                          <p style={{ fontSize: 11, color: "#92400E", marginTop: 2 }}>Collected automatically on delivery</p>
-                        </div>
-                      )}
+                {/* Services ordered — full-width chips */}
+                {((booking.packageIds?.length > 0 || booking.packageId) || booking.serviceIds?.length > 0 || booking.addonIds?.length > 0 || booking.customLineItems?.length > 0) ? (() => {
+                  const allItems = [
+                    ...(catalog?.packages || []),
+                    ...(catalog?.services  || []),
+                    ...(catalog?.addons    || []),
+                  ];
+                  const nameOf = (id) => productNames[id] || allItems.find((x) => x.id === id)?.name || "Removed product";
+                  const pkgIds = booking.packageIds?.length > 0 ? booking.packageIds : (booking.packageId ? [booking.packageId] : []);
+                  return (
+                    <div className="flex flex-wrap gap-1.5">
+                      {pkgIds.map((pid) => (
+                        <span key={pid} className="inline-flex items-center text-[13px] font-medium text-[#0F172A] bg-blue-50 border border-blue-100 rounded-lg px-2.5 py-1">
+                          {nameOf(pid)}
+                        </span>
+                      ))}
+                      {booking.serviceIds?.map((s) => (
+                        <span key={s} className="inline-flex items-center text-[13px] text-[#0F172A] bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1">
+                          {nameOf(s)}
+                        </span>
+                      ))}
+                      {booking.addonIds?.map((a) => (
+                        <span key={a} className="inline-flex items-center text-[13px] text-[#0F172A] bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1">
+                          {nameOf(a)}
+                        </span>
+                      ))}
+                      {booking.customLineItems?.map((l, i) => (
+                        <span key={i} className="inline-flex items-center gap-1.5 text-[13px] text-[#0F172A] bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1">
+                          {l.label}{canViewRevenue && <span className="font-medium text-[#3486cf]">${l.price}</span>}
+                        </span>
+                      ))}
                     </div>
+                  );
+                })() : (
+                  <p className="text-sm text-gray-400">No services recorded on this booking.</p>
+                )}
+
+                {/* Financial + fulfillment summary — full-width horizontal row */}
+                <div className="mt-3.5 pt-3.5 border-t border-gray-100 flex flex-wrap items-end gap-x-6 gap-y-3">
+                  {canViewRevenue && (
+                    <>
+                      <div className="flex flex-col">
+                        <span style={{ fontSize: 12, color: "#6B7280" }}>Order total</span>
+                        <span className="mt-0.5" style={{ fontSize: 14, fontWeight: 600, color: "#0F172A" }}>{formatCurrency(bookingTotal, currency, locale)}</span>
+                      </div>
+                      {promoDiscount > 0 && (
+                        <div className="flex flex-col pl-6 border-l border-gray-200">
+                          <span style={{ fontSize: 12, color: "#6B7280" }}>Discount{booking.promoCode ? ` (${booking.promoCode})` : ""}</span>
+                          <span className="mt-0.5" style={{ fontSize: 14, fontWeight: 600, color: "#059669" }}>−{formatCurrency(promoDiscount, currency, locale)}</span>
+                        </div>
+                      )}
+                      {/* Collected — editable single source of truth for the balance */}
+                      <div className="flex flex-col pl-6 border-l border-gray-200">
+                        <span style={{ fontSize: 12, color: "#6B7280" }}>Collected</span>
+                        {editingCollected ? (
+                          <span className="flex items-center gap-1 mt-0.5">
+                            <span style={{ fontSize: 12, color: "#9CA3AF" }}>{currency === "USD" ? "$" : ""}</span>
+                            <input type="number" min="0" step="0.01" value={collectedDraft} autoFocus
+                              onChange={(e) => setCollectedDraft(e.target.value)}
+                              className="input-field text-xs" style={{ width: 80, height: 26 }} />
+                            <button onClick={async () => { await setCollectedAmount(collectedDraft); setEditingCollected(false); }}
+                              className="text-[11px] font-semibold text-white bg-[#3486cf] rounded px-2 py-1">Save</button>
+                            <button onClick={() => setEditingCollected(false)} className="text-[11px] text-gray-400">✕</button>
+                          </span>
+                        ) : (
+                          <button onClick={() => { setCollectedDraft(String(amountCollected || "")); setEditingCollected(true); }}
+                            className="flex items-center gap-1 mt-0.5" style={{ fontSize: 14, fontWeight: 600, color: "#059669" }}>
+                            {formatCurrency(amountCollected, currency, locale)}
+                            <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-col pl-6 border-l border-gray-200">
+                        <span style={{ fontSize: 12, color: "#6B7280" }}>Balance</span>
+                        <span className="mt-0.5" style={{ fontSize: 14, fontWeight: 600, color: accurateBalance <= 0 ? "#059669" : "#D97706" }}>
+                          {accurateBalance <= 0 ? "Paid" : formatCurrency(accurateBalance, currency, locale)}
+                        </span>
+                      </div>
+                      {booking.tipAmount > 0 && (
+                        <div className="flex flex-col pl-6 border-l border-gray-200">
+                          <span style={{ fontSize: 12, color: "#6B7280" }}>Tip</span>
+                          <span className="mt-0.5" style={{ fontSize: 14, fontWeight: 600, color: "#059669" }}>+{formatCurrency(booking.tipAmount, currency, locale)}</span>
+                        </div>
+                      )}
+                      {/* Payment status — quick control (drives collected amount) */}
+                      <div className="flex flex-col pl-6 border-l border-gray-200">
+                        <span style={{ fontSize: 12, color: "#6B7280" }}>Payment status</span>
+                        <select
+                          value={booking.paidInFull || booking.balancePaid ? "paid_full" : booking.depositPaid ? "deposit_paid" : "unpaid"}
+                          disabled={userRole === "manager"}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            // Drive everything off the collected amount so the balance
+                            // stays accurate and consistent with the Collected field.
+                            if (v === "paid_full")         setCollectedAmount(bookingTotal);
+                            else if (v === "deposit_paid") setCollectedAmount(amountCollected > 0 ? amountCollected : (Number(booking.depositAmount) || 0));
+                            else                           setCollectedAmount(0);
+                          }}
+                          className="input-field text-xs disabled:opacity-50 disabled:cursor-not-allowed mt-0.5" style={{ width: "auto", minWidth: 140, height: 28 }}>
+                          <option value="unpaid">○ Unpaid</option>
+                          <option value="deposit_paid">◑ Deposit Paid</option>
+                          <option value="paid_full">✓ Paid in Full</option>
+                        </select>
+                      </div>
+                    </>
                   )}
+                  {/* Fulfillment — studio's final say on order completion (always available) */}
+                  <div className={`flex flex-col ${canViewRevenue ? "pl-6 border-l border-gray-200" : ""}`}>
+                    <span style={{ fontSize: 12, color: "#6B7280" }}>Fulfillment</span>
+                    <div className="flex rounded-lg border border-gray-200 overflow-hidden text-xs mt-0.5" style={{ height: 28 }}>
+                      <button onClick={() => setFulfilled(false)} disabled={markingFulfilled}
+                        className={`px-2.5 font-medium transition-colors disabled:opacity-60 ${
+                          wfStatus === "fulfilled" ? "bg-white text-gray-500 hover:bg-gray-50" : "bg-gray-100 text-gray-700"
+                        }`}>
+                        In progress
+                      </button>
+                      <button onClick={() => setFulfilled(true)} disabled={markingFulfilled}
+                        className={`px-2.5 font-medium transition-colors disabled:opacity-60 ${
+                          wfStatus === "fulfilled" ? "bg-emerald-500 text-white" : "bg-white text-gray-500 hover:bg-gray-50"
+                        }`}>
+                        Fulfilled
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Fulfillment — summary row (studio's final say on order completion) */}
-                <div className="flex items-center justify-between gap-2 mt-4 pt-3 border-t border-gray-100">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-gray-500">Fulfillment</span>
-                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${wfStatus === "fulfilled" ? "bg-emerald-50 text-emerald-600" : "bg-gray-100 text-gray-500"}`}>
-                      {wfStatus === "fulfilled" ? "Fulfilled" : "In progress"}
-                    </span>
-                  </div>
-                  <div className="flex rounded-lg border border-gray-200 overflow-hidden text-xs">
-                    <button onClick={() => setFulfilled(false)} disabled={markingFulfilled}
-                      className={`px-2.5 py-1 font-medium transition-colors disabled:opacity-60 ${
-                        wfStatus === "fulfilled" ? "bg-white text-gray-500 hover:bg-gray-50" : "bg-gray-100 text-gray-700"
-                      }`}>
-                      In progress
-                    </button>
-                    <button onClick={() => setFulfilled(true)} disabled={markingFulfilled}
-                      className={`px-2.5 py-1 font-medium transition-colors disabled:opacity-60 ${
-                        wfStatus === "fulfilled" ? "bg-emerald-500 text-white" : "bg-white text-gray-500 hover:bg-gray-50"
-                      }`}>
-                      Fulfilled
+                {/* Balance warnings — full width, revenue-gated */}
+                {canViewRevenue && balanceMismatch && (
+                  <div className="mt-3 p-2.5 rounded-[10px]" style={{ background: "#FEF2F2", border: "1px solid #FECACA" }}>
+                    <p className="font-bold" style={{ fontSize: 12, color: "#B91C1C" }}>Balance needs updating</p>
+                    <p style={{ fontSize: 11, color: "#B91C1C", marginTop: 2 }}>
+                      The client is currently set to owe {formatCurrency(storedBalance, currency, locale)}, but after payments collected the real balance is {formatCurrency(accurateBalance, currency, locale)}. Update it so they&apos;re charged the correct amount.
+                    </p>
+                    <button onClick={recalcBalance} disabled={saving}
+                      className="mt-2 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#B91C1C] text-white hover:bg-[#991B1B] transition-colors disabled:opacity-50">
+                      {saving ? "Updating…" : `Update balance to ${formatCurrency(accurateBalance, currency, locale)}`}
                     </button>
                   </div>
-                </div>
+                )}
+                {canViewRevenue && balanceDue && !balanceMismatch && booking.remainingBalance > 0 && (
+                  <div className="mt-3 p-2.5 rounded-[10px]" style={{ background: "#FEF3C7", border: "1px solid #FCD34D" }}>
+                    <p className="font-bold" style={{ fontSize: 12, color: "#92400E" }}>Balance outstanding</p>
+                    <p style={{ fontSize: 11, color: "#92400E", marginTop: 2 }}>Collected automatically on delivery</p>
+                  </div>
+                )}
               </div>
             )}
 
@@ -2284,7 +2446,7 @@ if (loading) return (
                 { v: totalAssets,                           l: "Total Assets", strong: true },
               ];
               return (
-                <div className="bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4">
+                <div className="bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4 order-5">
                   <div className="flex items-center justify-between mb-3">
                     <span className="text-[14px] font-bold text-[#0F172A]">Media &amp; Deliverables</span>
                     <button onClick={() => setTab("gallery")} className="text-xs text-[#3486cf] font-semibold">View gallery →</button>
@@ -2299,21 +2461,12 @@ if (loading) return (
                         </div>
                       ))}
                     </div>
-                    {/* Delivery status + actions */}
-                    <div className="flex items-center gap-2 flex-wrap lg:flex-nowrap lg:flex-shrink-0">
+                    {/* Delivery status — compact badge (View Gallery / Upload Media live in the page header) */}
+                    <div className="flex items-center lg:flex-shrink-0">
                       <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg ${gallery?.delivered ? "bg-green-50 text-green-700 border border-green-200" : gallery?.unlocked ? "bg-blue-50 text-blue-700 border border-blue-200" : "bg-amber-50 text-amber-700 border border-amber-200"}`}>
                         <span className={`w-2 h-2 rounded-full flex-shrink-0 ${gallery?.delivered ? "bg-green-500" : gallery?.unlocked ? "bg-blue-500" : "bg-amber-400"}`} />
                         {gallery?.delivered ? "Delivered" : gallery?.unlocked ? "Unlocked for preview" : "Not yet delivered"}
                       </span>
-                      {gallery?.accessToken && tenantSlug ? (
-                        <a href={`/${tenantSlug}/gallery/${gallery.accessToken}`} target="_blank" rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center text-[13px] font-semibold px-3.5 h-9 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">View Gallery</a>
-                      ) : (
-                        <button onClick={() => setTab("gallery")}
-                          className="inline-flex items-center justify-center text-[13px] font-semibold px-3.5 h-9 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">View Gallery</button>
-                      )}
-                      <button onClick={openGalleryEditor}
-                        className="inline-flex items-center justify-center text-[13px] font-semibold px-3.5 h-9 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">Upload Media</button>
                     </div>
                   </div>
                 </div>
@@ -2327,7 +2480,7 @@ if (loading) return (
                 checklist plus a prominent deliver action.
                 ───────────────────────────────────────────────────────── */}
             {!isDelivered && (
-              <div className="rounded-[12px] border px-4 py-3.5 lg:px-5 lg:py-4" style={{ background: "linear-gradient(160deg,#fff,#EEF4FA)", borderColor: "#DAE6F4" }}>
+              <div className="rounded-[12px] border px-4 py-3.5 lg:px-5 lg:py-4 order-1" style={{ background: "linear-gradient(160deg,#fff,#EEF4FA)", borderColor: "#DAE6F4" }}>
                 <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-5">
                   <div className="flex items-center gap-3 flex-1 min-w-0">
                     <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: `conic-gradient(#3486cf ${readinessPct}%,#E3EAF2 0)` }}>
