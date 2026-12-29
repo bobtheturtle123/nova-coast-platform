@@ -2332,12 +2332,15 @@ if (loading) return (
                       <button type="button" onClick={() => setShootMoreMenu((v) => !v)}
                         className="inline-flex items-center gap-1.5 text-[13px] font-semibold h-9 px-3.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors bg-white">
                         More
-                        <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+                        <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5" className={`transition-transform ${shootMoreMenu ? "rotate-180" : ""}`}><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
                       </button>
                       {shootMoreMenu && (
                         <>
                           <div className="fixed inset-0 z-10" onClick={() => setShootMoreMenu(false)} />
-                          <div className="absolute left-0 mt-1 z-20 bg-white border border-gray-200 rounded-lg shadow-lg py-1" style={{ width: "max-content", minWidth: "190px", maxWidth: "min(calc(100vw - 32px), 280px)" }}>
+                          {/* Opens upward: the card clips overflow for its rounded
+                              corners, and this button sits at the card's bottom edge,
+                              so a downward menu would be cut off. */}
+                          <div className="absolute left-0 bottom-full mb-1 z-20 bg-white border border-gray-200 rounded-lg shadow-lg py-1" style={{ width: "max-content", minWidth: "190px", maxWidth: "min(calc(100vw - 32px), 280px)" }}>
                             {booking.workflowStatus !== "postponed" && booking.shootDate && (
                               <button type="button"
                                 onClick={() => { setShootMoreMenu(false); postponeBooking(); }}
