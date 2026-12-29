@@ -567,6 +567,17 @@ export default function ListingDetailPage() {
   // Shoot & Team "More" dropdown (holds Postpone / Cancel booking).
   const [shootMoreMenu,  setShootMoreMenu]  = useState(false);
 
+  // Close the header overflow + shoot "More" dropdowns on Escape (outside-click
+  // is already handled by each menu's own overlay). Layout-only, no data impact.
+  useEffect(() => {
+    if (!headerMenu && !shootMoreMenu) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") { setHeaderMenu(false); setShootMoreMenu(false); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [headerMenu, shootMoreMenu]);
+
   // Marketing tab state
   const [analytics,        setAnalytics]        = useState(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
@@ -1620,17 +1631,17 @@ if (loading) return (
                   {headerMenu && (
                     <>
                       <div className="fixed inset-0 z-20" onClick={() => setHeaderMenu(false)} />
-                      <div className="absolute right-0 top-[calc(100%+6px)] z-30 w-52 bg-white border border-gray-200 rounded-xl shadow-lg p-1.5" role="menu">
+                      <div className="absolute right-0 top-[calc(100%+6px)] z-30 bg-white border border-gray-200 rounded-xl shadow-lg p-1.5" role="menu" style={{ width: "max-content", minWidth: "210px", maxWidth: "min(calc(100vw - 32px), 320px)" }}>
                         {booking.clientEmail && (
                           <a href={`mailto:${booking.clientEmail}`} target="_blank" rel="noopener noreferrer" onClick={() => setHeaderMenu(false)}
-                            className="flex items-center gap-2.5 w-full text-left px-3 py-2 rounded-lg text-[13px] text-[#0F172A] hover:bg-gray-50" role="menuitem">
+                            className="flex items-center gap-2.5 w-full text-left whitespace-nowrap px-3 py-2 rounded-lg text-[13px] text-[#0F172A] hover:bg-gray-50" role="menuitem">
                             <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
                             Email client
                           </a>
                         )}
                         {propSite.published && tenantSlug && (
                           <a href={`/${tenantSlug}/property/${id}`} target="_blank" rel="noopener noreferrer" onClick={() => setHeaderMenu(false)}
-                            className="flex items-center gap-2.5 w-full text-left px-3 py-2 rounded-lg text-[13px] text-[#0F172A] hover:bg-gray-50" role="menuitem">
+                            className="flex items-center gap-2.5 w-full text-left whitespace-nowrap px-3 py-2 rounded-lg text-[13px] text-[#0F172A] hover:bg-gray-50" role="menuitem">
                             <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
                             View property site
                           </a>
@@ -2245,18 +2256,18 @@ if (loading) return (
                       {shootMoreMenu && (
                         <>
                           <div className="fixed inset-0 z-10" onClick={() => setShootMoreMenu(false)} />
-                          <div className="absolute left-0 mt-1 z-20 w-48 bg-white border border-gray-200 rounded-lg shadow-lg py-1">
+                          <div className="absolute left-0 mt-1 z-20 bg-white border border-gray-200 rounded-lg shadow-lg py-1" style={{ width: "max-content", minWidth: "190px", maxWidth: "min(calc(100vw - 32px), 280px)" }}>
                             {booking.workflowStatus !== "postponed" && booking.shootDate && (
                               <button type="button"
                                 onClick={() => { setShootMoreMenu(false); postponeBooking(); }}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-amber-700 hover:bg-amber-50 transition-colors text-left">
+                                className="w-full flex items-center gap-2 whitespace-nowrap px-3 py-2 text-[13px] font-medium text-amber-700 hover:bg-amber-50 transition-colors text-left">
                                 <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
                                 Postpone shoot
                               </button>
                             )}
                             <button type="button"
                               onClick={() => { setShootMoreMenu(false); cancelBooking(); }}
-                              className="w-full flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-red-500 hover:bg-red-50 transition-colors text-left">
+                              className="w-full flex items-center gap-2 whitespace-nowrap px-3 py-2 text-[13px] font-medium text-red-500 hover:bg-red-50 transition-colors text-left">
                               <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
                               Cancel booking
                             </button>
