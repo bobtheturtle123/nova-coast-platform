@@ -17,6 +17,82 @@ import BrochureImagePicker from "@/components/brochure/BrochureImagePicker";
 import { galleryCoverUrl } from "@/lib/galleryCover";
 import { collectedCentsFromActivity } from "@/lib/collectedFromLedger";
 
+// ─── Listing Overview design system ──────────────────────────────────────────
+// A single, consistent visual language for the Overview tab: shared card frame,
+// tinted section header (icon + title + right-aligned actions), and a typography
+// scale. Centralising these keeps every section reading as one interface.
+const OV = {
+  pageBg:        "#F1F4F8",
+  cardBg:        "#FFFFFF",
+  headerBg:      "#F7F9FC",
+  cardBorder:    "#DDE3EB",
+  divider:       "#E2E8F0",
+  text:          "#172033", // primary
+  textSecondary: "#526176",
+  textMuted:     "#64748B",
+  blue:          "#3486cf", // KyoriaOS brand blue
+  green:         "#07835C",
+};
+
+// 18px Lucide-style outline icons, rendered in brand blue for section headers.
+function SectionIcon({ name, color = OV.blue, size = 18 }) {
+  const paths = {
+    users: (
+      <>
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </>
+    ),
+    calendar: (
+      <>
+        <rect width="18" height="18" x="3" y="4" rx="2" />
+        <path d="M16 2v4M8 2v4M3 10h18" />
+      </>
+    ),
+    creditCard: (
+      <>
+        <rect width="20" height="14" x="2" y="5" rx="2" />
+        <path d="M2 10h20" />
+      </>
+    ),
+    images: (
+      <>
+        <rect width="18" height="18" x="3" y="3" rx="2" />
+        <circle cx="9" cy="9" r="2" />
+        <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+      </>
+    ),
+  };
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
+      {paths[name]}
+    </svg>
+  );
+}
+
+// Consistent ~48px tinted section header used by every Overview card.
+function OvHeader({ icon, title, children }) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-5 border-b"
+      style={{ minHeight: 48, background: OV.headerBg, borderColor: OV.cardBorder }}>
+      <div className="flex items-center gap-2.5 min-w-0">
+        <SectionIcon name={icon} />
+        <span className="truncate" style={{ fontSize: 16, fontWeight: 600, color: OV.text }}>{title}</span>
+      </div>
+      {children && <div className="flex items-center gap-4 flex-shrink-0">{children}</div>}
+    </div>
+  );
+}
+
+// Shared styles for small field labels (sentence case, readable secondary tone)
+// and header action links.
+const ovLabel = { fontSize: 13, fontWeight: 500, color: OV.textSecondary, letterSpacing: "0.005em" };
+const ovValue = { fontSize: 15, fontWeight: 600, color: OV.text };
+const ovAction = { fontSize: 13, fontWeight: 500, color: OV.blue };
+
 // ─── Agent Image Field (upload file OR paste URL) ────────────────────────────
 function AgentImageField({ label, value, onChange, folder, placeholder, hint, preview }) {
   const [mode,       setMode]       = useState("url");   // "url" | "upload"
@@ -1526,7 +1602,7 @@ if (loading) return (
   const wfPct = Math.round((wfDoneCount / STEPS.length) * 100);
 
   return (
-    <div className="min-h-screen" style={{ background: "#F7F8FA" }}>
+    <div className="min-h-screen" style={{ background: OV.pageBg }}>
       {/* Breadcrumb / Back to Listings */}
       <div className="flex items-center gap-2 px-4 sm:px-7 pt-4 pb-0" style={{ fontSize: 13, color: "#9CA3AF" }}>
         <Link href="/dashboard/listings" className="inline-flex items-center gap-1 hover:text-[#3486cf] transition-colors font-medium">
@@ -1583,8 +1659,8 @@ if (loading) return (
               {/* Identity */}
               <div className="min-w-0">
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <h1 className="font-semibold text-[#0F172A] [overflow-wrap:anywhere]" style={{ fontSize: 25, letterSpacing: "-0.4px", lineHeight: 1.2 }}>{streetAddress}</h1>
-                  <WorkflowStatusBadge status={wfStatus} size="xs" />
+                  <h1 className="[overflow-wrap:anywhere]" style={{ fontSize: 26, fontWeight: 700, color: OV.text, letterSpacing: "-0.4px", lineHeight: 1.2 }}>{streetAddress}</h1>
+                  <WorkflowStatusBadge status={wfStatus} size="md" />
                   {balanceDue && booking.remainingBalance > 0 && (
                     <span className="font-semibold rounded-full text-amber-700 bg-amber-50 border border-amber-200" style={{ fontSize: 11, padding: "3px 10px" }}>
                       Balance {formatCurrency(booking.remainingBalance, currency, locale)}
@@ -1846,7 +1922,7 @@ if (loading) return (
 
         {/* ── OVERVIEW TAB ─────────────────────────────────────────────────── */}
         {tab === "overview" && (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-4">
             {/* ─────────────────────────────────────────────────────────────
                 SECTION 1 — Client & Project
                 Section header (title + Edit client / Add agent) · one contacts
@@ -1864,40 +1940,36 @@ if (loading) return (
               const savedAgents = Array.isArray(booking.additionalClients) ? booking.additionalClients.filter((a) => a?.email) : [];
               const Contact = ({ name, email, phone, role, accent }) => (
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="rounded-full flex items-center justify-center text-white font-semibold flex-shrink-0" style={{ width: 36, height: 36, fontSize: 13, background: accent }}>
+                  <div className="rounded-full flex items-center justify-center text-white font-semibold flex-shrink-0" style={{ width: 40, height: 40, fontSize: 14, background: accent }}>
                     {(name || email || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
                   </div>
                   <div className="min-w-0">
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="font-semibold text-[#0F172A] truncate" style={{ fontSize: 13.5 }}>{name || email}</span>
-                      <span className="text-gray-400 flex-shrink-0" style={{ fontSize: 11 }}>{role}</span>
-                    </div>
-                    <div className="flex items-center gap-x-1.5 flex-wrap text-gray-500" style={{ fontSize: 12 }}>
+                    <div style={{ ...ovLabel, marginBottom: 1 }}>{role}</div>
+                    <div className="truncate" style={ovValue}>{name || email}</div>
+                    <div className="flex items-center gap-x-2 flex-wrap mt-0.5" style={{ fontSize: 13, color: OV.textSecondary }}>
                       {email && <a href={`mailto:${email}`} target="_blank" rel="noopener noreferrer" className="hover:text-[#3486cf] truncate [overflow-wrap:anywhere]">{email}</a>}
-                      {email && phone && <span className="text-gray-300" aria-hidden>·</span>}
+                      {email && phone && <span style={{ color: OV.divider }} aria-hidden>·</span>}
                       {phone && <a href={`tel:${phone}`} className="hover:text-[#3486cf] whitespace-nowrap">{fmtPhone(phone)}</a>}
                     </div>
                   </div>
                 </div>
               );
               return (
-                <div className={`bg-white border border-gray-200 rounded-[10px] ${productionOutstanding ? "order-3" : "order-2"}`}>
-                  <div className="flex items-center justify-between px-4 lg:px-[18px] py-2.5 border-b border-gray-100">
-                    <span style={{ fontSize: 14, fontWeight: 600, color: "#0F172A" }}>Client &amp; project</span>
-                    <div className="flex items-center gap-3.5">
-                      <Link href={`/dashboard/bookings/${id}/edit`} className="font-medium text-[#3486cf] hover:text-[#2a6dab] transition-colors" style={{ fontSize: 12 }}>Edit client</Link>
-                      <button onClick={() => setAgentsEditOpen(true)} className="font-medium text-[#3486cf] hover:text-[#2a6dab] transition-colors" style={{ fontSize: 12 }}>
-                        {savedAgents.length ? "Edit agents" : "+ Add agent"}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="px-4 lg:px-[18px] py-3.5">
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                      <Contact name={booking.clientName} email={booking.clientEmail} phone={booking.clientPhone} role="Client" accent="#3486cf" />
+                <div className={`rounded-[12px] border overflow-hidden ${productionOutstanding ? "order-3" : "order-2"}`}
+                  style={{ background: OV.cardBg, borderColor: OV.cardBorder }}>
+                  <OvHeader icon="users" title="Client & project">
+                    <Link href={`/dashboard/bookings/${id}/edit`} className="hover:opacity-70 transition-opacity" style={ovAction}>Edit client</Link>
+                    <button onClick={() => setAgentsEditOpen(true)} className="hover:opacity-70 transition-opacity" style={ovAction}>
+                      {savedAgents.length ? "Edit agents" : "+ Add agent"}
+                    </button>
+                  </OvHeader>
+                  <div className="px-5 py-4">
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
+                      <Contact name={booking.clientName} email={booking.clientEmail} phone={booking.clientPhone} role="Primary client" accent="#3486cf" />
                       {savedAgents.map((a, i) => (
-                        <div key={i} className="flex items-center gap-5">
-                          <div className="w-px self-stretch bg-gray-200" style={{ minHeight: 34 }} />
-                          <Contact name={a.name} email={a.email} phone={a.phone} role="Agent" accent="#7c93a8" />
+                        <div key={i} className="flex items-center gap-6">
+                          <div className="w-px self-stretch" style={{ minHeight: 42, background: OV.divider }} />
+                          <Contact name={a.name} email={a.email} phone={a.phone} role="Additional agent" accent="#7c93a8" />
                         </div>
                       ))}
                     </div>
@@ -1913,10 +1985,10 @@ if (loading) return (
                     />
                   </div>
                   {booking.notes && (
-                    <div className="px-4 lg:px-[18px] py-2.5 border-t border-gray-100 flex items-start gap-2" style={{ fontSize: 12.5 }}>
-                      <span className="text-gray-400 font-medium flex-shrink-0">Project note:</span>
-                      <span className="text-[#4B5261] leading-relaxed [overflow-wrap:anywhere]">{booking.notes}</span>
-                      <Link href={`/dashboard/bookings/${id}/edit`} className="ml-auto flex-shrink-0 font-medium text-[#3486cf] hover:text-[#2a6dab]">Edit</Link>
+                    <div className="px-5 py-3 border-t flex items-start gap-2.5" style={{ borderColor: OV.divider, background: OV.headerBg }}>
+                      <span className="flex-shrink-0" style={{ ...ovLabel }}>Project note</span>
+                      <span className="leading-relaxed [overflow-wrap:anywhere]" style={{ fontSize: 13, color: OV.text }}>{booking.notes}</span>
+                      <Link href={`/dashboard/bookings/${id}/edit`} className="ml-auto flex-shrink-0 hover:opacity-70" style={ovAction}>Edit</Link>
                     </div>
                   )}
                 </div>
@@ -1929,26 +2001,27 @@ if (loading) return (
                 responsive row (3-col grid) on desktop. Compact action row
                 below. Appointments, weather, schedule-approval preserved.
                 ───────────────────────────────────────────────────────── */}
-            <div className={`bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4 ${productionOutstanding ? "order-2" : "order-3"}`}>
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-[14px] font-bold text-[#0F172A]">Shoot Details &amp; Team</span>
+            <div className={`rounded-[12px] border overflow-hidden ${productionOutstanding ? "order-2" : "order-3"}`}
+              style={{ background: OV.cardBg, borderColor: OV.cardBorder }}>
+              <OvHeader icon="calendar" title="Shoot details & team">
                 {booking.status !== "cancelled" && (
                   <button type="button"
                     onClick={() => { setReschedApptIdx("add"); setReschedDate(""); setReschedTime(""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
-                    className="text-xs text-[#3486cf] font-semibold">
+                    className="hover:opacity-70 transition-opacity" style={ovAction}>
                     {booking.shootDate ? "+ Add appointment" : "+ Set appointment"}
                   </button>
                 )}
-              </div>
-              {/* Date | Photographer | QC — single row on desktop */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
+              </OvHeader>
+              <div className="px-5 py-4">
+              {/* Date | Photographer | QC — single row on desktop, divided */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-4">
                 {/* shoot date */}
                 <div className="min-w-0">
-                  <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide flex items-center gap-1.5 mb-1">
-                    <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                    Shoot Date &amp; Time
+                  <div style={{ ...ovLabel, marginBottom: 4 }} className="flex items-center gap-1.5">
+                    <SectionIcon name="calendar" size={14} color={OV.textMuted} />
+                    Shoot date &amp; time
                   </div>
-                  <div className="font-semibold text-[#0F172A] text-[14px] flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap" style={ovValue}>
                     {booking.status === "cancelled"
                       ? <>
                           {shootDateDisplay && (
@@ -1971,9 +2044,9 @@ if (loading) return (
                   </div>
                 </div>
                 {/* photographer */}
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide flex items-center gap-1.5 mb-1">
-                    <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
+                <div className="min-w-0 sm:border-l sm:pl-5" style={{ borderColor: OV.divider }}>
+                  <div style={{ ...ovLabel, marginBottom: 4 }} className="flex items-center gap-1.5">
+                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke={OV.textMuted} strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
                     Photographer
                   </div>
                   {showAssignPicker ? (
@@ -2003,9 +2076,9 @@ if (loading) return (
                       <button onClick={() => setShowAssignPicker(false)} className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
                     </div>
                   ) : (
-                    <div className="font-semibold text-[#0F172A] text-[14px] flex items-center gap-2">
-                      {photographerDisplay || <span className="text-gray-400 font-normal">Unassigned</span>}
-                      <button type="button" onClick={() => setShowAssignPicker(true)} className="text-[11px] text-[#3486cf] font-semibold">
+                    <div className="flex items-center gap-2" style={ovValue}>
+                      {photographerDisplay || <span style={{ fontWeight: 400, color: OV.textMuted }}>Unassigned</span>}
+                      <button type="button" onClick={() => setShowAssignPicker(true)} className="hover:opacity-70" style={ovAction}>
                         {photographerDisplay ? "Reassign" : "Assign"}
                       </button>
                     </div>
@@ -2013,10 +2086,10 @@ if (loading) return (
                 </div>
                 {/* QC reviewer — same row; only when the team uses QC */}
                 {(qcMode === "assign" || teamMembers.some((m) => m.isQc === true)) && (
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide flex items-center gap-1.5 mb-1">
-                      <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                      QC Reviewer
+                  <div className="min-w-0 sm:border-l sm:pl-5 lg:border-l lg:pl-5" style={{ borderColor: OV.divider }}>
+                    <div style={{ ...ovLabel, marginBottom: 4 }} className="flex items-center gap-1.5">
+                      <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke={OV.textMuted} strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                      QC reviewer
                     </div>
                     {showQcPicker ? (
                       <div className="flex items-center gap-2">
@@ -2041,9 +2114,9 @@ if (loading) return (
                         <button onClick={() => setShowQcPicker(false)} className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
                       </div>
                     ) : (
-                      <div className="font-semibold text-[#0F172A] text-[14px] flex items-center gap-2">
-                        {qcDisplay || <span className="text-gray-400 font-normal">Unassigned</span>}
-                        <button type="button" onClick={() => setShowQcPicker(true)} className="text-[11px] text-[#3486cf] font-semibold">
+                      <div className="flex items-center gap-2" style={ovValue}>
+                        {qcDisplay || <span style={{ fontWeight: 400, color: OV.textMuted }}>Unassigned</span>}
+                        <button type="button" onClick={() => setShowQcPicker(true)} className="hover:opacity-70" style={ovAction}>
                           {qcDisplay ? "Reassign" : "Assign"}
                         </button>
                       </div>
@@ -2097,14 +2170,6 @@ if (loading) return (
                     </div>
                   ))}
                 </div>
-                {/* Re-push every appointment to the photographer's Google Calendar. */}
-                {booking.photographerId && (booking.shootDate || booking.preferredDate) && (
-                  <button type="button" onClick={syncToCalendar} disabled={syncingGcal}
-                    className="mt-2.5 flex items-center gap-1.5 text-[11px] font-semibold text-[#3486cf] hover:underline disabled:opacity-50">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                    {syncingGcal ? "Syncing…" : "Sync to Google Calendar"}
-                  </button>
-                )}
                 {/* LEGACY: kept for schedule-approval flow */}
                 {(booking.preferredDate || booking.preferredTime) && false && (
                   <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 text-xs hidden">
@@ -2238,18 +2303,33 @@ if (loading) return (
                     </button>
                   </div>
                 ) : (
-                  <div className="pt-3.5 mt-2 border-t border-gray-100 flex flex-wrap items-center gap-2">
+                  <div className="mt-4 px-4 py-2.5 rounded-[10px] border flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
+                    style={{ background: OV.headerBg, borderColor: OV.cardBorder }}>
+                    {/* Production status — read indicator */}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span style={{ ...ovLabel }}>Production status</span>
+                      <WorkflowStatusBadge status={wfStatus} size="xs" />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                    {/* Re-push every appointment to the photographer's Google Calendar. */}
+                    {booking.photographerId && (booking.shootDate || booking.preferredDate) && (
+                      <button type="button" onClick={syncToCalendar} disabled={syncingGcal}
+                        className="inline-flex items-center gap-1.5 text-[13px] font-medium h-9 px-3 rounded-lg text-[#3486cf] hover:bg-[#3486cf]/5 transition-colors disabled:opacity-50">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                        {syncingGcal ? "Syncing…" : "Sync to Calendar"}
+                      </button>
+                    )}
                     {/* Reschedule — primary action (also how a postponed shoot gets a new date) */}
                     <button type="button"
                       onClick={() => { setReschedApptIdx(null); setReschedDate(booking.shootDate?.split?.("T")?.[0] || ""); setReschedTime(booking.shootTime || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
-                      className="inline-flex items-center gap-2 text-[13px] font-semibold h-9 px-3.5 rounded-lg border border-[#3486cf]/30 text-[#3486cf] hover:bg-[#3486cf]/5 transition-colors">
+                      className="inline-flex items-center gap-2 text-[13px] font-semibold h-9 px-3.5 rounded-lg border border-[#3486cf]/30 text-[#3486cf] hover:bg-[#3486cf]/5 transition-colors bg-white">
                       <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                       {booking.workflowStatus === "postponed" || !booking.shootDate ? "Set new date" : "Reschedule"}
                     </button>
                     {/* Secondary actions tucked behind More ▾ (no permanently visible red Cancel) */}
                     <div className="relative">
                       <button type="button" onClick={() => setShootMoreMenu((v) => !v)}
-                        className="inline-flex items-center gap-1.5 text-[13px] font-semibold h-9 px-3.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
+                        className="inline-flex items-center gap-1.5 text-[13px] font-semibold h-9 px-3.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors bg-white">
                         More
                         <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
                       </button>
@@ -2275,8 +2355,10 @@ if (loading) return (
                         </>
                       )}
                     </div>
+                    </div>
                   </div>
                 )}
+              </div>
               </div>
             </div>
 
@@ -2287,13 +2369,14 @@ if (loading) return (
                 (editable Collected, status select, balance resync, fulfillment).
                 ───────────────────────────────────────────────────────── */}
             {(((booking.packageIds?.length > 0 || booking.packageId) || booking.serviceIds?.length > 0 || booking.addonIds?.length > 0 || booking.customLineItems?.length > 0) || canViewRevenue) && (
-              <div className="bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4 order-4">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-[14px] font-bold text-[#0F172A]">Services &amp; Payment</span>
+              <div className="rounded-[12px] border overflow-hidden order-4" style={{ background: OV.cardBg, borderColor: OV.cardBorder }}>
+                <OvHeader icon="creditCard" title="Services & payment">
                   {canViewRevenue && (
-                    <button onClick={() => setTab("orders")} className="text-xs text-[#3486cf] font-semibold">Payment details →</button>
+                    <button onClick={() => setTab("orders")} className="hover:opacity-70 transition-opacity" style={ovAction}>Payment details →</button>
                   )}
-                </div>
+                </OvHeader>
+                <div className="px-5 py-4">
+                <div style={{ ...ovLabel, marginBottom: 8 }}>Services ordered</div>
 
                 {/* Services ordered — full-width chips */}
                 {((booking.packageIds?.length > 0 || booking.packageId) || booking.serviceIds?.length > 0 || booking.addonIds?.length > 0 || booking.customLineItems?.length > 0) ? (() => {
@@ -2332,56 +2415,59 @@ if (loading) return (
                   <p className="text-sm text-gray-400">No services recorded on this booking.</p>
                 )}
 
-                {/* Financial + fulfillment summary — full-width horizontal row */}
-                <div className="mt-3.5 pt-3.5 border-t border-gray-100 flex flex-wrap items-end gap-x-6 gap-y-3">
+                {/* Financial + fulfillment summary — full-width tinted grid.
+                    A 1px gap over a divider-coloured backdrop renders subtle
+                    vertical/horizontal separators between every stat. */}
+                <div className="mt-4 rounded-[10px] overflow-hidden border" style={{ borderColor: OV.cardBorder, background: OV.divider }}>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" style={{ gap: 1 }}>
                   {canViewRevenue && (
                     <>
-                      <div className="flex flex-col">
-                        <span style={{ fontSize: 12, color: "#6B7280" }}>Order total</span>
-                        <span className="mt-0.5" style={{ fontSize: 14, fontWeight: 600, color: "#0F172A" }}>{formatCurrency(bookingTotal, currency, locale)}</span>
+                      <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
+                        <span style={ovLabel}>Order total</span>
+                        <span style={{ fontSize: 18, fontWeight: 600, color: OV.text, fontVariantNumeric: "tabular-nums" }}>{formatCurrency(bookingTotal, currency, locale)}</span>
                       </div>
                       {promoDiscount > 0 && (
-                        <div className="flex flex-col pl-6 border-l border-gray-200">
-                          <span style={{ fontSize: 12, color: "#6B7280" }}>Discount{booking.promoCode ? ` (${booking.promoCode})` : ""}</span>
-                          <span className="mt-0.5" style={{ fontSize: 14, fontWeight: 600, color: "#059669" }}>−{formatCurrency(promoDiscount, currency, locale)}</span>
+                        <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
+                          <span style={ovLabel}>Discount{booking.promoCode ? ` (${booking.promoCode})` : ""}</span>
+                          <span style={{ fontSize: 18, fontWeight: 600, color: OV.green, fontVariantNumeric: "tabular-nums" }}>−{formatCurrency(promoDiscount, currency, locale)}</span>
                         </div>
                       )}
                       {/* Collected — editable single source of truth for the balance */}
-                      <div className="flex flex-col pl-6 border-l border-gray-200">
-                        <span style={{ fontSize: 12, color: "#6B7280" }}>Collected</span>
+                      <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
+                        <span style={ovLabel}>Collected</span>
                         {editingCollected ? (
-                          <span className="flex items-center gap-1 mt-0.5">
-                            <span style={{ fontSize: 12, color: "#9CA3AF" }}>{currency === "USD" ? "$" : ""}</span>
+                          <span className="flex items-center gap-1">
+                            <span style={{ fontSize: 13, color: OV.textMuted }}>{currency === "USD" ? "$" : ""}</span>
                             <input type="number" min="0" step="0.01" value={collectedDraft} autoFocus
                               onChange={(e) => setCollectedDraft(e.target.value)}
-                              className="input-field text-xs" style={{ width: 80, height: 26 }} />
+                              className="input-field text-xs" style={{ width: 80, height: 28 }} />
                             <button onClick={async () => { await setCollectedAmount(collectedDraft); setEditingCollected(false); }}
                               className="text-[11px] font-semibold text-white bg-[#3486cf] rounded px-2 py-1">Save</button>
                             <button onClick={() => setEditingCollected(false)} className="text-[11px] text-gray-400">✕</button>
                           </span>
                         ) : (
                           <button onClick={() => { setCollectedDraft(String(amountCollected || "")); setEditingCollected(true); }}
-                            className="flex items-center gap-1 mt-0.5" style={{ fontSize: 14, fontWeight: 600, color: "#059669" }}>
+                            className="flex items-center gap-1.5 group" style={{ fontSize: 18, fontWeight: 600, color: OV.green, fontVariantNumeric: "tabular-nums" }}>
                             {formatCurrency(amountCollected, currency, locale)}
-                            <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                            <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="2" className="opacity-60 group-hover:opacity-100"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
                           </button>
                         )}
                       </div>
-                      <div className="flex flex-col pl-6 border-l border-gray-200">
-                        <span style={{ fontSize: 12, color: "#6B7280" }}>Balance</span>
-                        <span className="mt-0.5" style={{ fontSize: 14, fontWeight: 600, color: accurateBalance <= 0 ? "#059669" : "#D97706" }}>
+                      <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
+                        <span style={ovLabel}>Balance</span>
+                        <span style={{ fontSize: 18, fontWeight: 600, color: accurateBalance <= 0 ? OV.green : "#D97706", fontVariantNumeric: "tabular-nums" }}>
                           {accurateBalance <= 0 ? "Paid" : formatCurrency(accurateBalance, currency, locale)}
                         </span>
                       </div>
                       {booking.tipAmount > 0 && (
-                        <div className="flex flex-col pl-6 border-l border-gray-200">
-                          <span style={{ fontSize: 12, color: "#6B7280" }}>Tip</span>
-                          <span className="mt-0.5" style={{ fontSize: 14, fontWeight: 600, color: "#059669" }}>+{formatCurrency(booking.tipAmount, currency, locale)}</span>
+                        <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
+                          <span style={ovLabel}>Tip</span>
+                          <span style={{ fontSize: 18, fontWeight: 600, color: OV.green, fontVariantNumeric: "tabular-nums" }}>+{formatCurrency(booking.tipAmount, currency, locale)}</span>
                         </div>
                       )}
                       {/* Payment status — quick control (drives collected amount) */}
-                      <div className="flex flex-col pl-6 border-l border-gray-200">
-                        <span style={{ fontSize: 12, color: "#6B7280" }}>Payment status</span>
+                      <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
+                        <span style={ovLabel}>Payment status</span>
                         <select
                           value={booking.paidInFull || booking.balancePaid ? "paid_full" : booking.depositPaid ? "deposit_paid" : "unpaid"}
                           disabled={userRole === "manager"}
@@ -2393,7 +2479,7 @@ if (loading) return (
                             else if (v === "deposit_paid") setCollectedAmount(amountCollected > 0 ? amountCollected : (Number(booking.depositAmount) || 0));
                             else                           setCollectedAmount(0);
                           }}
-                          className="input-field text-xs disabled:opacity-50 disabled:cursor-not-allowed mt-0.5" style={{ width: "auto", minWidth: 140, height: 28 }}>
+                          className="input-field text-xs disabled:opacity-50 disabled:cursor-not-allowed" style={{ width: "100%", minWidth: 130, height: 30 }}>
                           <option value="unpaid">○ Unpaid</option>
                           <option value="deposit_paid">◑ Deposit Paid</option>
                           <option value="paid_full">✓ Paid in Full</option>
@@ -2402,9 +2488,9 @@ if (loading) return (
                     </>
                   )}
                   {/* Fulfillment — studio's final say on order completion (always available) */}
-                  <div className={`flex flex-col ${canViewRevenue ? "pl-6 border-l border-gray-200" : ""}`}>
-                    <span style={{ fontSize: 12, color: "#6B7280" }}>Fulfillment</span>
-                    <div className="flex rounded-lg border border-gray-200 overflow-hidden text-xs mt-0.5" style={{ height: 28 }}>
+                  <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
+                    <span style={ovLabel}>Fulfillment</span>
+                    <div className="flex rounded-lg border border-gray-200 overflow-hidden text-xs bg-white" style={{ height: 30 }}>
                       <button onClick={() => setFulfilled(false)} disabled={markingFulfilled}
                         className={`px-2.5 font-medium transition-colors disabled:opacity-60 ${
                           wfStatus === "fulfilled" ? "bg-white text-gray-500 hover:bg-gray-50" : "bg-gray-100 text-gray-700"
@@ -2418,6 +2504,7 @@ if (loading) return (
                         Fulfilled
                       </button>
                     </div>
+                  </div>
                   </div>
                 </div>
 
@@ -2440,6 +2527,7 @@ if (loading) return (
                     <p style={{ fontSize: 11, color: "#92400E", marginTop: 2 }}>Collected automatically on delivery</p>
                   </div>
                 )}
+                </div>
               </div>
             )}
 
@@ -2449,32 +2537,41 @@ if (loading) return (
                 stat cards. ──────────────────────────────────────────────── */}
             {(() => {
               const totalAssets = images.length + videos.length + (gallery?.floorPlans || []).length + (gallery?.attachedFiles || []).length;
+              const mediaIcon = {
+                image:     <><rect width="18" height="18" x="3" y="3" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></>,
+                video:     <><path d="m22 8-6 4 6 4V8Z" /><rect width="14" height="12" x="2" y="6" rx="2" /></>,
+                floorPlan: <><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M3 9h6V3M15 3v6h6M9 21v-6h6v6" /></>,
+                file:      <><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v5h5" /></>,
+                layers:    <><path d="m12 2 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5M3 17l9 5 9-5" /></>,
+              };
               const counts = [
-                { v: images.length,                         l: "Photos" },
-                { v: videos.length,                         l: "Videos" },
-                { v: (gallery?.floorPlans || []).length,    l: "Floor Plans" },
-                { v: (gallery?.attachedFiles || []).length, l: "Documents" },
-                { v: totalAssets,                           l: "Total Assets", strong: true },
+                { v: images.length,                         l: "Photos",      i: "image" },
+                { v: videos.length,                         l: "Videos",      i: "video" },
+                { v: (gallery?.floorPlans || []).length,    l: "Floor plans", i: "floorPlan" },
+                { v: (gallery?.attachedFiles || []).length, l: "Documents",   i: "file" },
+                { v: totalAssets,                           l: "Total assets", i: "layers", strong: true },
               ];
               return (
-                <div className="bg-white border border-gray-200 rounded-[12px] px-4 py-3.5 lg:px-5 lg:py-4 order-5">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-[14px] font-bold text-[#0F172A]">Media &amp; Deliverables</span>
-                    <button onClick={() => setTab("gallery")} className="text-xs text-[#3486cf] font-semibold">View gallery →</button>
-                  </div>
-                  <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-5">
-                    {/* Horizontal counts */}
-                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 flex-1 min-w-0">
-                      {counts.map((c) => (
-                        <div key={c.l} className="flex items-baseline gap-1.5">
-                          <span className="font-bold text-[#0F172A]" style={{ fontSize: c.strong ? 18 : 16 }}>{c.v}</span>
-                          <span className="text-gray-500" style={{ fontSize: 12 }}>{c.l}</span>
+                <div className="rounded-[12px] border overflow-hidden order-5" style={{ background: OV.cardBg, borderColor: OV.cardBorder }}>
+                  <OvHeader icon="images" title="Media & deliverables">
+                    <button onClick={() => setTab("gallery")} className="hover:opacity-70 transition-opacity" style={ovAction}>View gallery →</button>
+                  </OvHeader>
+                  <div className="px-5 py-4 flex flex-col lg:flex-row lg:items-center gap-4 lg:gap-5">
+                    {/* Horizontal stats — icon + number + label, divided */}
+                    <div className="flex flex-wrap items-center flex-1 min-w-0">
+                      {counts.map((c, idx) => (
+                        <div key={c.l} className={`flex items-center gap-2.5 py-1 pr-6 ${idx > 0 ? "pl-6 border-l" : ""}`} style={idx > 0 ? { borderColor: OV.divider } : undefined}>
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={c.strong ? OV.blue : OV.textMuted} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">{mediaIcon[c.i]}</svg>
+                          <div className="flex items-baseline gap-1.5">
+                            <span style={{ fontSize: c.strong ? 20 : 19, fontWeight: 600, color: OV.text, fontVariantNumeric: "tabular-nums" }}>{c.v}</span>
+                            <span style={{ fontSize: 13, color: OV.textSecondary }}>{c.l}</span>
+                          </div>
                         </div>
                       ))}
                     </div>
-                    {/* Delivery status — compact badge (View Gallery / Upload Media live in the page header) */}
-                    <div className="flex items-center lg:flex-shrink-0">
-                      <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg ${gallery?.delivered ? "bg-green-50 text-green-700 border border-green-200" : gallery?.unlocked ? "bg-blue-50 text-blue-700 border border-blue-200" : "bg-amber-50 text-amber-700 border border-amber-200"}`}>
+                    {/* Delivery status — separated badge */}
+                    <div className="flex items-center lg:flex-shrink-0 lg:border-l lg:pl-5" style={{ borderColor: OV.divider }}>
+                      <span className={`inline-flex items-center gap-1.5 text-[13px] font-medium px-2.5 py-1.5 rounded-lg ${gallery?.delivered ? "bg-green-50 text-green-700 border border-green-200" : gallery?.unlocked ? "bg-blue-50 text-blue-700 border border-blue-200" : "bg-amber-50 text-amber-700 border border-amber-200"}`}>
                         <span className={`w-2 h-2 rounded-full flex-shrink-0 ${gallery?.delivered ? "bg-green-500" : gallery?.unlocked ? "bg-blue-500" : "bg-amber-400"}`} />
                         {gallery?.delivered ? "Delivered" : gallery?.unlocked ? "Unlocked for preview" : "Not yet delivered"}
                       </span>
