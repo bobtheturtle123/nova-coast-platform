@@ -2385,12 +2385,16 @@ if (loading) return (
                   ];
                   const findItem = (id) => allItems.find((x) => x.id === id);
                   const nameOf = (id) => productNames[id] || findItem(id)?.name || "Removed product";
-                  const priceOf = (id) => { const p = findItem(id)?.price; return p == null ? null : Number(p); };
                   const pkgIds = booking.packageIds?.length > 0 ? booking.packageIds : (booking.packageId ? [booking.packageId] : []);
+                  // Per-line prices are shown ONLY for custom line items, which store
+                  // their own billed amount. Catalog list prices are NOT the amount
+                  // billed on a given booking (packages bundle items, add-ons can be
+                  // included/discounted), so showing them would not reconcile to the
+                  // authoritative Order total. Catalog items render name-only.
                   const lineItems = [
-                    ...pkgIds.map((id) => ({ name: nameOf(id), price: priceOf(id) })),
-                    ...(booking.serviceIds || []).map((id) => ({ name: nameOf(id), price: priceOf(id) })),
-                    ...(booking.addonIds   || []).map((id) => ({ name: nameOf(id), price: priceOf(id) })),
+                    ...pkgIds.map((id) => ({ name: nameOf(id), price: null })),
+                    ...(booking.serviceIds || []).map((id) => ({ name: nameOf(id), price: null })),
+                    ...(booking.addonIds   || []).map((id) => ({ name: nameOf(id), price: null })),
                     ...(booking.customLineItems || []).map((l) => ({ name: l.label, price: l.price == null ? null : Number(l.price) })),
                   ];
                   return lineItems.length ? (
