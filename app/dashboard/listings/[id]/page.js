@@ -2466,7 +2466,7 @@ if (loading) return (
                         </div>
                       )}
                       {/* Payment status — quick control (drives collected amount) */}
-                      <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
+                      <div className="px-4 py-3 flex flex-col gap-1 col-span-2 sm:col-span-1" style={{ background: OV.headerBg }}>
                         <span style={ovLabel}>Payment status</span>
                         <select
                           value={booking.paidInFull || booking.balancePaid ? "paid_full" : booking.depositPaid ? "deposit_paid" : "unpaid"}
@@ -2488,17 +2488,17 @@ if (loading) return (
                     </>
                   )}
                   {/* Fulfillment — studio's final say on order completion (always available) */}
-                  <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
+                  <div className="px-4 py-3 flex flex-col gap-1 col-span-2 sm:col-span-1" style={{ background: OV.headerBg }}>
                     <span style={ovLabel}>Fulfillment</span>
                     <div className="flex rounded-lg border border-gray-200 overflow-hidden text-xs bg-white" style={{ height: 30 }}>
                       <button onClick={() => setFulfilled(false)} disabled={markingFulfilled}
-                        className={`px-2.5 font-medium transition-colors disabled:opacity-60 ${
+                        className={`flex-1 px-2.5 font-medium whitespace-nowrap transition-colors disabled:opacity-60 ${
                           wfStatus === "fulfilled" ? "bg-white text-gray-500 hover:bg-gray-50" : "bg-gray-100 text-gray-700"
                         }`}>
                         In progress
                       </button>
                       <button onClick={() => setFulfilled(true)} disabled={markingFulfilled}
-                        className={`px-2.5 font-medium transition-colors disabled:opacity-60 ${
+                        className={`flex-1 px-2.5 font-medium whitespace-nowrap transition-colors disabled:opacity-60 ${
                           wfStatus === "fulfilled" ? "bg-emerald-500 text-white" : "bg-white text-gray-500 hover:bg-gray-50"
                         }`}>
                         Fulfilled
