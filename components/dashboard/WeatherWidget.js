@@ -51,6 +51,8 @@ export default function WeatherWidget({ address, date, lat, lng, unit = "F" }) {
   if (!weather) return null;
 
   if (!weather?.available) {
+    // Only surface actionable reasons; the generic "unavailable" / transient
+    // error state renders nothing so it never occupies its own row.
     const msg =
       weather?.reason === "too_far"
         ? `Forecast available within 16 days (${weather.daysOut} days out)`
@@ -58,7 +60,8 @@ export default function WeatherWidget({ address, date, lat, lng, unit = "F" }) {
         ? "Shoot date has passed"
         : weather?.reason === "geocode_failed"
         ? "Could not locate address for forecast"
-        : "Forecast unavailable";
+        : null;
+    if (!msg) return null;
     return (
       <div className="mt-3 text-xs text-gray-400 italic">{msg}</div>
     );
