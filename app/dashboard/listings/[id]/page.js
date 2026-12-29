@@ -702,6 +702,37 @@ const [listingUrl,       setListingUrl]        = useState("");
 
     if (bRes.ok) {
       const { booking: b } = await bRes.json();
+      // Self-heal legacy bookings created before the appointment-numbering fix:
+      // the first appointment landed in additionalAppointments while the primary
+      // shoot date stayed empty, so the overview showed "Appt 1: Not set" with
+      // the real appointments as Appt 2 / Appt 3. Promote the first additional
+      // appointment into the primary slot (→ Appt 1) and persist it silently
+      // (no "rescheduled" email/log — nothing is actually moving). Skipped for
+      // deliberately postponed/cancelled bookings (an empty date there is
+      // intentional).
+      if (b && !b.shootDate && Array.isArray(b.additionalAppointments)
+          && b.additionalAppointments.length > 0 && b.additionalAppointments[0]?.date
+          && b.workflowStatus !== "postponed" && b.status !== "cancelled") {
+        const [first, ...rest] = b.additionalAppointments;
+        b.shootDate = first.date;
+        b.shootTime = first.time || "";
+        b.additionalAppointments = rest;
+        try {
+          const healToken = await auth.currentUser?.getIdToken();
+          if (healToken) {
+            fetch(`/api/dashboard/bookings/${id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${healToken}` },
+              body: JSON.stringify({
+                shootDate: b.shootDate,
+                shootTime: b.shootTime,
+                additionalAppointments: b.additionalAppointments,
+                normalizeAppointments: true,
+              }),
+            }).catch(() => {});
+          }
+        } catch {}
+      }
       setBooking(b);
       setEmailSubject(`Your listing media is ready | ${b.fullAddress || b.address || ""}`);
       // Pre-fill "To" with EVERY agent on the listing (primary client + co-listing
@@ -3736,6 +3767,8 @@ if (loading) return (
                       agreement_sent:          { icon: "✍️", label: "Agreement sent",     color: "text-violet-700 bg-violet-50" },
                       agreement_reminder_sent: { icon: "✍️", label: "Agreement reminder", color: "text-violet-700 bg-violet-50" },
                       agreement_signed:        { icon: "✅", label: "Agreement signed",   color: "text-emerald-700 bg-emerald-50" },
+                      review_request_scheduled:{ icon: "⭐", label: ev.title || "Review request scheduled", color: "text-yellow-700 bg-yellow-50" },
+                      review_request:          { icon: "⭐", label: "Review request sent", color: "text-yellow-700 bg-yellow-50" },
                     };
                     const meta = icons[ev.type] || { icon: "·", label: ev.title || ev.type, color: "text-gray-500 bg-gray-50" };
                     const who  = ev.recipient || ev.viewerEmail || ev.email;

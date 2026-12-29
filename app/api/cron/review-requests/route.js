@@ -1,6 +1,7 @@
 import { adminDb } from "@/lib/firebase-admin";
 import { getTenantById } from "@/lib/tenants";
 import { sendReviewRequest } from "@/lib/email";
+import { logBookingActivity } from "@/lib/activityLog";
 import { safeDate } from "@/lib/dateUtils";
 
 export const dynamic = "force-dynamic";
@@ -82,6 +83,19 @@ export async function GET(req) {
         await sendReviewRequest({ booking, tenant, to: to || [] });
 
         await doc.ref.update({ status: "sent", sentAt: now });
+
+        // Log to the listing's activity so the tenant can confirm it went out
+        // and when, and to whom.
+        if (bookingId) {
+          await logBookingActivity(tenantId, bookingId, {
+            type: "review_request",
+            title: "Review request email sent",
+            channel: "email",
+            recipient: (to || []).join(", ") || null,
+            message: `Asked ${(to || []).join(", ") || "the client"} to leave a review.`,
+          });
+        }
+
         sent++;
         console.log(`[cron/review-requests] Sent review request ${doc.id} (gallery ${galleryId})`);
       } catch (err) {

@@ -331,9 +331,16 @@ export async function PATCH(req, { params }) {
   // Schedule change → record it on the activity log (who + old→new) AND re-push
   // the Google Calendar event so its time stays correct. Runs for ANY editor
   // (owner or team member), regardless of whether a client notice was sent.
+  // Silent repair of legacy bookings whose first appointment never populated the
+  // primary date (it lived in additionalAppointments instead → "Appt 1: Not
+  // set"). The client promotes the first additional appointment into the primary
+  // slot; we must NOT email "rescheduled" or log a reschedule for that — the
+  // appointment isn't moving, it's just being relabeled. The calendar is still
+  // re-synced below so the promoted appointment's event is reconciled cleanly.
+  const silentNormalize = body.normalizeAppointments === true;
   const dateChanged = update.shootDate !== undefined && update.shootDate !== prev.shootDate;
   const timeChanged = update.shootTime !== undefined && update.shootTime !== prev.shootTime;
-  if ((dateChanged || timeChanged) && !isCancelling && !isPostponing) {
+  if ((dateChanged || timeChanged) && !isCancelling && !isPostponing && !silentNormalize) {
     const fmtWhen = (dt, tm) => {
       if (!dt) return "unscheduled";
       const d = new Date(`${String(dt).split("T")[0]}T12:00:00`);
@@ -392,6 +399,14 @@ export async function PATCH(req, { params }) {
         });
       } catch (e) { console.error("[booking/PATCH] photographer reschedule email error:", e?.message); }
     }
+  }
+
+  // Silent appointment repair → still reconcile the calendar so the promoted
+  // appointment's event moves from "additional" to the primary slot (and any
+  // stale additional event is cleaned up) without emailing anyone.
+  if (silentNormalize && (prev.photographerId || update.photographerId)) {
+    import("@/lib/pushGcal").then((m) => m.pushBookingToGcal(ctx.tenantId, params.id))
+      .catch((e) => console.error("[booking/PATCH] gcal normalize re-push failed:", e?.message));
   }
 
   // Keep the photographer's calendar in sync when the extra appointments change

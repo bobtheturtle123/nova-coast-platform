@@ -917,6 +917,7 @@ export default function SettingsPage() {
   const [googleReviewUrl,              setGoogleReviewUrl]              = useState("");
   const [feedbackFormUrl,              setFeedbackFormUrl]              = useState("");
   const [requestReviewsAfterDelivery,  setRequestReviewsAfterDelivery]  = useState(false);
+  const [reviewDelayDays,              setReviewDelayDays]              = useState(1);
   const [zapierWebhooks,               setZapierWebhooks]               = useState([]); // string[]
   const [newZapUrl,                    setNewZapUrl]                    = useState("");
   const [newZapEvent,                  setNewZapEvent]                  = useState("all"); // all | created | paid | delivered
@@ -1131,6 +1132,7 @@ export default function SettingsPage() {
           googleReviewUrl:             googleReviewUrl.trim(),
           feedbackFormUrl:             feedbackFormUrl.trim(),
           requestReviewsAfterDelivery: !!requestReviewsAfterDelivery,
+          reviewDelayDays:             Math.max(0, Math.min(90, Math.round(Number(reviewDelayDays)) || 0)),
           zapierWebhooks:              zapierWebhooks
             .filter((h) => h.url && h.url.trim())
             .map((h) => ({ url: h.url.trim(), event: h.event || "all" })),
@@ -1378,6 +1380,7 @@ export default function SettingsPage() {
           if (ig.googleReviewUrl) setGoogleReviewUrl(ig.googleReviewUrl);
           if (ig.feedbackFormUrl) setFeedbackFormUrl(ig.feedbackFormUrl);
           if (ig.requestReviewsAfterDelivery !== undefined) setRequestReviewsAfterDelivery(ig.requestReviewsAfterDelivery);
+          if (ig.reviewDelayDays !== undefined && ig.reviewDelayDays !== null) setReviewDelayDays(ig.reviewDelayDays);
           // Normalize legacy plain-string webhooks (which received every event)
           // into { url, event } objects.
           if (Array.isArray(ig.zapierWebhooks)) {
@@ -4135,7 +4138,7 @@ export default function SettingsPage() {
         <div className="flex items-center justify-between p-3 bg-gray-50 rounded-xl mb-4">
           <div>
             <p className="text-sm font-medium text-[#0F172A]">Request a review after delivery</p>
-            <p className="text-xs text-gray-400">Sends a separate review-request email about 1 day after the gallery is delivered.</p>
+            <p className="text-xs text-gray-400">Sends a separate review-request email a set number of days after the gallery is delivered.</p>
           </div>
           <button type="button"
             onClick={() => setRequestReviewsAfterDelivery((v) => !v)}
@@ -4143,6 +4146,21 @@ export default function SettingsPage() {
             <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${requestReviewsAfterDelivery ? "translate-x-6" : "translate-x-1"}`} />
           </button>
         </div>
+
+        {requestReviewsAfterDelivery && (
+          <div className="flex items-center gap-2 mb-4 -mt-1 pl-1">
+            <span className="text-sm text-gray-600">Send</span>
+            <input
+              type="number" min="0" max="90" step="1"
+              value={reviewDelayDays}
+              onChange={(e) => setReviewDelayDays(e.target.value)}
+              className="input-field w-20 text-center" />
+            <span className="text-sm text-gray-600">
+              {Number(reviewDelayDays) === 1 ? "day" : "days"} after delivery
+              {Number(reviewDelayDays) === 0 ? " (same day)" : ""}
+            </span>
+          </div>
+        )}
 
         <label className="label-field">Your Google review link</label>
         <input type="url" value={googleReviewUrl} onChange={(e) => setGoogleReviewUrl(e.target.value)}
