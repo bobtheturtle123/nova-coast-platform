@@ -2337,10 +2337,11 @@ if (loading) return (
                       {shootMoreMenu && (
                         <>
                           <div className="fixed inset-0 z-10" onClick={() => setShootMoreMenu(false)} />
-                          {/* Opens upward: the card clips overflow for its rounded
-                              corners, and this button sits at the card's bottom edge,
-                              so a downward menu would be cut off. */}
-                          <div className="absolute left-0 bottom-full mb-1 z-20 bg-white border border-gray-200 rounded-lg shadow-lg py-1" style={{ width: "max-content", minWidth: "190px", maxWidth: "min(calc(100vw - 32px), 280px)" }}>
+                          {/* Opens upward and right-aligned: the card clips overflow
+                              for its rounded corners, and this button sits at the
+                              card's bottom-right corner, so a menu that opened down or
+                              to the right would be cut off. */}
+                          <div className="absolute right-0 bottom-full mb-1 z-20 bg-white border border-gray-200 rounded-lg shadow-lg py-1" style={{ width: "max-content", minWidth: "190px", maxWidth: "min(calc(100vw - 32px), 280px)" }}>
                             {booking.workflowStatus !== "postponed" && booking.shootDate && (
                               <button type="button"
                                 onClick={() => { setShootMoreMenu(false); postponeBooking(); }}
