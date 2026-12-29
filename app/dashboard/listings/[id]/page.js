@@ -22,16 +22,19 @@ import { collectedCentsFromActivity } from "@/lib/collectedFromLedger";
 // tinted section header (icon + title + right-aligned actions), and a typography
 // scale. Centralising these keeps every section reading as one interface.
 const OV = {
-  pageBg:        "#F1F4F8",
-  cardBg:        "#FFFFFF",
-  headerBg:      "#F7F9FC",
-  cardBorder:    "#DDE3EB",
-  divider:       "#E2E8F0",
-  text:          "#172033", // primary
-  textSecondary: "#526176",
-  textMuted:     "#64748B",
-  blue:          "#3486cf", // KyoriaOS brand blue
-  green:         "#07835C",
+  pageBg:        "#F4F6F8", // prototype --bg
+  cardBg:        "#FFFFFF", // prototype --paper
+  headerBg:      "#FAFBFD", // prototype .sectionfoot/.note background
+  cardBorder:    "#E3E8EE", // prototype --line (panel borders, metric separators)
+  divider:       "#EDF0F3", // prototype inner section dividers
+  text:          "#182333", // prototype --text
+  textSecondary: "#51657C", // prototype .contactdata button tone
+  textMuted:     "#64748B", // prototype --muted (labels, sub text)
+  blue:          "#287DB8", // prototype --blue
+  green:         "#087F5B", // prototype --green
+  greenBg:       "#E8F8EF", // prototype --green-bg
+  amber:         "#A45B0A", // prototype --amber
+  amberBg:       "#FFF4DF", // prototype --amber-bg
 };
 
 // 18px Lucide-style outline icons, rendered in brand blue for section headers.
@@ -73,25 +76,25 @@ function SectionIcon({ name, color = OV.blue, size = 18 }) {
   );
 }
 
-// Consistent ~48px tinted section header used by every Overview card.
+// Section header matching the prototype's `.sectionhead`: title + right-aligned
+// actions on the white panel, divided by a hairline bottom border. No icon and
+// no tinted fill — the prototype keeps these headers flat. `icon` is accepted
+// for call-site compatibility but intentionally not rendered.
 function OvHeader({ icon, title, children }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-5 border-b"
-      style={{ minHeight: 48, background: OV.headerBg, borderColor: OV.cardBorder }}>
-      <div className="flex items-center gap-2.5 min-w-0">
-        <SectionIcon name={icon} />
-        <span className="truncate" style={{ fontSize: 16, fontWeight: 600, color: OV.text }}>{title}</span>
-      </div>
-      {children && <div className="flex items-center gap-4 flex-shrink-0">{children}</div>}
+    <div className="flex items-center justify-between gap-2.5 border-b"
+      style={{ padding: "13px 18px", borderColor: OV.divider }}>
+      <h2 className="truncate" style={{ fontSize: 14, fontWeight: 680, color: OV.text, letterSpacing: "-0.2px" }}>{title}</h2>
+      {children && <div className="flex items-center gap-4 flex-shrink-0" style={{ margin: "-3px 0" }}>{children}</div>}
     </div>
   );
 }
 
-// Shared styles for small field labels (sentence case, readable secondary tone)
-// and header action links.
-const ovLabel = { fontSize: 13, fontWeight: 500, color: OV.textSecondary, letterSpacing: "0.005em" };
-const ovValue = { fontSize: 15, fontWeight: 600, color: OV.text };
-const ovAction = { fontSize: 13, fontWeight: 500, color: OV.blue };
+// Shared styles matching the prototype: `.label` (12px/550 muted), field values,
+// and `.linkbtn`/header action links (12px/600 blue).
+const ovLabel = { fontSize: 12, fontWeight: 550, color: OV.textMuted };
+const ovValue = { fontSize: 14, fontWeight: 600, color: OV.text };
+const ovAction = { fontSize: 12, fontWeight: 600, color: OV.blue };
 
 // ─── Agent Image Field (upload file OR paste URL) ────────────────────────────
 function AgentImageField({ label, value, onChange, folder, placeholder, hint, preview }) {
@@ -128,11 +131,11 @@ function AgentImageField({ label, value, onChange, folder, placeholder, hint, pr
         <label className="label-field">{label}</label>
         <div className="flex gap-3 text-xs">
           <button type="button" onClick={() => setMode("url")}
-            className={`transition-colors ${mode === "url" ? "text-[#3486cf] font-semibold" : "text-gray-400 hover:text-gray-600"}`}>
+            className={`transition-colors ${mode === "url" ? "text-[#287db8] font-semibold" : "text-gray-400 hover:text-gray-600"}`}>
             Paste URL
           </button>
           <button type="button" onClick={() => setMode("upload")}
-            className={`transition-colors ${mode === "upload" ? "text-[#3486cf] font-semibold" : "text-gray-400 hover:text-gray-600"}`}>
+            className={`transition-colors ${mode === "upload" ? "text-[#287db8] font-semibold" : "text-gray-400 hover:text-gray-600"}`}>
             Upload File
           </button>
         </div>
@@ -176,7 +179,7 @@ function AgentImageField({ label, value, onChange, folder, placeholder, hint, pr
                 type="button"
                 disabled={uploading}
                 onClick={() => fileRef.current?.click()}
-                className="w-full border-2 border-dashed border-gray-200 rounded-xl py-3 text-sm text-gray-500 hover:border-[#3486cf]/30 hover:text-[#3486cf] transition-colors disabled:opacity-50">
+                className="w-full border-2 border-dashed border-gray-200 rounded-xl py-3 text-sm text-gray-500 hover:border-[#287db8]/30 hover:text-[#287db8] transition-colors disabled:opacity-50">
                 {uploading ? "Uploading…" : value ? "Replace image" : "Click to choose image"}
               </button>
               {uploadErr && <p className="text-xs text-red-500 mt-1">{uploadErr}</p>}
@@ -232,7 +235,7 @@ function AutocompleteField({ value, onChange, onPick, suggestions = [], placehol
             <li
               key={i}
               onMouseDown={(e) => { e.preventDefault(); onPick ? onPick(s) : onChange(s); setOpen(false); }}
-              className="px-3 py-2 text-sm hover:bg-[#3486cf]/10 cursor-pointer text-[#0F172A] truncate"
+              className="px-3 py-2 text-sm hover:bg-[#287db8]/10 cursor-pointer text-[#0F172A] truncate"
             >
               {s}
             </li>
@@ -342,15 +345,15 @@ function AdditionalAgentsEditor({ value, onSave, saving, disabled, agents = [], 
                 <div className="flex items-center gap-2 min-h-[20px]">
                   {known ? <span className="text-[11px] font-semibold text-green-600">✓ In customers</span>
                     : wasSaved ? <span className="text-[11px] font-semibold text-green-600">✓ Saved to customers</span>
-                    : canSave ? <button type="button" onClick={() => saveCustomerRow(idx)} disabled={savingRow === idx} className="text-[11px] font-semibold text-[#3486cf] hover:underline disabled:opacity-50">{savingRow === idx ? "Saving…" : "+ Save to customers"}</button>
+                    : canSave ? <button type="button" onClick={() => saveCustomerRow(idx)} disabled={savingRow === idx} className="text-[11px] font-semibold text-[#287db8] hover:underline disabled:opacity-50">{savingRow === idx ? "Saving…" : "+ Save to customers"}</button>
                     : null}
                 </div>
               </div>
             );
           })}
-          <button type="button" onClick={add} className="text-xs text-[#3486cf] font-semibold">+ Add agent</button>
+          <button type="button" onClick={add} className="text-xs text-[#287db8] font-semibold">+ Add agent</button>
           <div className="flex gap-2 pt-1">
-            <button type="button" onClick={save} disabled={saving} className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white bg-[#3486cf] hover:opacity-90 disabled:opacity-50">{saving ? "Saving…" : "Save"}</button>
+            <button type="button" onClick={save} disabled={saving} className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white bg-[#287db8] hover:opacity-90 disabled:opacity-50">{saving ? "Saving…" : "Save"}</button>
             <button type="button" onClick={() => setEditing(false)} className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50">Cancel</button>
           </div>
         </div>
@@ -363,7 +366,7 @@ function AdditionalAgentsEditor({ value, onSave, saving, disabled, agents = [], 
       <div className="flex items-center justify-between mb-2">
         <span className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Additional Agents</span>
         {!editing && !disabled && (
-          <button onClick={begin} className="text-xs text-[#3486cf] font-semibold">
+          <button onClick={begin} className="text-xs text-[#287db8] font-semibold">
             {saved.length ? "Edit" : "+ Add"}
           </button>
         )}
@@ -422,7 +425,7 @@ function AdditionalAgentsEditor({ value, onSave, saving, disabled, agents = [], 
                     <span className="text-[11px] font-semibold text-green-600">✓ Saved to customers</span>
                   ) : canSave ? (
                     <button type="button" onClick={() => saveCustomerRow(idx)} disabled={savingRow === idx}
-                      className="text-[11px] font-semibold text-[#3486cf] hover:underline disabled:opacity-50">
+                      className="text-[11px] font-semibold text-[#287db8] hover:underline disabled:opacity-50">
                       {savingRow === idx ? "Saving…" : "+ Save to customers"}
                     </button>
                   ) : null}
@@ -430,10 +433,10 @@ function AdditionalAgentsEditor({ value, onSave, saving, disabled, agents = [], 
               </div>
             );
           })}
-          <button type="button" onClick={add} className="text-xs text-[#3486cf] font-semibold">+ Add agent</button>
+          <button type="button" onClick={add} className="text-xs text-[#287db8] font-semibold">+ Add agent</button>
           <div className="flex gap-2 pt-1">
             <button type="button" onClick={save} disabled={saving}
-              className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white bg-[#3486cf] hover:opacity-90 disabled:opacity-50">
+              className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white bg-[#287db8] hover:opacity-90 disabled:opacity-50">
               {saving ? "Saving…" : "Save"}
             </button>
             <button type="button" onClick={() => setEditing(false)}
@@ -485,7 +488,7 @@ function TimeSelects({ value, onChange }) {
     if (nmer === "PM") H += 12;
     onChange(`${String(H).padStart(2, "0")}:${nmm}`);
   };
-  const selCls = "border border-gray-200 rounded-lg text-sm py-1.5 px-2 text-gray-700 bg-white focus:border-[#3486cf] focus:outline-none";
+  const selCls = "border border-gray-200 rounded-lg text-sm py-1.5 px-2 text-gray-700 bg-white focus:border-[#287db8] focus:outline-none";
   return (
     <div className="flex items-center gap-1.5 mb-2">
       <select className={selCls} value={h12} onChange={(e) => compose(e.target.value, mm ?? "00", mer)}>
@@ -537,7 +540,7 @@ function DateTimePicker({ date, time, onConfirm, onClose }) {
               if(!day) return <div key={i}/>;
               const s=ds(day), isSel=selDate===s, isToday=s===todayStr, isPast=s<todayStr;
               return <button key={i} type="button" disabled={isPast} onClick={()=>setSelDate(s)}
-                className={`w-8 h-8 mx-auto rounded-full text-sm transition-colors ${isSel?"bg-[#3486cf] text-white font-semibold":isToday?"border border-[#3486cf] text-[#3486cf] font-semibold":isPast?"text-gray-200 cursor-not-allowed":"hover:bg-[#3486cf]/10 text-[#0F172A]"}`}>{day}</button>;
+                className={`w-8 h-8 mx-auto rounded-full text-sm transition-colors ${isSel?"bg-[#287db8] text-white font-semibold":isToday?"border border-[#287db8] text-[#287db8] font-semibold":isPast?"text-gray-200 cursor-not-allowed":"hover:bg-[#287db8]/10 text-[#0F172A]"}`}>{day}</button>;
             })}
           </div>
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-widest mb-2">Time</p>
@@ -547,7 +550,7 @@ function DateTimePicker({ date, time, onConfirm, onClose }) {
             {TIME_OPTIONS.map((t)=>{
               const v=timeToVal(t);
               return <button key={t} type="button" onClick={()=>setSelTime(v)}
-                className={`py-1.5 text-xs rounded transition-colors ${selTime===v?"bg-[#3486cf] text-white font-semibold":"bg-gray-50 hover:bg-[#3486cf]/10 text-[#0F172A]"}`}>{t}</button>;
+                className={`py-1.5 text-xs rounded transition-colors ${selTime===v?"bg-[#287db8] text-white font-semibold":"bg-gray-50 hover:bg-[#287db8]/10 text-[#0F172A]"}`}>{t}</button>;
             })}
           </div>
           <div className="flex gap-2">
@@ -1381,7 +1384,7 @@ if (loading) return (
   if (!booking) return (
     <div className="p-8 text-gray-500">
       Listing not found.
-      <Link href="/dashboard/listings" className="block mt-2 text-[#3486cf] text-sm hover:underline">← Back to listings</Link>
+      <Link href="/dashboard/listings" className="block mt-2 text-[#287db8] text-sm hover:underline">← Back to listings</Link>
     </div>
   );
 
@@ -1398,7 +1401,7 @@ if (loading) return (
         <button
           onClick={convertToListing}
           disabled={convertingToListing}
-          className="w-full py-2.5 px-6 rounded-xl bg-[#3486cf] text-white font-semibold text-sm hover:bg-[#2a72b8] transition-colors disabled:opacity-60">
+          className="w-full py-2.5 px-6 rounded-xl bg-[#287db8] text-white font-semibold text-sm hover:bg-[#2a72b8] transition-colors disabled:opacity-60">
           {convertingToListing ? "Creating listing…" : "Create Listing"}
         </button>
         <Link href="/dashboard/bookings" className="block mt-3 text-xs text-gray-400 hover:text-gray-600">← Back to bookings</Link>
@@ -1605,7 +1608,7 @@ if (loading) return (
     <div className="min-h-screen" style={{ background: OV.pageBg }}>
       {/* Breadcrumb / Back to Listings */}
       <div className="flex items-center gap-2 px-4 sm:px-7 pt-4 pb-0" style={{ fontSize: 13, color: "#9CA3AF" }}>
-        <Link href="/dashboard/listings" className="inline-flex items-center gap-1 hover:text-[#3486cf] transition-colors font-medium">
+        <Link href="/dashboard/listings" className="inline-flex items-center gap-1 hover:text-[#287db8] transition-colors font-medium">
           <span className="lg:hidden">←</span> <span>Listings</span>
         </Link>
         <span className="hidden lg:inline" style={{ color: "#D1D5DB" }}>/</span>
@@ -1696,7 +1699,7 @@ if (loading) return (
                   Upload Media
                 </button>
                 <button onClick={() => setShowDeliver(true)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#3486cf] text-white text-[13px] font-semibold hover:bg-[#2a6dab] active:opacity-90 transition-colors whitespace-nowrap h-10 lg:h-9 px-4 flex-1 lg:flex-none">
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#176faa] text-white text-[13px] font-semibold hover:bg-[#21699b] active:opacity-90 transition-colors whitespace-nowrap h-10 lg:h-9 px-4 flex-1 lg:flex-none">
                   {isDelivered ? "Re-Deliver →" : "Deliver →"}
                 </button>
                 <div className="relative flex-shrink-0">
@@ -1755,22 +1758,20 @@ if (loading) return (
                 const doneConnector = isDelivered || i <= activeIdx;
                 return (
                   <div key={i} className="flex items-center min-w-0" style={{ flex: i === 0 ? "0 0 auto" : "1 1 0" }}>
-                    {i > 0 && <div className="h-px flex-1 mx-1.5" style={{ background: doneConnector ? "#bfe3cf" : "#e3e8ee" }} />}
+                    {i > 0 && <div className="h-px flex-1 mx-1.5" style={{ background: doneConnector ? "#9cd6b9" : "#e3e8ee" }} />}
                     <div className="flex items-center gap-1.5 flex-shrink-0">
                       <span className="flex items-center justify-center rounded-full" style={{
-                        width: 18, height: 18, fontSize: 10, fontWeight: 700,
-                        background: state === "done" ? "#e8f8ef" : "#fff",
-                        border: state === "done" ? "1px solid #bfe3cf" : state === "active" ? "1.5px solid #3486cf" : "1.5px solid #e3e8ee",
-                        color: state === "done" ? "#087f5b" : state === "active" ? "#3486cf" : "#9CA3AF",
-                        boxShadow: state === "active" ? "0 0 0 3px #eaf3fb" : "none",
+                        width: 20, height: 20, fontSize: 11, fontWeight: 700,
+                        background: state === "done" ? "#e8f8ef" : state === "active" ? "#287db8" : "#edf1f5",
+                        color: state === "done" ? "#087f5b" : state === "active" ? "#fff" : "#8a96a6",
                       }}>{state === "done" ? "✓" : i + 1}</span>
-                      <span style={{ fontSize: 12.5, fontWeight: state === "active" ? 600 : 500, color: state === "done" ? "#475569" : state === "active" ? "#3486cf" : "#9CA3AF", whiteSpace: "nowrap" }}>{step.label}</span>
+                      <span style={{ fontSize: 11, fontWeight: 600, color: state === "done" ? "#087f5b" : state === "active" ? "#287db8" : "#8a96a6", whiteSpace: "nowrap" }}>{step.label}</span>
                     </div>
                   </div>
                 );
               })}
             </div>
-            <button onClick={() => setWfExpanded((v) => !v)} className="flex-shrink-0 inline-flex items-center gap-1 font-medium hover:text-[#2a6dab] transition-colors" style={{ fontSize: 12, color: "#3486cf" }} aria-expanded={wfExpanded}>
+            <button onClick={() => setWfExpanded((v) => !v)} className="flex-shrink-0 inline-flex items-center gap-1 font-medium hover:text-[#21699b] transition-colors" style={{ fontSize: 12, color: "#287db8" }} aria-expanded={wfExpanded}>
               Details {wfExpanded ? "▴" : "▾"}
             </button>
           </div>
@@ -1806,7 +1807,7 @@ if (loading) return (
                 <div style={{ height: "100%", borderRadius: 9999, background: "#059669", width: `${wfPct}%`, transition: "width .3s" }} />
               </div>
               {!isDelivered && <p className="mt-2.5" style={{ fontSize: 13, color: "#6B7280" }}>Next: <b style={{ color: "#0F172A" }}>{nextHint}</b></p>}
-              <button onClick={() => setWfExpanded(true)} className="mt-2 font-semibold text-[#3486cf]" style={{ fontSize: 13 }}>View workflow →</button>
+              <button onClick={() => setWfExpanded(true)} className="mt-2 font-semibold text-[#287db8]" style={{ fontSize: 13 }}>View workflow →</button>
             </div>
           ) : (
             <div>
@@ -1820,8 +1821,8 @@ if (loading) return (
                       )}
                       <div className="w-7 h-7 rounded-full flex items-center justify-center relative z-10 text-xs font-bold flex-shrink-0" style={{
                         background: state === "done" ? "#059669" : "#fff",
-                        border: state === "done" ? "1.6px solid #059669" : state === "active" ? "1.6px solid #3486cf" : "1.6px solid #E5E7EB",
-                        color: state === "done" ? "#fff" : state === "active" ? "#3486cf" : "#9CA3AF",
+                        border: state === "done" ? "1.6px solid #059669" : state === "active" ? "1.6px solid #287db8" : "1.6px solid #E5E7EB",
+                        color: state === "done" ? "#fff" : state === "active" ? "#287db8" : "#9CA3AF",
                       }}>{state === "done" ? "✓" : i + 1}</div>
                       <div className="min-w-0 pt-0.5">
                         <p className="break-words" style={{ fontSize: 15, fontWeight: 600, color: state === "none" ? "#9CA3AF" : "#0F172A" }}>{step.label}</p>
@@ -1831,7 +1832,7 @@ if (loading) return (
                   );
                 })}
               </ol>
-              <button onClick={() => setWfExpanded(false)} className="mt-1 font-semibold text-[#3486cf]" style={{ fontSize: 13 }}>Collapse ↑</button>
+              <button onClick={() => setWfExpanded(false)} className="mt-1 font-semibold text-[#287db8]" style={{ fontSize: 13 }}>Collapse ↑</button>
             </div>
           )}
         </div>
@@ -1856,7 +1857,7 @@ if (loading) return (
           <div className="flex gap-0 overflow-x-auto whitespace-nowrap min-w-0 flex-1 -mb-px">
             {listingTabs.map((t) => (
               <button key={t.id} onClick={() => selectTab(t.id)}
-                className={`flex-shrink-0 px-4 py-3.5 text-sm font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${tab === t.id ? "border-[#3486cf] text-[#3486cf]" : "border-transparent text-gray-400 hover:text-gray-600"}`}>
+                className={`flex-shrink-0 px-4 py-3.5 text-sm font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${tab === t.id ? "border-[#287db8] text-[#287db8]" : "border-transparent text-gray-400 hover:text-gray-600"}`}>
                 {t.label}
                 {t.badge > 0 && <span style={{ background: "#ef4444", color: "#fff", fontSize: 10, fontWeight: 700, borderRadius: 9999, padding: "1px 6px" }}>{t.badge}</span>}
               </button>
@@ -1947,15 +1948,15 @@ if (loading) return (
                     <div style={{ ...ovLabel, marginBottom: 1 }}>{role}</div>
                     <div className="truncate" style={ovValue}>{name || email}</div>
                     <div className="flex items-center gap-x-2 flex-wrap mt-0.5" style={{ fontSize: 13, color: OV.textSecondary }}>
-                      {email && <a href={`mailto:${email}`} target="_blank" rel="noopener noreferrer" className="hover:text-[#3486cf] truncate [overflow-wrap:anywhere]">{email}</a>}
+                      {email && <a href={`mailto:${email}`} target="_blank" rel="noopener noreferrer" className="hover:text-[#287db8] truncate [overflow-wrap:anywhere]">{email}</a>}
                       {email && phone && <span style={{ color: OV.divider }} aria-hidden>·</span>}
-                      {phone && <a href={`tel:${phone}`} className="hover:text-[#3486cf] whitespace-nowrap">{fmtPhone(phone)}</a>}
+                      {phone && <a href={`tel:${phone}`} className="hover:text-[#287db8] whitespace-nowrap">{fmtPhone(phone)}</a>}
                     </div>
                   </div>
                 </div>
               );
               return (
-                <div className={`rounded-[12px] border overflow-hidden ${productionOutstanding ? "order-3" : "order-2"}`}
+                <div className={`rounded-[10px] border overflow-hidden ${productionOutstanding ? "order-3" : "order-2"}`}
                   style={{ background: OV.cardBg, borderColor: OV.cardBorder }}>
                   <OvHeader icon="users" title="Client & project">
                     <Link href={`/dashboard/bookings/${id}/edit`} className="hover:opacity-70 transition-opacity" style={ovAction}>Edit client</Link>
@@ -1965,7 +1966,7 @@ if (loading) return (
                   </OvHeader>
                   <div className="px-5 py-4">
                     <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-                      <Contact name={booking.clientName} email={booking.clientEmail} phone={booking.clientPhone} role="Primary client" accent="#3486cf" />
+                      <Contact name={booking.clientName} email={booking.clientEmail} phone={booking.clientPhone} role="Primary client" accent="#287db8" />
                       {savedAgents.map((a, i) => (
                         <div key={i} className="flex items-center gap-6">
                           <div className="w-px self-stretch" style={{ minHeight: 42, background: OV.divider }} />
@@ -2001,7 +2002,7 @@ if (loading) return (
                 responsive row (3-col grid) on desktop. Compact action row
                 below. Appointments, weather, schedule-approval preserved.
                 ───────────────────────────────────────────────────────── */}
-            <div className={`rounded-[12px] border overflow-hidden ${productionOutstanding ? "order-2" : "order-3"}`}
+            <div className={`rounded-[10px] border overflow-hidden ${productionOutstanding ? "order-2" : "order-3"}`}
               style={{ background: OV.cardBg, borderColor: OV.cardBorder }}>
               <OvHeader icon="calendar" title="Shoot details & team">
                 {booking.status !== "cancelled" && (
@@ -2039,7 +2040,7 @@ if (loading) return (
                               <span className="text-gray-400 font-normal">Not set</span>
                               <button type="button"
                                 onClick={() => { setReschedApptIdx(null); setReschedDate(""); setReschedTime(""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
-                                className="text-[11px] text-[#3486cf] font-semibold">Set date</button>
+                                className="text-[11px] text-[#287db8] font-semibold">Set date</button>
                             </>}
                   </div>
                 </div>
@@ -2145,7 +2146,7 @@ if (loading) return (
                         <span className="text-[12px] text-gray-600"><span className="font-semibold text-gray-400">Appt 1:</span> {booking.shootDate ? `${new Date(booking.shootDate.split("T")[0] + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}${booking.shootTime ? ` · ${valToLabel(booking.shootTime)}` : ""}` : "Not set"}</span>
                         <button type="button"
                           onClick={() => { setReschedApptIdx(null); setReschedDate(booking.shootDate?.split?.("T")?.[0] || ""); setReschedTime(booking.shootTime || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
-                          className="text-[11px] text-[#3486cf] font-semibold flex-shrink-0">Edit</button>
+                          className="text-[11px] text-[#287db8] font-semibold flex-shrink-0">Edit</button>
                       </div>
                     </>
                   )}
@@ -2153,7 +2154,7 @@ if (loading) return (
                     <div key={i} className="flex items-center justify-between py-1">
                       <span className="text-[12px] text-gray-500">Appt {i + 2}: {appt.date ? new Date(appt.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "TBD"}{appt.time ? ` · ${valToLabel(appt.time)}` : ""}</span>
                       <span className="flex items-center gap-2.5 flex-shrink-0">
-                        <button type="button" onClick={() => { setReschedApptIdx(i); setReschedDate(appt.date || ""); setReschedTime(appt.time || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }} className="text-[11px] text-[#3486cf] font-semibold">Edit</button>
+                        <button type="button" onClick={() => { setReschedApptIdx(i); setReschedDate(appt.date || ""); setReschedTime(appt.time || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }} className="text-[11px] text-[#287db8] font-semibold">Edit</button>
                         <button type="button"
                           onClick={async () => {
                             if (!confirm(`Remove appointment ${i + 2}?`)) return;
@@ -2298,7 +2299,7 @@ if (loading) return (
                     <span className="text-[13px] text-red-500 font-medium">This booking is cancelled.</span>
                     <button type="button"
                       onClick={async () => { if (!confirm("Reactivate this booking?")) return; await patchBooking({ status: "requested", hidden: false }); setBooking((b) => ({ ...b, status: "requested", hidden: false })); }}
-                      className="inline-flex items-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-lg border border-[#3486cf]/30 text-[#3486cf] hover:bg-[#3486cf]/5 transition-colors">
+                      className="inline-flex items-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-lg border border-[#287db8]/30 text-[#287db8] hover:bg-[#287db8]/5 transition-colors">
                       Reactivate booking
                     </button>
                   </div>
@@ -2314,7 +2315,7 @@ if (loading) return (
                     {/* Re-push every appointment to the photographer's Google Calendar. */}
                     {booking.photographerId && (booking.shootDate || booking.preferredDate) && (
                       <button type="button" onClick={syncToCalendar} disabled={syncingGcal}
-                        className="inline-flex items-center gap-1.5 text-[13px] font-medium h-9 px-3 rounded-lg text-[#3486cf] hover:bg-[#3486cf]/5 transition-colors disabled:opacity-50">
+                        className="inline-flex items-center gap-1.5 text-[13px] font-medium h-9 px-3 rounded-lg text-[#287db8] hover:bg-[#287db8]/5 transition-colors disabled:opacity-50">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                         {syncingGcal ? "Syncing…" : "Sync to Calendar"}
                       </button>
@@ -2322,7 +2323,7 @@ if (loading) return (
                     {/* Reschedule — primary action (also how a postponed shoot gets a new date) */}
                     <button type="button"
                       onClick={() => { setReschedApptIdx(null); setReschedDate(booking.shootDate?.split?.("T")?.[0] || ""); setReschedTime(booking.shootTime || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
-                      className="inline-flex items-center gap-2 text-[13px] font-semibold h-9 px-3.5 rounded-lg border border-[#3486cf]/30 text-[#3486cf] hover:bg-[#3486cf]/5 transition-colors bg-white">
+                      className="inline-flex items-center gap-2 text-[13px] font-semibold h-9 px-3.5 rounded-lg border border-[#287db8]/30 text-[#287db8] hover:bg-[#287db8]/5 transition-colors bg-white">
                       <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                       {booking.workflowStatus === "postponed" || !booking.shootDate ? "Set new date" : "Reschedule"}
                     </button>
@@ -2369,105 +2370,52 @@ if (loading) return (
                 (editable Collected, status select, balance resync, fulfillment).
                 ───────────────────────────────────────────────────────── */}
             {(((booking.packageIds?.length > 0 || booking.packageId) || booking.serviceIds?.length > 0 || booking.addonIds?.length > 0 || booking.customLineItems?.length > 0) || canViewRevenue) && (
-              <div className="rounded-[12px] border overflow-hidden order-4" style={{ background: OV.cardBg, borderColor: OV.cardBorder }}>
+              <div className="rounded-[10px] border overflow-hidden order-4" style={{ background: OV.cardBg, borderColor: OV.cardBorder }}>
                 <OvHeader icon="creditCard" title="Services & payment">
                   {canViewRevenue && (
                     <button onClick={() => setTab("orders")} className="hover:opacity-70 transition-opacity" style={ovAction}>Payment details →</button>
                   )}
                 </OvHeader>
-                <div className="px-5 py-4">
-                <div style={{ ...ovLabel, marginBottom: 8 }}>Services ordered</div>
-
-                {/* Services ordered — full-width chips */}
-                {((booking.packageIds?.length > 0 || booking.packageId) || booking.serviceIds?.length > 0 || booking.addonIds?.length > 0 || booking.customLineItems?.length > 0) ? (() => {
+                {/* Services ordered — prototype `.orders` line-item grid */}
+                {(() => {
                   const allItems = [
                     ...(catalog?.packages || []),
                     ...(catalog?.services  || []),
                     ...(catalog?.addons    || []),
                   ];
-                  const nameOf = (id) => productNames[id] || allItems.find((x) => x.id === id)?.name || "Removed product";
+                  const findItem = (id) => allItems.find((x) => x.id === id);
+                  const nameOf = (id) => productNames[id] || findItem(id)?.name || "Removed product";
+                  const priceOf = (id) => { const p = findItem(id)?.price; return p == null ? null : Number(p); };
                   const pkgIds = booking.packageIds?.length > 0 ? booking.packageIds : (booking.packageId ? [booking.packageId] : []);
-                  return (
-                    <div className="flex flex-wrap gap-1.5">
-                      {pkgIds.map((pid) => (
-                        <span key={pid} className="inline-flex items-center text-[13px] font-medium text-[#0F172A] bg-blue-50 border border-blue-100 rounded-lg px-2.5 py-1">
-                          {nameOf(pid)}
-                        </span>
-                      ))}
-                      {booking.serviceIds?.map((s) => (
-                        <span key={s} className="inline-flex items-center text-[13px] text-[#0F172A] bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1">
-                          {nameOf(s)}
-                        </span>
-                      ))}
-                      {booking.addonIds?.map((a) => (
-                        <span key={a} className="inline-flex items-center text-[13px] text-[#0F172A] bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1">
-                          {nameOf(a)}
-                        </span>
-                      ))}
-                      {booking.customLineItems?.map((l, i) => (
-                        <span key={i} className="inline-flex items-center gap-1.5 text-[13px] text-[#0F172A] bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1">
-                          {l.label}{canViewRevenue && <span className="font-medium text-[#3486cf]">${l.price}</span>}
-                        </span>
+                  const lineItems = [
+                    ...pkgIds.map((id) => ({ name: nameOf(id), price: priceOf(id) })),
+                    ...(booking.serviceIds || []).map((id) => ({ name: nameOf(id), price: priceOf(id) })),
+                    ...(booking.addonIds   || []).map((id) => ({ name: nameOf(id), price: priceOf(id) })),
+                    ...(booking.customLineItems || []).map((l) => ({ name: l.label, price: l.price == null ? null : Number(l.price) })),
+                  ];
+                  return lineItems.length ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" style={{ gap: 16, padding: "14px 18px" }}>
+                      {lineItems.map((li, i) => (
+                        <div key={i} className="flex justify-between items-center gap-2 flex-wrap min-w-0" style={{ fontSize: 13, color: OV.text }}>
+                          <span className="min-w-0">{li.name}</span>
+                          {canViewRevenue && li.price != null && (
+                            <strong style={{ fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{formatCurrency(li.price, currency, locale)}</strong>
+                          )}
+                        </div>
                       ))}
                     </div>
+                  ) : (
+                    <p className="text-sm text-gray-400" style={{ padding: "14px 18px" }}>No services recorded on this booking.</p>
                   );
-                })() : (
-                  <p className="text-sm text-gray-400">No services recorded on this booking.</p>
-                )}
+                })()}
 
-                {/* Financial + fulfillment summary — full-width tinted grid.
-                    A 1px gap over a divider-coloured backdrop renders subtle
-                    vertical/horizontal separators between every stat. */}
-                <div className="mt-4 rounded-[10px] overflow-hidden border" style={{ borderColor: OV.cardBorder, background: OV.divider }}>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" style={{ gap: 1 }}>
-                  {canViewRevenue && (
-                    <>
-                      <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
+                {/* sectionfoot — order total + payment status · fulfillment */}
+                <div className="flex items-center justify-between gap-2.5 flex-wrap border-t" style={{ borderColor: OV.divider, background: "#fafbfd", padding: "9px 18px" }}>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    {canViewRevenue ? (
+                      <>
                         <span style={ovLabel}>Order total</span>
-                        <span style={{ fontSize: 18, fontWeight: 600, color: OV.text, fontVariantNumeric: "tabular-nums" }}>{formatCurrency(bookingTotal, currency, locale)}</span>
-                      </div>
-                      {promoDiscount > 0 && (
-                        <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
-                          <span style={ovLabel}>Discount{booking.promoCode ? ` (${booking.promoCode})` : ""}</span>
-                          <span style={{ fontSize: 18, fontWeight: 600, color: OV.green, fontVariantNumeric: "tabular-nums" }}>−{formatCurrency(promoDiscount, currency, locale)}</span>
-                        </div>
-                      )}
-                      {/* Collected — editable single source of truth for the balance */}
-                      <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
-                        <span style={ovLabel}>Collected</span>
-                        {editingCollected ? (
-                          <span className="flex items-center gap-1">
-                            <span style={{ fontSize: 13, color: OV.textMuted }}>{currency === "USD" ? "$" : ""}</span>
-                            <input type="number" min="0" step="0.01" value={collectedDraft} autoFocus
-                              onChange={(e) => setCollectedDraft(e.target.value)}
-                              className="input-field text-xs" style={{ width: 80, height: 28 }} />
-                            <button onClick={async () => { await setCollectedAmount(collectedDraft); setEditingCollected(false); }}
-                              className="text-[11px] font-semibold text-white bg-[#3486cf] rounded px-2 py-1">Save</button>
-                            <button onClick={() => setEditingCollected(false)} className="text-[11px] text-gray-400">✕</button>
-                          </span>
-                        ) : (
-                          <button onClick={() => { setCollectedDraft(String(amountCollected || "")); setEditingCollected(true); }}
-                            className="flex items-center gap-1.5 group" style={{ fontSize: 18, fontWeight: 600, color: OV.green, fontVariantNumeric: "tabular-nums" }}>
-                            {formatCurrency(amountCollected, currency, locale)}
-                            <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="2" className="opacity-60 group-hover:opacity-100"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
-                          </button>
-                        )}
-                      </div>
-                      <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
-                        <span style={ovLabel}>Balance</span>
-                        <span style={{ fontSize: 18, fontWeight: 600, color: accurateBalance <= 0 ? OV.green : "#D97706", fontVariantNumeric: "tabular-nums" }}>
-                          {accurateBalance <= 0 ? "Paid" : formatCurrency(accurateBalance, currency, locale)}
-                        </span>
-                      </div>
-                      {booking.tipAmount > 0 && (
-                        <div className="px-4 py-3 flex flex-col gap-1" style={{ background: OV.headerBg }}>
-                          <span style={ovLabel}>Tip</span>
-                          <span style={{ fontSize: 18, fontWeight: 600, color: OV.green, fontVariantNumeric: "tabular-nums" }}>+{formatCurrency(booking.tipAmount, currency, locale)}</span>
-                        </div>
-                      )}
-                      {/* Payment status — quick control (drives collected amount) */}
-                      <div className="px-4 py-3 flex flex-col gap-1 col-span-2 sm:col-span-1" style={{ background: OV.headerBg }}>
-                        <span style={ovLabel}>Payment status</span>
+                        <strong style={{ fontSize: 17, letterSpacing: "-0.5px", fontWeight: 650, color: OV.text, marginRight: 5, fontVariantNumeric: "tabular-nums" }}>{formatCurrency(bookingTotal, currency, locale)}</strong>
                         <select
                           value={booking.paidInFull || booking.balancePaid ? "paid_full" : booking.depositPaid ? "deposit_paid" : "unpaid"}
                           disabled={userRole === "manager"}
@@ -2479,38 +2427,79 @@ if (loading) return (
                             else if (v === "deposit_paid") setCollectedAmount(amountCollected > 0 ? amountCollected : (Number(booking.depositAmount) || 0));
                             else                           setCollectedAmount(0);
                           }}
-                          className="input-field text-xs disabled:opacity-50 disabled:cursor-not-allowed" style={{ width: "100%", minWidth: 130, height: 30 }}>
+                          className="rounded-md bg-white disabled:opacity-50 disabled:cursor-not-allowed"
+                          style={{ border: `1px solid ${OV.cardBorder}`, padding: "5px 8px", fontSize: 12, color: (accurateBalance <= 0 ? OV.green : OV.amber) }}>
                           <option value="unpaid">○ Unpaid</option>
                           <option value="deposit_paid">◑ Deposit Paid</option>
                           <option value="paid_full">✓ Paid in Full</option>
                         </select>
-                      </div>
-                    </>
-                  )}
-                  {/* Fulfillment — studio's final say on order completion (always available) */}
-                  <div className="px-4 py-3 flex flex-col gap-1 col-span-2 sm:col-span-1" style={{ background: OV.headerBg }}>
-                    <span style={ovLabel}>Fulfillment</span>
-                    <div className="flex rounded-lg border border-gray-200 overflow-hidden text-xs bg-white" style={{ height: 30 }}>
-                      <button onClick={() => setFulfilled(false)} disabled={markingFulfilled}
-                        className={`flex-1 px-2.5 font-medium whitespace-nowrap transition-colors disabled:opacity-60 ${
-                          wfStatus === "fulfilled" ? "bg-white text-gray-500 hover:bg-gray-50" : "bg-gray-100 text-gray-700"
-                        }`}>
-                        In progress
-                      </button>
-                      <button onClick={() => setFulfilled(true)} disabled={markingFulfilled}
-                        className={`flex-1 px-2.5 font-medium whitespace-nowrap transition-colors disabled:opacity-60 ${
-                          wfStatus === "fulfilled" ? "bg-emerald-500 text-white" : "bg-white text-gray-500 hover:bg-gray-50"
-                        }`}>
-                        Fulfilled
-                      </button>
-                    </div>
+                      </>
+                    ) : (
+                      <span style={ovLabel}>Order details are restricted for your role.</span>
+                    )}
                   </div>
+                  {/* Fulfillment — chip + mark link (studio's final say) */}
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex items-center gap-1.5 rounded-[5px] font-semibold px-2 py-1" style={{ fontSize: 11, background: wfStatus === "fulfilled" ? OV.greenBg : "#e7f1fa", color: wfStatus === "fulfilled" ? OV.green : "#226a9e" }}>
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: "currentColor" }} />
+                      {wfStatus === "fulfilled" ? "Fulfilled" : "In progress"}
+                    </span>
+                    <button onClick={() => setFulfilled(wfStatus !== "fulfilled")} disabled={markingFulfilled}
+                      className="hover:underline disabled:opacity-60" style={ovAction}>
+                      {wfStatus === "fulfilled" ? "Mark in progress" : "Mark fulfilled"}
+                    </button>
                   </div>
                 </div>
 
-                {/* Balance warnings — full width, revenue-gated */}
+                {/* Revenue detail — collected / balance / tip / discount (preserved
+                    production controls, laid out in the prototype's muted idiom) */}
+                {canViewRevenue && (
+                  <div className="flex items-center gap-x-6 gap-y-2 flex-wrap border-t" style={{ borderColor: OV.divider, padding: "10px 18px" }}>
+                    {/* Collected — editable single source of truth for the balance */}
+                    <div className="flex items-center gap-2">
+                      <span style={ovLabel}>Collected</span>
+                      {editingCollected ? (
+                        <span className="flex items-center gap-1">
+                          <span style={{ fontSize: 13, color: OV.textMuted }}>{currency === "USD" ? "$" : ""}</span>
+                          <input type="number" min="0" step="0.01" value={collectedDraft} autoFocus
+                            onChange={(e) => setCollectedDraft(e.target.value)}
+                            className="input-field text-xs" style={{ width: 80, height: 28 }} />
+                          <button onClick={async () => { await setCollectedAmount(collectedDraft); setEditingCollected(false); }}
+                            className="text-[11px] font-semibold text-white bg-[#176faa] rounded px-2 py-1">Save</button>
+                          <button onClick={() => setEditingCollected(false)} className="text-[11px] text-gray-400">✕</button>
+                        </span>
+                      ) : (
+                        <button onClick={() => { setCollectedDraft(String(amountCollected || "")); setEditingCollected(true); }}
+                          className="flex items-center gap-1.5 group" style={{ fontSize: 14, fontWeight: 650, color: OV.green, fontVariantNumeric: "tabular-nums" }}>
+                          {formatCurrency(amountCollected, currency, locale)}
+                          <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="#9CA3AF" strokeWidth="2" className="opacity-60 group-hover:opacity-100"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span style={ovLabel}>Balance</span>
+                      <strong style={{ fontSize: 14, fontWeight: 650, color: accurateBalance <= 0 ? OV.green : OV.amber, fontVariantNumeric: "tabular-nums" }}>
+                        {accurateBalance <= 0 ? "Paid" : formatCurrency(accurateBalance, currency, locale)}
+                      </strong>
+                    </div>
+                    {booking.tipAmount > 0 && (
+                      <div className="flex items-center gap-2">
+                        <span style={ovLabel}>Tip</span>
+                        <strong style={{ fontSize: 14, fontWeight: 650, color: OV.green, fontVariantNumeric: "tabular-nums" }}>+{formatCurrency(booking.tipAmount, currency, locale)}</strong>
+                      </div>
+                    )}
+                    {promoDiscount > 0 && (
+                      <div className="flex items-center gap-2">
+                        <span style={ovLabel}>Discount{booking.promoCode ? ` (${booking.promoCode})` : ""}</span>
+                        <strong style={{ fontSize: 14, fontWeight: 650, color: OV.green, fontVariantNumeric: "tabular-nums" }}>−{formatCurrency(promoDiscount, currency, locale)}</strong>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Balance warnings — revenue-gated */}
                 {canViewRevenue && balanceMismatch && (
-                  <div className="mt-3 p-2.5 rounded-[10px]" style={{ background: "#FEF2F2", border: "1px solid #FECACA" }}>
+                  <div className="border-t" style={{ borderColor: OV.divider, padding: "12px 18px", background: "#FEF2F2" }}>
                     <p className="font-bold" style={{ fontSize: 12, color: "#B91C1C" }}>Balance needs updating</p>
                     <p style={{ fontSize: 11, color: "#B91C1C", marginTop: 2 }}>
                       The client is currently set to owe {formatCurrency(storedBalance, currency, locale)}, but after payments collected the real balance is {formatCurrency(accurateBalance, currency, locale)}. Update it so they&apos;re charged the correct amount.
@@ -2522,12 +2511,11 @@ if (loading) return (
                   </div>
                 )}
                 {canViewRevenue && balanceDue && !balanceMismatch && booking.remainingBalance > 0 && (
-                  <div className="mt-3 p-2.5 rounded-[10px]" style={{ background: "#FEF3C7", border: "1px solid #FCD34D" }}>
-                    <p className="font-bold" style={{ fontSize: 12, color: "#92400E" }}>Balance outstanding</p>
-                    <p style={{ fontSize: 11, color: "#92400E", marginTop: 2 }}>Collected automatically on delivery</p>
+                  <div className="border-t" style={{ borderColor: OV.divider, padding: "12px 18px", background: "#fff4df" }}>
+                    <p className="font-bold" style={{ fontSize: 12, color: OV.amber }}>Balance outstanding</p>
+                    <p style={{ fontSize: 11, color: OV.amber, marginTop: 2 }}>Collected automatically on delivery</p>
                   </div>
                 )}
-                </div>
               </div>
             )}
 
@@ -2552,7 +2540,7 @@ if (loading) return (
                 { v: totalAssets,                           l: "Total assets", i: "layers", strong: true },
               ];
               return (
-                <div className="rounded-[12px] border overflow-hidden order-5" style={{ background: OV.cardBg, borderColor: OV.cardBorder }}>
+                <div className="rounded-[10px] border overflow-hidden order-5" style={{ background: OV.cardBg, borderColor: OV.cardBorder }}>
                   <OvHeader icon="images" title="Media & deliverables">
                     <button onClick={() => setTab("gallery")} className="hover:opacity-70 transition-opacity" style={ovAction}>View gallery →</button>
                   </OvHeader>
@@ -2587,36 +2575,37 @@ if (loading) return (
                 completed listing). While still in flight, a compact horizontal
                 checklist plus a prominent deliver action.
                 ───────────────────────────────────────────────────────── */}
-            {!isDelivered && (
-              <div className="rounded-[12px] border px-4 py-3.5 lg:px-5 lg:py-4 order-1" style={{ background: "linear-gradient(160deg,#fff,#EEF4FA)", borderColor: "#DAE6F4" }}>
-                <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-5">
-                  <div className="flex items-center gap-3 flex-1 min-w-0">
-                    <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: `conic-gradient(#3486cf ${readinessPct}%,#E3EAF2 0)` }}>
-                      <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-[10px] font-bold" style={{ color: "#3486cf" }}>{readinessPct}%</div>
-                    </div>
-                    <div className="min-w-0">
-                      <p className="font-bold text-[#0F172A]" style={{ fontSize: 13.5 }}>Delivery Readiness</p>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1">
-                        {readinessItems.map((item, i) => (
-                          <span key={i} className="flex items-center gap-1.5" style={{ fontSize: 12, color: item.done ? "#374151" : "#9CA3AF" }}>
-                            <span className="w-4 h-4 rounded-[5px] flex items-center justify-center flex-shrink-0 text-[9px]" style={{
-                              background: item.done ? "#059669" : "transparent",
-                              border: item.done ? "none" : "1.5px solid #D1D5DB",
-                              color: "#fff",
-                            }}>{item.done ? "✓" : ""}</span>
-                            {item.label}
-                          </span>
-                        ))}
-                      </div>
+            {!isDelivered && (() => {
+              // Prototype `.readiness` bar: amber until every check passes, then
+              // the green `.ok` variant. Thin green progress line, inline check
+              // list, and the deliver action on the right.
+              const doneCount = readinessItems.filter((i) => i.done).length;
+              const allReady = readinessItems.length > 0 && doneCount === readinessItems.length;
+              return (
+                <div className="flex justify-between items-center gap-3.5 flex-wrap rounded-[10px] border order-1"
+                  style={{ padding: "10px 14px", background: allReady ? "#f1fbf5" : "#fffaf0", borderColor: allReady ? "#cceada" : "#efdfb9" }}>
+                  <div className="min-w-0">
+                    <h3 style={{ fontSize: 14, fontWeight: 650, color: OV.text }}>
+                      Delivery readiness <span style={{ color: OV.textMuted, fontWeight: 500 }}>· {doneCount}/{readinessItems.length} checks</span>
+                    </h3>
+                    <div className="overflow-hidden rounded-[10px]" style={{ height: 4, background: "#e9e2d2", marginTop: 8, maxWidth: 160 }}>
+                      <span className="block h-full" style={{ background: OV.green, width: `${readinessPct}%` }} />
                     </div>
                   </div>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    {readinessItems.map((item, i) => (
+                      <span key={i} className="flex items-center gap-1.5" style={{ fontSize: 12, color: item.done ? OV.green : OV.amber }}>
+                        <span>{item.done ? "✓" : "○"}</span>{item.label}
+                      </span>
+                    ))}
+                  </div>
                   <button onClick={() => setShowDeliver(true)}
-                    className="btn-primary text-sm font-semibold px-5 h-10 rounded-lg flex-shrink-0 whitespace-nowrap">
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#176faa] text-white text-[13px] font-semibold hover:bg-[#21699b] transition-colors whitespace-nowrap h-9 px-4 flex-shrink-0">
                     Deliver Gallery →
                   </button>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         )}
 
@@ -2643,7 +2632,7 @@ if (loading) return (
                   <div key={row.k} className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-0.5 sm:gap-4 py-2.5 border-b last:border-b-0" style={{ borderColor: "#F4F0E3", fontSize: 13 }}>
                     <span className="flex-shrink-0" style={{ color: "#6B7280" }}>{row.k}</span>
                     {row.link
-                      ? <a href={row.link} className="text-left sm:text-right break-words [overflow-wrap:anywhere] min-w-0" style={{ color: "#3486cf", fontWeight: 600 }}>{row.v}</a>
+                      ? <a href={row.link} className="text-left sm:text-right break-words [overflow-wrap:anywhere] min-w-0" style={{ color: "#287db8", fontWeight: 600 }}>{row.v}</a>
                       : <span className="text-left sm:text-right break-words [overflow-wrap:anywhere] min-w-0" style={{ fontWeight: row.muted ? 400 : 600, color: row.muted ? "#9CA3AF" : "#0F172A" }}>{row.v}</span>}
                   </div>
                 ))}
@@ -2695,7 +2684,7 @@ if (loading) return (
                             <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 font-medium">Custom</span>
                             <span className="text-[#0F172A]">{l.label}</span>
                           </div>
-                          {canViewRevenue && <span className="text-sm font-medium text-[#3486cf]">${l.price}</span>}
+                          {canViewRevenue && <span className="text-sm font-medium text-[#287db8]">${l.price}</span>}
                         </div>
                       ))}
                     </div>
@@ -2905,7 +2894,7 @@ if (loading) return (
                                 await patchBooking({ depositPaid: true, balancePaid: true, paidInFull: true, remainingBalance: 0, offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
                               }
                               setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote("");
-                            }} className="text-xs py-2 px-3 rounded-lg bg-[#3486cf] text-white font-semibold hover:bg-[#2a6dab] transition-colors disabled:opacity-50 whitespace-nowrap">
+                            }} className="text-xs py-2 px-3 rounded-lg bg-[#287db8] text-white font-semibold hover:bg-[#21699b] transition-colors disabled:opacity-50 whitespace-nowrap">
                               {saving ? "Saving…" : "Save"}
                             </button>
                             <button onClick={() => { setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote(""); }}
@@ -2924,7 +2913,7 @@ if (loading) return (
                     )}
                     {depositUrl && (
                       <div className="p-2 bg-gray-50 rounded-lg break-all">
-                        <a href={depositUrl} target="_blank" rel="noreferrer" className="text-xs text-[#3486cf] underline">{depositUrl}</a>
+                        <a href={depositUrl} target="_blank" rel="noreferrer" className="text-xs text-[#287db8] underline">{depositUrl}</a>
                       </div>
                     )}
                   </div>
@@ -2950,7 +2939,7 @@ if (loading) return (
                     )}
                     <div className="flex gap-2">
                       <button onClick={() => sendAgreement(booking.agreementSentAt ? "resend" : "send")} disabled={agreementSending}
-                        className="flex-1 text-sm py-2 rounded-lg bg-[#3486cf] text-white hover:bg-[#2f78ba] disabled:opacity-50 transition-colors">
+                        className="flex-1 text-sm py-2 rounded-lg bg-[#287db8] text-white hover:bg-[#2f78ba] disabled:opacity-50 transition-colors">
                         {agreementSending ? "Sending…" : booking.agreementSentAt ? "Resend agreement" : "Send agreement"}
                       </button>
                       {booking.agreementSentAt && (
@@ -3080,7 +3069,7 @@ if (loading) return (
                     <div className="card p-4">
                       <div className="flex items-center justify-between mb-3">
                         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Photos ({photos.length})</p>
-                        <button onClick={openGalleryEditor} className="text-xs text-[#3486cf] hover:underline">Manage →</button>
+                        <button onClick={openGalleryEditor} className="text-xs text-[#287db8] hover:underline">Manage →</button>
                       </div>
                       <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
                         {photos.slice(0, 18).map((m, i) => (
@@ -3104,7 +3093,7 @@ if (loading) return (
                     <div className="card p-4">
                       <div className="flex items-center justify-between mb-3">
                         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Videos ({videos.length})</p>
-                        <button onClick={openGalleryEditor} className="text-xs text-[#3486cf] hover:underline">Manage →</button>
+                        <button onClick={openGalleryEditor} className="text-xs text-[#287db8] hover:underline">Manage →</button>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                         {videos.map((m, i) => (
@@ -3122,18 +3111,18 @@ if (loading) return (
                   <div className="card p-4">
                     <div className="flex items-center justify-between mb-3">
                       <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">3D Tour</p>
-                      <button onClick={openGalleryEditor} className="text-xs text-[#3486cf] hover:underline">Edit →</button>
+                      <button onClick={openGalleryEditor} className="text-xs text-[#287db8] hover:underline">Edit →</button>
                     </div>
                     <a href={gallery.matterportUrl} target="_blank" rel="noopener noreferrer"
-                      className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border border-gray-100 hover:border-[#3486cf]/30 transition-colors group">
-                      <div className="w-10 h-10 rounded-lg bg-[#3486cf]/10 flex items-center justify-center flex-shrink-0">
-                        <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#3486cf" strokeWidth="1.5">
+                      className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border border-gray-100 hover:border-[#287db8]/30 transition-colors group">
+                      <div className="w-10 h-10 rounded-lg bg-[#287db8]/10 flex items-center justify-center flex-shrink-0">
+                        <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#287db8" strokeWidth="1.5">
                           <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                           <path strokeLinecap="round" strokeLinejoin="round" d="M15.91 11.672a.375.375 0 010 .656l-5.603 3.113a.375.375 0 01-.557-.328V8.887c0-.286.307-.466.557-.328l5.603 3.113z" />
                         </svg>
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-[#0F172A] group-hover:text-[#3486cf] transition-colors">View 3D Tour</p>
+                        <p className="text-sm font-medium text-[#0F172A] group-hover:text-[#287db8] transition-colors">View 3D Tour</p>
                         <p className="text-xs text-gray-400 truncate">{gallery.matterportUrl}</p>
                       </div>
                       <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="#CBD5E1" strokeWidth="2">
@@ -3148,7 +3137,7 @@ if (loading) return (
                   <div className="card p-4">
                     <div className="flex items-center justify-between mb-3">
                       <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Video Tour</p>
-                      <button onClick={openGalleryEditor} className="text-xs text-[#3486cf] hover:underline">Edit →</button>
+                      <button onClick={openGalleryEditor} className="text-xs text-[#287db8] hover:underline">Edit →</button>
                     </div>
                     <a href={gallery.videoUrl} target="_blank" rel="noopener noreferrer"
                       className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border border-gray-100 hover:border-red-200/50 transition-colors group">
@@ -3176,7 +3165,7 @@ if (loading) return (
                     <div className="card p-4">
                       <div className="flex items-center justify-between mb-3">
                         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Floor Plans ({plans.length})</p>
-                        <button onClick={openGalleryEditor} className="text-xs text-[#3486cf] hover:underline">Manage →</button>
+                        <button onClick={openGalleryEditor} className="text-xs text-[#287db8] hover:underline">Manage →</button>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         {plans.map((p, i) => {
@@ -3185,11 +3174,11 @@ if (loading) return (
                           const isPdf  = p.fileType === "application/pdf" || src?.toLowerCase().endsWith(".pdf");
                           return isPdf ? (
                             <a key={i} href={src} target="_blank" rel="noopener noreferrer"
-                              className="flex items-center gap-2 p-3 rounded-xl bg-gray-50 border border-gray-100 hover:border-[#3486cf]/30 transition-colors group">
-                              <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="#3486cf" strokeWidth="1.5">
+                              className="flex items-center gap-2 p-3 rounded-xl bg-gray-50 border border-gray-100 hover:border-[#287db8]/30 transition-colors group">
+                              <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="#287db8" strokeWidth="1.5">
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                               </svg>
-                              <span className="text-xs font-medium text-[#0F172A] group-hover:text-[#3486cf] transition-colors truncate">{label}</span>
+                              <span className="text-xs font-medium text-[#0F172A] group-hover:text-[#287db8] transition-colors truncate">{label}</span>
                             </a>
                           ) : (
                             <div key={i} className="aspect-[4/3] rounded-lg overflow-hidden bg-gray-100 border border-gray-100">
@@ -3210,16 +3199,16 @@ if (loading) return (
                     <div className="card p-4">
                       <div className="flex items-center justify-between mb-3">
                         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Files ({files.length})</p>
-                        <button onClick={openGalleryEditor} className="text-xs text-[#3486cf] hover:underline">Manage →</button>
+                        <button onClick={openGalleryEditor} className="text-xs text-[#287db8] hover:underline">Manage →</button>
                       </div>
                       <div className="space-y-1.5">
                         {files.map((f, i) => (
                           <a key={i} href={f.url} target="_blank" rel="noopener noreferrer"
-                            className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-gray-50 border border-gray-100 hover:border-[#3486cf]/30 transition-colors group">
+                            className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-gray-50 border border-gray-100 hover:border-[#287db8]/30 transition-colors group">
                             <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="#94A3B8" strokeWidth="1.5">
                               <path strokeLinecap="round" strokeLinejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
                             </svg>
-                            <span className="text-xs font-medium text-[#0F172A] group-hover:text-[#3486cf] transition-colors truncate">{f.name || `File ${i + 1}`}</span>
+                            <span className="text-xs font-medium text-[#0F172A] group-hover:text-[#287db8] transition-colors truncate">{f.name || `File ${i + 1}`}</span>
                           </a>
                         ))}
                       </div>
@@ -3245,7 +3234,7 @@ if (loading) return (
                     href={`/${tenantSlug || ""}/property/${id}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-xs text-[#3486cf] underline underline-offset-2 hover:opacity-70"
+                    className="text-xs text-[#287db8] underline underline-offset-2 hover:opacity-70"
                   >
                     View public website →
                   </a>
@@ -3298,7 +3287,7 @@ if (loading) return (
 
             {/* Template + Color Scheme */}
             <div className="card">
-              <h3 className="font-display text-[#3486cf] text-base mb-1">Template & Style</h3>
+              <h3 className="font-display text-[#287db8] text-base mb-1">Template & Style</h3>
               <p className="text-xs text-gray-400 mb-5">Choose a layout and color scheme for the public property website.</p>
 
               {/* Template selector */}
@@ -3314,10 +3303,10 @@ if (loading) return (
                       onClick={() => { setPropField("template", t.id); setPropField("colorPreset", "preset1"); }}
                       className={`text-left p-3 rounded-lg border-2 transition-all ${
                         (propSite.template || "modern") === t.id
-                          ? "border-[#3486cf] bg-[#3486cf]/5"
-                          : "border-gray-200 hover:border-[#3486cf]/30"
+                          ? "border-[#287db8] bg-[#287db8]/5"
+                          : "border-gray-200 hover:border-[#287db8]/30"
                       }`}>
-                      <p className={`text-sm font-semibold ${(propSite.template || "modern") === t.id ? "text-[#3486cf]" : "text-[#0F172A]"}`}>{t.label}</p>
+                      <p className={`text-sm font-semibold ${(propSite.template || "modern") === t.id ? "text-[#287db8]" : "text-[#0F172A]"}`}>{t.label}</p>
                       <p className="text-xs text-gray-400 mt-0.5 leading-snug">{t.desc}</p>
                     </button>
                   ))}
@@ -3327,7 +3316,7 @@ if (loading) return (
               {/* Color preset */}
               {(() => {
                 const PRESETS = {
-                  modern:  [{ id: "preset1", label: "Navy & Gold",        primary: "#3486cf", accent: "#c9a96e" }, { id: "preset2", label: "Charcoal & Emerald", primary: "#1a1a2e", accent: "#10b981" }],
+                  modern:  [{ id: "preset1", label: "Navy & Gold",        primary: "#287db8", accent: "#c9a96e" }, { id: "preset2", label: "Charcoal & Emerald", primary: "#1a1a2e", accent: "#10b981" }],
                   classic: [{ id: "preset1", label: "Blue & Brass",       primary: "#1e3a5f", accent: "#b08d57" }, { id: "preset2", label: "Forest & Gold",      primary: "#1a3a2a", accent: "#c8a96e" }],
                   luxury:  [{ id: "preset1", label: "Obsidian & Champagne",primary: "#0d0d0d", accent: "#d4af8a" }, { id: "preset2", label: "Slate & Rose Gold",  primary: "#1e2433", accent: "#c9848a" }],
                 };
@@ -3342,21 +3331,21 @@ if (loading) return (
                         <button key={p.id} type="button"
                           onClick={() => setPropField("colorPreset", p.id)}
                           className={`flex items-center gap-2 px-3 py-2 rounded-lg border-2 text-sm transition-all ${
-                            current === p.id ? "border-[#3486cf]" : "border-gray-200 hover:border-[#3486cf]/30"
+                            current === p.id ? "border-[#287db8]" : "border-gray-200 hover:border-[#287db8]/30"
                           }`}>
                           <span className="flex gap-1">
                             <span className="w-4 h-4 rounded-full border border-white/30 shadow-sm" style={{ background: p.primary }} />
                             <span className="w-4 h-4 rounded-full border border-white/30 shadow-sm" style={{ background: p.accent }} />
                           </span>
-                          <span className={current === p.id ? "font-semibold text-[#3486cf]" : "text-gray-600"}>{p.label}</span>
+                          <span className={current === p.id ? "font-semibold text-[#287db8]" : "text-gray-600"}>{p.label}</span>
                         </button>
                       ))}
                       <button type="button"
                         onClick={() => setPropField("colorPreset", "custom")}
                         className={`flex items-center gap-2 px-3 py-2 rounded-lg border-2 text-sm transition-all ${
-                          current === "custom" ? "border-[#3486cf]" : "border-gray-200 hover:border-[#3486cf]/30"
+                          current === "custom" ? "border-[#287db8]" : "border-gray-200 hover:border-[#287db8]/30"
                         }`}>
-                        <span className={current === "custom" ? "font-semibold text-[#3486cf]" : "text-gray-600"}>Custom…</span>
+                        <span className={current === "custom" ? "font-semibold text-[#287db8]" : "text-gray-600"}>Custom…</span>
                       </button>
                     </div>
                     {current === "custom" && (
@@ -3364,10 +3353,10 @@ if (loading) return (
                         <div>
                           <label className="label-field text-xs">Primary Color</label>
                           <div className="flex items-center gap-2 mt-1">
-                            <input type="color" value={propSite.customPrimary || "#3486cf"}
+                            <input type="color" value={propSite.customPrimary || "#287db8"}
                               onChange={(e) => setPropField("customPrimary", e.target.value)}
                               className="w-9 h-9 rounded cursor-pointer border border-gray-200" />
-                            <input type="text" value={propSite.customPrimary || "#3486cf"}
+                            <input type="text" value={propSite.customPrimary || "#287db8"}
                               onChange={(e) => setPropField("customPrimary", e.target.value)}
                               className="input-field w-28 text-xs font-mono" />
                           </div>
@@ -3392,7 +3381,7 @@ if (loading) return (
 
             {/* Display settings */}
             <div className="card">
-              <h3 className="font-display text-[#3486cf] text-base mb-5">Website Settings</h3>
+              <h3 className="font-display text-[#287db8] text-base mb-5">Website Settings</h3>
               <div className="space-y-4">
                 <div>
                   <label className="label-field">Custom Property Name</label>
@@ -3428,7 +3417,7 @@ if (loading) return (
                   </div>
                   <button type="button"
                     onClick={() => setPropField("branded", propSite.branded === false ? true : false)}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${propSite.branded !== false ? "bg-[#3486cf]" : "bg-gray-300"}`}>
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${propSite.branded !== false ? "bg-[#287db8]" : "bg-gray-300"}`}>
                     <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${propSite.branded !== false ? "translate-x-6" : "translate-x-1"}`} />
                   </button>
                 </div>
@@ -3437,7 +3426,7 @@ if (loading) return (
 
             {/* Property details */}
             <div className="card">
-              <h3 className="font-display text-[#3486cf] text-base mb-5">Property Details</h3>
+              <h3 className="font-display text-[#287db8] text-base mb-5">Property Details</h3>
               <div className="space-y-4">
                 {/* Auto-fill row */}
                 <div className="flex items-center gap-3 p-3 rounded-[10px]" style={{ background: "#EEF4FA", border: "1px solid #DAE6F4" }}>
@@ -3485,15 +3474,15 @@ if (loading) return (
                   </div>
                   <button type="button"
                     onClick={() => setPropField("mlsSyndication", !propSite.mlsSyndication)}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${propSite.mlsSyndication ? "bg-[#3486cf]" : "bg-gray-300"}`}>
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${propSite.mlsSyndication ? "bg-[#287db8]" : "bg-gray-300"}`}>
                     <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${propSite.mlsSyndication ? "translate-x-6" : "translate-x-1"}`} />
                   </button>
                 </div>
 
                 {/* Direct listing URLs — shown when syndication enabled */}
                 {propSite.mlsSyndication && (
-                  <div className="space-y-3 border border-[#3486cf]/15 rounded-xl p-4 bg-[#EEF5FC]/50">
-                    <p className="text-xs font-semibold text-[#3486cf] uppercase tracking-wide">Direct Listing URLs</p>
+                  <div className="space-y-3 border border-[#287db8]/15 rounded-xl p-4 bg-[#EEF5FC]/50">
+                    <p className="text-xs font-semibold text-[#287db8] uppercase tracking-wide">Direct Listing URLs</p>
                     <p className="text-xs text-gray-400 -mt-1">Paste the direct link to this property on each portal. If left blank, a generic address search link is used.</p>
                     {[
                       { label: "Zillow URL", field: "zillowUrl", placeholder: "https://www.zillow.com/homedetails/..." },
@@ -3514,7 +3503,7 @@ if (loading) return (
                     <div className="flex items-center justify-between mb-1">
                       <label className="label-field !mb-0">Listing Price</label>
                       <button type="button" onClick={() => setPropField("hidden_price", !propSite.hidden_price)}
-                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_price ? "text-gray-400 bg-gray-100" : "text-[#3486cf] bg-[#3486cf]/8"}`}>
+                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_price ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
                         {propSite.hidden_price ? "Hidden" : "Shown"}
                       </button>
                     </div>
@@ -3526,7 +3515,7 @@ if (loading) return (
                     <div className="flex items-center justify-between mb-1">
                       <label className="label-field !mb-0">Property Type</label>
                       <button type="button" onClick={() => setPropField("hidden_type", !propSite.hidden_type)}
-                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_type ? "text-gray-400 bg-gray-100" : "text-[#3486cf] bg-[#3486cf]/8"}`}>
+                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_type ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
                         {propSite.hidden_type ? "Hidden" : "Shown"}
                       </button>
                     </div>
@@ -3555,7 +3544,7 @@ if (loading) return (
                       <div className="flex items-center justify-between mb-1">
                         <label className="label-field !mb-0">{label}</label>
                         <button type="button" onClick={() => setPropField(`hidden_${field}`, !propSite[`hidden_${field}`])}
-                          className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite[`hidden_${field}`] ? "text-gray-400 bg-gray-100" : "text-[#3486cf] bg-[#3486cf]/8"}`}>
+                          className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite[`hidden_${field}`] ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
                           {propSite[`hidden_${field}`] ? "Hidden" : "Shown"}
                         </button>
                       </div>
@@ -3570,7 +3559,7 @@ if (loading) return (
                   <div className="flex items-center justify-between mb-1">
                     <label className="label-field !mb-0">Property Description</label>
                     <button type="button" onClick={() => setPropField("hidden_description", !propSite.hidden_description)}
-                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_description ? "text-gray-400 bg-gray-100" : "text-[#3486cf] bg-[#3486cf]/8"}`}>
+                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_description ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
                       {propSite.hidden_description ? "Hidden" : "Shown"}
                     </button>
                   </div>
@@ -3586,7 +3575,7 @@ if (loading) return (
                   <div className="flex items-center justify-between mb-1">
                     <label className="label-field !mb-0">Features (one per line)</label>
                     <button type="button" onClick={() => setPropField("hidden_features", !propSite.hidden_features)}
-                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_features ? "text-gray-400 bg-gray-100" : "text-[#3486cf] bg-[#3486cf]/8"}`}>
+                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_features ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
                       {propSite.hidden_features ? "Hidden" : "Shown"}
                     </button>
                   </div>
@@ -3602,7 +3591,7 @@ if (loading) return (
                   <div className="flex items-center justify-between mb-1">
                     <label className="label-field !mb-0">Video Tour URL (YouTube / Vimeo)</label>
                     <button type="button" onClick={() => setPropField("hidden_videoUrl", !propSite.hidden_videoUrl)}
-                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_videoUrl ? "text-gray-400 bg-gray-100" : "text-[#3486cf] bg-[#3486cf]/8"}`}>
+                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_videoUrl ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
                       {propSite.hidden_videoUrl ? "Hidden" : "Shown"}
                     </button>
                   </div>
@@ -3616,11 +3605,11 @@ if (loading) return (
             {/* Agent info — up to 4 listing agents */}
             <div className="card">
               <div className="flex items-center justify-between mb-3">
-                <h3 className="font-display text-[#3486cf] text-base">Listing Agents</h3>
+                <h3 className="font-display text-[#287db8] text-base">Listing Agents</h3>
                 {propSite.showAgentBranding !== false && (propSite.coAgents?.length || 0) < 3 && (
                   <button type="button"
                     onClick={() => setPropField("coAgents", [...(propSite.coAgents || []), { name: "", email: "", phone: "", brokerage: "", photo: "" }])}
-                    className="text-xs text-[#3486cf] border border-[#3486cf]/20 px-2.5 py-1 rounded hover:bg-[#3486cf]/5 transition-colors">
+                    className="text-xs text-[#287db8] border border-[#287db8]/20 px-2.5 py-1 rounded hover:bg-[#287db8]/5 transition-colors">
                     + Add Agent
                   </button>
                 )}
@@ -3634,7 +3623,7 @@ if (loading) return (
                 </div>
                 <button type="button"
                   onClick={() => setPropField("showAgentBranding", propSite.showAgentBranding === false)}
-                  className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 mt-0.5 ${propSite.showAgentBranding !== false ? "bg-[#3486cf]" : "bg-gray-300"}`}>
+                  className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 mt-0.5 ${propSite.showAgentBranding !== false ? "bg-[#287db8]" : "bg-gray-300"}`}>
                   <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${propSite.showAgentBranding !== false ? "translate-x-4" : "translate-x-0.5"}`} />
                 </button>
               </div>
@@ -3777,7 +3766,7 @@ if (loading) return (
                   href={`/${tenantSlug || ""}/property/${id}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-sm text-[#3486cf] underline underline-offset-2 hover:opacity-70"
+                  className="text-sm text-[#287db8] underline underline-offset-2 hover:opacity-70"
                 >
                   Preview website →
                 </a>
@@ -3799,7 +3788,7 @@ if (loading) return (
                     className="flex-1 input-field text-sm bg-gray-50 text-gray-600" />
                   <button
                     onClick={() => { navigator.clipboard.writeText(listingUrl); }}
-                    className="px-4 py-2 text-sm font-medium rounded-xl bg-[#3486cf] text-white hover:bg-[#3486cf]/90 transition-colors flex-shrink-0">
+                    className="px-4 py-2 text-sm font-medium rounded-xl bg-[#287db8] text-white hover:bg-[#287db8]/90 transition-colors flex-shrink-0">
                     Copy
                   </button>
                   <a href={listingUrl} target="_blank" rel="noopener noreferrer"
@@ -3818,7 +3807,7 @@ if (loading) return (
               <div className="flex items-center justify-between mb-4">
                 <p className="text-xs uppercase tracking-wide text-gray-400">Listing Analytics</p>
                 <button onClick={loadAnalytics} disabled={analyticsLoading}
-                  className="text-xs text-[#3486cf] hover:underline disabled:opacity-50">
+                  className="text-xs text-[#287db8] hover:underline disabled:opacity-50">
                   {analyticsLoading ? "Loading…" : "↻ Refresh"}
                 </button>
               </div>
@@ -3829,15 +3818,15 @@ if (loading) return (
               ) : (
                 <div className="grid grid-cols-3 gap-4 mb-4">
                   <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-3xl font-bold text-[#3486cf]">{analytics?.views ?? "—"}</p>
+                    <p className="text-3xl font-bold text-[#287db8]">{analytics?.views ?? "—"}</p>
                     <p className="text-xs text-gray-500 mt-1">Page Views</p>
                   </div>
                   <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-3xl font-bold text-[#3486cf]">{analytics?.inquiries?.length ?? "—"}</p>
+                    <p className="text-3xl font-bold text-[#287db8]">{analytics?.inquiries?.length ?? "—"}</p>
                     <p className="text-xs text-gray-500 mt-1">Inquiries</p>
                   </div>
                   <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-3xl font-bold text-[#3486cf]">
+                    <p className="text-3xl font-bold text-[#287db8]">
                       {analytics?.views && analytics?.inquiries?.length
                         ? `${((analytics.inquiries.length / analytics.views) * 100).toFixed(1)}%`
                         : "—"}
@@ -3872,7 +3861,7 @@ if (loading) return (
                         download="listing-qr.png"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-block text-xs font-medium text-[#3486cf] hover:underline">
+                        className="inline-block text-xs font-medium text-[#287db8] hover:underline">
                         ↓ Download high-res QR
                       </a>
                     </div>
@@ -3889,7 +3878,7 @@ if (loading) return (
                     href={`/${tenantSlug}/property/${id}/brochure`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl bg-[#3486cf] text-white hover:bg-[#3486cf]/90 transition-colors">
+                    className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl bg-[#287db8] text-white hover:bg-[#287db8]/90 transition-colors">
                     <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                     </svg>
@@ -3914,7 +3903,7 @@ if (loading) return (
                       <button
                         onClick={saveBrochurePhotos}
                         disabled={savingBrochure}
-                        className="text-xs font-semibold px-4 py-2 rounded-lg bg-[#3486cf] text-white hover:bg-[#3486cf]/90 transition-colors disabled:opacity-50">
+                        className="text-xs font-semibold px-4 py-2 rounded-lg bg-[#287db8] text-white hover:bg-[#287db8]/90 transition-colors disabled:opacity-50">
                         {savingBrochure ? "Saving…" : "Save brochure photos"}
                       </button>
                       {brochureMsg.text && (
@@ -3939,7 +3928,7 @@ if (loading) return (
                     <div key={inq.id} className="py-3 grid grid-cols-3 gap-3 text-sm">
                       <div>
                         <p className="font-medium text-[#0F172A]">{inq.name}</p>
-                        <a href={`mailto:${inq.email}`} className="text-xs text-[#3486cf] hover:underline">{inq.email}</a>
+                        <a href={`mailto:${inq.email}`} className="text-xs text-[#287db8] hover:underline">{inq.email}</a>
                         {inq.phone && <p className="text-xs text-gray-400">{inq.phone}</p>}
                       </div>
                       <div className="col-span-2">
@@ -3969,12 +3958,12 @@ if (loading) return (
               <div className="flex items-center justify-between mb-4">
                 <p className="text-xs uppercase tracking-wide text-gray-400">Listing Activity</p>
                 <button onClick={() => loadActivity()}
-                  className="text-xs text-[#3486cf] hover:underline">Refresh</button>
+                  className="text-xs text-[#287db8] hover:underline">Refresh</button>
               </div>
 
               {activityLoading ? (
                 <div className="flex justify-center py-8">
-                  <div className="w-4 h-4 border-2 border-[#3486cf]/30 border-t-[#3486cf] rounded-full animate-spin" />
+                  <div className="w-4 h-4 border-2 border-[#287db8]/30 border-t-[#287db8] rounded-full animate-spin" />
                 </div>
               ) : activityLog.length === 0 ? (
                 <p className="text-sm text-gray-400 text-center py-6">No activity yet. Emails, links, deliveries, payments, and gallery views will appear here.</p>
@@ -4038,13 +4027,13 @@ if (loading) return (
                           {ev.fileName && <p className="text-xs text-gray-500 break-words">{ev.fileName}</p>}
                           {ev.message && (
                             <details className="mt-1">
-                              <summary className="text-xs text-[#3486cf] cursor-pointer select-none">View details</summary>
+                              <summary className="text-xs text-[#287db8] cursor-pointer select-none">View details</summary>
                               <pre className="text-xs text-gray-600 whitespace-pre-wrap break-words mt-1 bg-gray-50 rounded-lg p-2 border border-gray-100 overflow-x-auto">{scrubMoney(ev.message)}</pre>
                             </details>
                           )}
                           {ev.link && (
                             <button onClick={() => { navigator.clipboard.writeText(ev.link); toast("Link copied."); }}
-                              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#3486cf] hover:underline">
+                              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#287db8] hover:underline">
                               <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
                               Copy link
                             </button>
@@ -4072,7 +4061,7 @@ if (loading) return (
                 {[["all","All"],["pending","Pending"],["acknowledged","In Progress"],["resolved","Resolved"]].map(([val, label]) => (
                   <button key={val} onClick={() => { setRevFilter(val); setRevisions(null); loadRevisions(); }}
                     className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                      revFilter === val ? "bg-[#3486cf] text-white" : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                      revFilter === val ? "bg-[#287db8] text-white" : "bg-gray-100 text-gray-500 hover:bg-gray-200"
                     }`}>
                     {label}
                   </button>
@@ -4082,7 +4071,7 @@ if (loading) return (
 
             {revisionsLoading || revisions === null ? (
               <div className="flex items-center justify-center h-48">
-                <div className="w-5 h-5 border-2 border-[#3486cf]/30 border-t-[#3486cf] rounded-full animate-spin" />
+                <div className="w-5 h-5 border-2 border-[#287db8]/30 border-t-[#287db8] rounded-full animate-spin" />
               </div>
             ) : (() => {
               const filtered = revisions.filter((r) => revFilter === "all" || r.status === revFilter);
@@ -4138,7 +4127,7 @@ if (loading) return (
                                   <div className="flex flex-wrap gap-2">
                                     {items.map((m, i) => (
                                       <button key={i} type="button" onClick={() => setLightbox({ items, index: i })}
-                                        className="relative w-20 h-20 rounded-lg overflow-hidden border border-gray-200 hover:border-[#3486cf] transition-colors group"
+                                        className="relative w-20 h-20 rounded-lg overflow-hidden border border-gray-200 hover:border-[#287db8] transition-colors group"
                                         title={m.name || `Photo ${i + 1}`}>
                                         {m.url ? <img src={m.url} alt={m.name} className="w-full h-full object-cover" />
                                                : <span className="w-full h-full flex items-center justify-center text-[10px] text-gray-400">Photo {i + 1}</span>}
@@ -4154,13 +4143,13 @@ if (loading) return (
                               <textarea rows={2}
                                 value={revNotes[r.id] ?? r.adminNotes ?? ""}
                                 onChange={(e) => setRevNotes((n) => ({ ...n, [r.id]: e.target.value }))}
-                                className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#3486cf]/30 resize-none"
+                                className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#287db8]/30 resize-none"
                                 placeholder="Internal notes (not visible to agent)…" />
                             </div>
                             <div className="flex gap-2 flex-wrap">
                               {r.status === "pending" && (
                                 <button onClick={() => updateRevisionStatus(r.id, "acknowledged")} disabled={revSaving === r.id}
-                                  className="text-sm font-medium px-4 py-2 rounded-lg border border-[#3486cf] text-[#3486cf] hover:bg-[#EEF5FC] transition-colors disabled:opacity-50">
+                                  className="text-sm font-medium px-4 py-2 rounded-lg border border-[#287db8] text-[#287db8] hover:bg-[#EEF5FC] transition-colors disabled:opacity-50">
                                   {revSaving === r.id ? "Saving…" : "Acknowledge"}
                                 </button>
                               )}
@@ -4276,7 +4265,7 @@ if (loading) return (
                           <button key={a.email} type="button"
                             onMouseEnter={() => setToSuggestHl(i)}
                             onClick={() => pick(a)}
-                            className={`w-full text-left px-3 py-2 flex flex-col ${i === toSuggestHl ? "bg-[#3486cf]/10" : "hover:bg-gray-50"}`}>
+                            className={`w-full text-left px-3 py-2 flex flex-col ${i === toSuggestHl ? "bg-[#287db8]/10" : "hover:bg-gray-50"}`}>
                             {a.name ? <span className="text-sm font-medium text-gray-800 leading-tight">{a.name}</span> : null}
                             <span className={`text-xs ${a.name ? "text-gray-500" : "text-gray-800"}`}>{a.email}</span>
                           </button>
@@ -4311,7 +4300,7 @@ if (loading) return (
                   {[["now", "Send Now"], ["later", "Schedule"]].map(([val, label]) => (
                     <button key={val} type="button" onClick={() => setDeliveryMode(val)}
                       className={`flex-1 py-2 font-medium transition-colors ${
-                        deliveryMode === val ? "bg-[#3486cf] text-white" : "bg-white text-gray-500 hover:bg-gray-50"
+                        deliveryMode === val ? "bg-[#287db8] text-white" : "bg-white text-gray-500 hover:bg-gray-50"
                       }`}>
                       {label}
                     </button>
@@ -4342,7 +4331,7 @@ if (loading) return (
                   <p>Hi {booking.clientName?.split(" ")[0] || "there"},</p>
                   {emailNote && <p className="italic text-gray-500">{emailNote}</p>}
                   <p>Your media for <strong>{address}</strong> is ready to view and download.</p>
-                  <p className="text-[#3486cf] underline text-xs">[ View Gallery → ]</p>
+                  <p className="text-[#287db8] underline text-xs">[ View Gallery → ]</p>
                 </div>
               )}
 
@@ -4352,7 +4341,7 @@ if (loading) return (
                 <label className="flex items-start gap-2.5 cursor-pointer select-none rounded-xl border border-gray-200 px-3.5 py-3">
                   <input type="checkbox" checked={markFulfilled}
                     onChange={(e) => setMarkFulfilled(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded accent-[#3486cf]" />
+                    className="mt-0.5 h-4 w-4 rounded accent-[#287db8]" />
                   <span className="text-sm text-gray-700">
                     Mark this order as <strong>fulfilled</strong>
                     <span className="block text-xs text-gray-400 mt-0.5">Closes the listing out as done. Leave unchecked if there's still work to finish.</span>
