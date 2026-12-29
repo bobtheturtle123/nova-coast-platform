@@ -2536,12 +2536,13 @@ if (loading) return (
                 file:      <><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v5h5" /></>,
                 layers:    <><path d="m12 2 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5M3 17l9 5 9-5" /></>,
               };
+              // Prototype shows 4 media counts; the overall asset total is surfaced
+              // as text beside the delivery chip (`assetstatus`), not as a 5th stat.
               const counts = [
                 { v: images.length,                         l: "Photos",      i: "image" },
                 { v: videos.length,                         l: "Videos",      i: "video" },
                 { v: (gallery?.floorPlans || []).length,    l: "Floor plans", i: "floorPlan" },
                 { v: (gallery?.attachedFiles || []).length, l: "Documents",   i: "file" },
-                { v: totalAssets,                           l: "Total assets", i: "layers", strong: true },
               ];
               return (
                 <div className="rounded-[10px] border overflow-hidden order-5" style={{ background: OV.cardBg, borderColor: OV.cardBorder }}>
@@ -2561,8 +2562,9 @@ if (loading) return (
                         </div>
                       ))}
                     </div>
-                    {/* Delivery status — separated badge */}
-                    <div className="flex items-center lg:flex-shrink-0 lg:border-l lg:pl-5" style={{ borderColor: OV.divider }}>
+                    {/* Delivery status — asset total + separated badge (prototype assetstatus) */}
+                    <div className="flex items-center gap-3 lg:flex-shrink-0 lg:border-l lg:pl-5" style={{ borderColor: OV.divider }}>
+                      <span style={{ fontSize: 13, color: OV.textMuted }}>{totalAssets} assets</span>
                       <span className={`inline-flex items-center gap-1.5 text-[13px] font-medium px-2.5 py-1.5 rounded-lg ${gallery?.delivered ? "bg-green-50 text-green-700 border border-green-200" : gallery?.unlocked ? "bg-blue-50 text-blue-700 border border-blue-200" : "bg-amber-50 text-amber-700 border border-amber-200"}`}>
                         <span className={`w-2 h-2 rounded-full flex-shrink-0 ${gallery?.delivered ? "bg-green-500" : gallery?.unlocked ? "bg-blue-500" : "bg-amber-400"}`} />
                         {gallery?.delivered ? "Delivered" : gallery?.unlocked ? "Unlocked for preview" : "Not yet delivered"}
