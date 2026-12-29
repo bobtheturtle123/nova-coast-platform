@@ -123,13 +123,31 @@ describe("reconcileOutstanding", () => {
     expect(r.outstandingCents).toBe(17500);
   });
 
-  it("returns zero outstanding when fully collected", () => {
+  it("returns zero outstanding when fully collected and stored balance is cleared", () => {
+    // Settlement resets remainingBalance to 0, so a genuinely fully-paid booking
+    // reconciles to 0 and the call-site guards (balancePaid/paidInFull) never
+    // reach the charge.
     const r = reconcileOutstanding({
       totalCents: 47500,
-      storedRemainingCents: 10000,
+      storedRemainingCents: 0,
       ledgerCollectedCents: 47500,
     });
     expect(r.outstandingCents).toBe(0);
+  });
+
+  it("charges a tenant-raised balance the ledger can't explain (never under-asks)", () => {
+    // Booking was settled ($475 collected) then a $334 service was added. The
+    // increase was written to remainingBalance but not to totalPrice, so the
+    // ledger-accurate remaining is ~$0. The client is SHOWN $334 on the gallery,
+    // so the charge must collect $334 — not refuse as "balance too low".
+    const r = reconcileOutstanding({
+      totalCents: 47500,
+      storedRemainingCents: 33400,
+      ledgerCollectedCents: 47500,
+    });
+    expect(r.usedLedger).toBe(true);
+    expect(r.accurateRemainingCents).toBe(0); // ledger figure preserved for drift display
+    expect(r.outstandingCents).toBe(33400);   // but we charge what the client is shown
   });
 
   it("reconciles from offline amount even with no ledger", () => {
