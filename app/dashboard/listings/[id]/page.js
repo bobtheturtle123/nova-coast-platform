@@ -681,6 +681,13 @@ const [listingUrl,       setListingUrl]        = useState("");
   // Deposit recipient: "all" (every agent on the booking) or a specific agent email.
   const [depositRecipient, setDepositRecipient] = useState("all");
 
+  // Payments tab v2 — single request flow (review-before-send). payKind is the
+  // selected radio amount; reviewMode (when set) opens the review-only modal and
+  // names which request is being reviewed. Nothing sends until the modal confirms.
+  const [payKind,          setPayKind]          = useState(null); // "deposit" | "balance" | "full"
+  const [reviewMode,       setReviewMode]       = useState(null); // null | "deposit" | "balance" | "full" | "invoice"
+  const [recordOpenV2,     setRecordOpenV2]     = useState(false);
+
   // Manual payment recording
   const [manualMode,   setManualMode]   = useState(null); // "deposit" | "full" | null
   const [manualAmount, setManualAmount] = useState("");
@@ -702,6 +709,11 @@ const [listingUrl,       setListingUrl]        = useState("");
   const [agreementConfigured, setAgreementConfigured] = useState(false);
   const [agreementSending,    setAgreementSending]    = useState(false);
   const [agreementMsg,        setAgreementMsg]        = useState("");
+  // The actual tenant agreement document text (reused from the already-fetched
+  // tenant config) + its resolved preview state, for the preview-then-send modal.
+  const [agreementText,       setAgreementText]       = useState("");
+  const [agreementPreview,    setAgreementPreview]    = useState(false);
+  const [agreementVersion,    setAgreementVersion]    = useState("");
 
   // Autofill (MLS / Redfin)
   const [autofillSource, setAutofillSource] = useState("");
@@ -850,6 +862,7 @@ const [listingUrl,       setListingUrl]        = useState("");
       } catch { /* name index is best-effort */ }
       setShowWeather(tenant?.availability?.showWeather ?? true);
       setAgreementConfigured(!!tenant?.bookingConfig?.serviceAgreement?.text);
+      setAgreementText(tenant?.bookingConfig?.serviceAgreement?.text || "");
       setQcMode(tenant?.bookingConfig?.qcMode === "assign" ? "assign" : "notify_all");
     }
 
@@ -1091,6 +1104,23 @@ const [listingUrl,       setListingUrl]        = useState("");
     } finally {
       setAgreementSending(false);
     }
+  }
+
+  // Open the agreement preview modal, resolving the document version the same
+  // way the signing route does: sha1(text).slice(0,12). Blocks when there is no
+  // template. The preview renders the ACTUAL tenant document; sending happens
+  // only from inside the modal, against this exact reviewed snapshot.
+  async function openAgreementPreview() {
+    if (demoGuard()) return;
+    const text = booking?.contractText || agreementText || "";
+    if (!text) { setAgreementMsg("No agreement template configured for this account."); return; }
+    try {
+      const buf = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(text));
+      const hex = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+      setAgreementVersion(hex.slice(0, 12));
+    } catch { setAgreementVersion(booking?.contractAgreementVersion || ""); }
+    setAgreementMsg("");
+    setAgreementPreview(true);
   }
 
   function downloadAgreement() {
@@ -2623,351 +2653,314 @@ if (loading) return (
         {tab === "orders" && (
           // One column on mobile, two on sm+ — a fixed 1fr/1fr cramped both
           // columns on phones so buttons/text got clipped.
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start max-w-[900px]">
-            {/* Left col */}
-            <div className="space-y-4">
-            {/* Appointment Record */}
-            <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-              <div className="px-[17px] py-3 border-b border-gray-100"><span className="text-[13px] font-bold text-[#0F172A]">Appointment Record</span></div>
-              <div className="px-[17px]" style={{ paddingTop: 2, paddingBottom: 4 }}>
-                {[
-                  { k: "Client",       v: booking.clientName },
-                  { k: "Email",        v: booking.clientEmail, link: `mailto:${booking.clientEmail}` },
-                  { k: "Phone",        v: booking.clientPhone },
-                  { k: "Property",     v: booking.fullAddress || booking.address },
-                  { k: "Shoot date",   v: booking.shootDate ? `${new Date(booking.shootDate + "T12:00:00").toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}${booking.shootTime ? ` · ${valToLabel(booking.shootTime)}` : ""}` : null },
-                  { k: "Photographer", v: booking.photographerName },
-                  { k: "Source",       v: booking.source, muted: true },
-                ].filter((r) => r.v).map((row) => (
-                  <div key={row.k} className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-0.5 sm:gap-4 py-2.5 border-b last:border-b-0" style={{ borderColor: "#F4F0E3", fontSize: 13 }}>
-                    <span className="flex-shrink-0" style={{ color: "#6B7280" }}>{row.k}</span>
-                    {row.link
-                      ? <a href={row.link} className="text-left sm:text-right break-words [overflow-wrap:anywhere] min-w-0" style={{ color: "#287db8", fontWeight: 600 }}>{row.v}</a>
-                      : <span className="text-left sm:text-right break-words [overflow-wrap:anywhere] min-w-0" style={{ fontWeight: row.muted ? 400 : 600, color: row.muted ? "#9CA3AF" : "#0F172A" }}>{row.v}</span>}
-                  </div>
-                ))}
-                {booking.notes && (
-                  <div className="pt-2.5">
-                    <p className="text-xs text-gray-400 mb-1">Notes</p>
-                    <p className="text-gray-600 italic text-sm">"{booking.notes}"</p>
-                  </div>
-                )}
-              </div>
-            </div>
+          <div className="pay-v2 space-y-4 max-w-[760px]">
+          {(() => {
+            // Tolerate Firestore Timestamps ({_seconds}) alongside ISO strings.
+            const parseD = (v) => { if (!v) return null; const d = v?.toDate?.() ?? (v?._seconds ? new Date(v._seconds * 1000) : new Date(v)); return (d && !isNaN(d.getTime())) ? d : null; };
 
-            {/* Services Ordered — payments tab */}
-            <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-              <div className="px-[17px] py-3 border-b border-gray-100"><span className="text-[13px] font-bold text-[#0F172A]">Services Ordered</span></div>
-            {(booking.packageId || booking.serviceIds?.length > 0 || booking.customLineItems?.length > 0) && (
-              <div className="px-[17px] py-3">
-                {(() => {
-                  const allItems = [
-                    ...(catalog?.packages || []),
-                    ...(catalog?.services  || []),
-                    ...(catalog?.addons    || []),
-                  ];
-                  const nameOf = (svcId) => productNames[svcId] || allItems.find((x) => x.id === svcId)?.name || "Removed product";
-                  const pkgIds2 = booking.packageIds?.length > 0 ? booking.packageIds : (booking.packageId ? [booking.packageId] : []);
-                  return (
-                    <div className="space-y-2 text-sm">
-                      {pkgIds2.map((pid) => (
-                        <div key={pid} className="flex items-center gap-2">
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium">Package</span>
-                          <span className="font-medium text-[#0F172A]">{nameOf(pid)}</span>
-                        </div>
-                      ))}
-                      {booking.serviceIds?.map((s) => (
-                        <div key={s} className="flex items-center gap-2">
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 font-medium">Service</span>
-                          <span className="text-[#0F172A]">{nameOf(s)}</span>
-                        </div>
-                      ))}
-                      {booking.addonIds?.map((a) => (
-                        <div key={a} className="flex items-center gap-2">
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-medium">Add-on</span>
-                          <span className="text-[#0F172A]">{nameOf(a)}</span>
-                        </div>
-                      ))}
-                      {booking.customLineItems?.map((l, i) => (
-                        <div key={i} className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 font-medium">Custom</span>
-                            <span className="text-[#0F172A]">{l.label}</span>
-                          </div>
-                          {canViewRevenue && <span className="text-sm font-medium text-[#287db8]">${l.price}</span>}
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })()}
-              </div>
-            )}
-            </div>{/* end services card */}
-            </div>{/* end left col */}
+            // Everyone who can receive a DEPOSIT request: primary client plus any
+            // additional agents on the booking, deduped by email. send-deposit mints
+            // ONE shared link — whoever pays first settles the single balance.
+            const depAgents = [
+              { name: booking.clientName || "", email: String(booking.clientEmail || "").toLowerCase().trim() },
+              ...(booking.additionalClients || []).map((a) => ({ name: a?.name || "", email: String(a?.email || "").toLowerCase().trim() })),
+            ].filter((a) => a.email);
+            const seenDep = new Set();
+            const uniqAgents = depAgents.filter((a) => (seenDep.has(a.email) ? false : seenDep.add(a.email)));
 
-            {/* Right col */}
-            <div className="space-y-4">
+            // Respect the tenant's deposit rule (never a hardcoded 50%).
+            const depositConfigured = !booking.depositPaid
+              && catalog?.bookingConfig?.deposit?.type !== "none"
+              && catalog?.bookingConfig?.deposit?.type !== "full"
+              && Number(booking.depositAmount) > 0;
+            const nothingCollected = !booking.depositPaid && !booking.balancePaid && !booking.paidInFull;
 
-              {/* Payment Summary */}
+            // One mutually-exclusive set of amount options, from authoritative state.
+            const kinds = [];
+            if (balanceDue) {
+              if (nothingCollected && depositConfigured) kinds.push({ key: "deposit", label: "Deposit", amount: Number(booking.depositAmount) || 0 });
+              if (nothingCollected)                      kinds.push({ key: "full", label: "Full payment", amount: accurateBalance });
+              if (!nothingCollected)                     kinds.push({ key: "balance", label: "Remaining balance", amount: accurateBalance });
+            }
+            const effKind = kinds.find((k) => k.key === payKind) ? payKind : (kinds[0]?.key || null);
+            const sel = kinds.find((k) => k.key === effKind) || null;
+            const amount = sel ? sel.amount : 0;
+            const validAmount = amount >= 0.5;
+            const isDeposit = effKind === "deposit";
+
+            // Deposit → agent recipient list; balance/full/invoice → primary client only
+            // (send-invoice emails booking.clientEmail). Recipients differ by amount,
+            // so the recipient control is explicit.
+            const primaryClient = [{ name: booking.clientName || "", email: String(booking.clientEmail || "").trim() }].filter((a) => a.email);
+            const depRecipients = isDeposit
+              ? (uniqAgents.length > 1 && depositRecipient !== "all" ? uniqAgents.filter((a) => a.email === depositRecipient) : uniqAgents)
+              : primaryClient;
+            const whoLabel = isDeposit
+              ? (uniqAgents.length > 1 && depositRecipient === "all" ? `all agents (${uniqAgents.length})` : (depRecipients[0]?.name || depRecipients[0]?.email || booking.clientEmail))
+              : (booking.clientName || booking.clientEmail);
+
+            const payStatus = (booking.paidInFull || booking.balancePaid)
+              ? { t: "Paid in full", c: "#087F5B", bg: "#E8F8EF" }
+              : (booking.depositPaid || amountCollected > 0)
+                ? { t: "Partially paid", c: "#A45B0A", bg: "#FFF4DF" }
+                : { t: "Awaiting payment", c: "#A45B0A", bg: "#FFF4DF" };
+
+            // Review-modal target, resolved for whichever request is under review.
+            const rvDeposit    = reviewMode === "deposit";
+            const rvRecipients = rvDeposit ? depRecipients : primaryClient;
+            const rvAmount     = reviewMode === "deposit" ? (Number(booking.depositAmount) || 0) : accurateBalance;
+            const rvTypeLabel  = reviewMode === "deposit" ? "deposit"
+              : reviewMode === "full" ? "full payment"
+              : reviewMode === "balance" ? "remaining balance"
+              : "invoice";
+            const rvCd = rvDeposit ? parseD(booking.emailCooldowns?.deposit) : parseD(booking.emailCooldowns?.invoice);
+            const rvRecentlySent = !!rvCd && (Date.now() - rvCd.getTime() < 4 * 3600 * 1000);
+            const rvSending = rvDeposit ? sendingDeposit : sendingInvoice;
+            const rvIsInvoice = reviewMode === "invoice";
+
+            // Nothing sends until THIS runs (modal confirm only). Latched against
+            // duplicate clicks; the secure link is minted server-side and emailed —
+            // never shown here.
+            async function confirmSend() {
+              const token = await auth.currentUser?.getIdToken(true);
+              if (rvDeposit) {
+                if (sendingDeposit) return;
+                setSendingDeposit(true); setDepositLinkMsg(""); setDepositUrl("");
+                try {
+                  const res = await fetch(`/api/dashboard/bookings/${id}/send-deposit`, {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                    body: JSON.stringify(depositRecipient === "all" ? {} : { agentEmail: depositRecipient }),
+                  });
+                  const d = await res.json().catch(() => ({}));
+                  if (res.ok && d.url) {
+                    const list = d.recipients || [];
+                    setDepositLinkMsg(d.emailSent ? (list.length > 1 ? `Deposit request sent to ${d.sentCount} agents` : `Deposit request sent to ${list[0] || booking.clientEmail}`) : "Secure payment link generated and stored in activity");
+                    setReviewMode(null); loadActivity();
+                  } else setDepositLinkMsg(d.error || "Failed to send.");
+                } catch { setDepositLinkMsg("Failed to send."); } finally { setSendingDeposit(false); }
+              } else {
+                if (sendingInvoice) return;
+                setSendingInvoice(true); setInvoiceMsg("");
+                try {
+                  const res = await fetch(`/api/dashboard/bookings/${id}/send-invoice`, {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                    body: JSON.stringify({ payFull: reviewMode === "full" }),
+                  });
+                  const d = await res.json().catch(() => ({}));
+                  if (res.ok) { setInvoiceMsg(`Invoice sent to ${booking.clientEmail}`); setReviewMode(null); loadActivity(); }
+                  else if (res.status === 429) setInvoiceMsg("An invoice was emailed in the last 4 hours — please wait before resending.");
+                  else setInvoiceMsg(d.error || "Failed to send.");
+                } catch { setInvoiceMsg("Failed to send."); } finally { setSendingInvoice(false); }
+              }
+            }
+
+            const money = (n) => formatCurrency(n, currency, locale);
+
+            return (
+              <>
+              {/* Payment summary */}
               {canViewRevenue && (
                 <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[17px] py-3 border-b border-gray-100"><span className="text-[13px] font-bold text-[#0F172A]">Payment Summary</span></div>
+                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between gap-3">
+                    <span className="text-[13px] font-bold text-[#0F172A]">Payment summary</span>
+                    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap" style={{ background: payStatus.bg, color: payStatus.c }}>{payStatus.t}</span>
+                  </div>
                   <div className="px-[17px] py-3">
                     {[
-                      { k: "Total",       v: formatCurrency(bookingTotal, currency, locale),       bold: true },
-                      // "Collected" / "Balance due" reflect what was ACTUALLY
-                      // captured (payment ledger), not the stored expected
-                      // figures — so a stale-link partial payment can't show as
-                      // fully paid and the balance can't under-state what's owed.
-                      { k: booking.paidInFull || booking.balancePaid ? "Collected" : "Deposit", v: booking.depositPaid || booking.paidInFull || booking.balancePaid ? `${formatCurrency(amountCollected, currency, locale)} paid` : `${formatCurrency(booking.depositAmount, currency, locale)} — unpaid`,  color: booking.depositPaid || booking.paidInFull || booking.balancePaid ? "#059669" : "#D97706" },
-                      { k: "Balance due", v: (booking.paidInFull || booking.balancePaid) ? "Paid" : formatCurrency(accurateBalance, currency, locale), color: (booking.paidInFull || booking.balancePaid) ? "#059669" : "#D97706" },
-                      ...(booking.tipAmount > 0 ? [{ k: "Tip", v: `+${formatCurrency(booking.tipAmount, currency, locale)}`, color: "#059669" }] : []),
+                      { k: "Order total", v: money(bookingTotal), bold: true },
+                      ...(promoDiscount > 0 ? [{ k: "Discount", v: `−${money(promoDiscount)}`, color: "#087F5B" }] : []),
+                      // Collected / Balance reflect what was ACTUALLY captured (ledger),
+                      // not stored expected figures.
+                      { k: "Collected", v: `${money(amountCollected)}${amountCollected > 0 ? " paid" : ""}`, color: amountCollected > 0 ? "#087F5B" : "#6B7280" },
+                      { k: "Balance due", v: (booking.paidInFull || booking.balancePaid) ? "Paid" : money(accurateBalance), color: (booking.paidInFull || booking.balancePaid) ? "#087F5B" : "#A45B0A" },
+                      ...(depositConfigured ? [{ k: `Deposit${catalog?.bookingConfig?.depositPercent ? ` (${catalog.bookingConfig.depositPercent}%)` : ""}`, v: `${money(Number(booking.depositAmount) || 0)} — ${booking.depositPaid ? "paid" : "unpaid"}`, color: booking.depositPaid ? "#087F5B" : "#A45B0A" }] : []),
+                      ...(booking.tipAmount > 0 ? [{ k: "Tip", v: `+${money(booking.tipAmount)}`, color: "#087F5B" }] : []),
                     ].map((r) => (
                       <div key={r.k} className="flex justify-between py-2 border-b last:border-b-0" style={{ borderColor: "#F4F0E3", fontSize: 13 }}>
                         <span style={{ color: "#6B7280" }}>{r.k}</span>
                         <span style={{ fontWeight: r.bold ? 700 : 600, color: r.color || "#0F172A" }}>{r.v}</span>
                       </div>
                     ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Collect Payment */}
-              {canViewRevenue && (
-                <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between">
-                    <span className="text-[13px] font-bold text-[#0F172A]">Collect Payment</span>
-                    {booking.source === "phone" && <span className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full" style={{ background: "#FEF3C7", color: "#92400E", border: "1px solid #FCD34D" }}>Manual / phone</span>}
-                  </div>
-                  <div className="px-[17px] py-4 space-y-2">
-                    {!booking.depositPaid && catalog?.bookingConfig?.deposit?.type !== "none" && catalog?.bookingConfig?.deposit?.type !== "full" && (() => {
-                      // Everyone who can receive the deposit request: the primary
-                      // client plus any additional agents on the booking, deduped by email.
-                      const depAgents = [
-                        { name: booking.clientName || "", email: String(booking.clientEmail || "").toLowerCase().trim() },
-                        ...(booking.additionalClients || []).map((a) => ({ name: a?.name || "", email: String(a?.email || "").toLowerCase().trim() })),
-                      ].filter((a) => a.email);
-                      const seenDep = new Set();
-                      const uniqAgents = depAgents.filter((a) => (seenDep.has(a.email) ? false : seenDep.add(a.email)));
-                      return (
-                        <>
-                          {uniqAgents.length > 1 && (
-                            <select
-                              value={depositRecipient}
-                              onChange={(e) => setDepositRecipient(e.target.value)}
-                              disabled={sendingDeposit}
-                              className="w-full text-[12.5px] py-2 px-2.5 rounded-lg border border-gray-200 text-gray-700 bg-white disabled:opacity-50">
-                              <option value="all">All agents ({uniqAgents.length})</option>
-                              {uniqAgents.map((a) => (
-                                <option key={a.email} value={a.email}>{a.name ? `${a.name} — ${a.email}` : a.email}</option>
-                              ))}
-                            </select>
-                          )}
-                          <button
-                            disabled={sendingDeposit || uniqAgents.length === 0}
-                            onClick={async () => {
-                              setSendingDeposit(true); setDepositLinkMsg(""); setDepositUrl("");
-                              try {
-                                const token = await auth.currentUser?.getIdToken(true);
-                                const res = await fetch(`/api/dashboard/bookings/${id}/send-deposit`, {
-                                  method: "POST",
-                                  headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-                                  body: JSON.stringify(depositRecipient === "all" ? {} : { agentEmail: depositRecipient }),
-                                });
-                                const d = await res.json();
-                                if (res.ok && d.url) {
-                                  setDepositUrl(d.url);
-                                  if (d.emailSent) {
-                                    const list = d.recipients || [];
-                                    setDepositLinkMsg(
-                                      list.length > 1
-                                        ? `Deposit request sent to ${d.sentCount} agents`
-                                        : `Deposit request sent to ${list[0] || booking.clientEmail}`
-                                    );
-                                  } else setDepositLinkMsg("Link generated");
-                                } else setDepositLinkMsg(d.error || "Failed.");
-                              } catch { setDepositLinkMsg("Failed."); } finally { setSendingDeposit(false); }
-                            }}
-                            className="w-full btn-primary text-sm py-2 disabled:opacity-50">
-                            {sendingDeposit ? "Sending…" : (() => {
-                              const pct = booking.totalPrice > 0 && booking.depositAmount > 0
-                                ? Math.round((booking.depositAmount / booking.totalPrice) * 100)
-                                : (catalog?.bookingConfig?.depositPercent ?? 50);
-                              const who = uniqAgents.length > 1 && depositRecipient === "all" ? " to all agents" : "";
-                              return `Send ${pct}% deposit request${who}${booking.depositAmount ? ` · ${formatCurrency(booking.depositAmount, currency, locale)}` : ""}`;
-                            })()}
-                          </button>
-                        </>
-                      );
-                    })()}
-                    {balanceDue && (
-                      <button
-                        disabled={sendingInvoice || !booking.clientEmail}
-                        onClick={async () => {
-                          setSendingInvoice(true); setInvoiceMsg("");
-                          try {
-                            const token = await auth.currentUser?.getIdToken(true);
-                            const res = await fetch(`/api/dashboard/bookings/${id}/send-invoice`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
-                            if (res.ok) setInvoiceMsg(`Invoice sent to ${booking.clientEmail}`);
-                            else { const d = await res.json(); setInvoiceMsg(d.error || "Failed."); }
-                          } catch { setInvoiceMsg("Failed."); } finally { setSendingInvoice(false); }
-                        }}
-                        className="w-full text-sm py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
-                        {sendingInvoice ? "Sending…" : `Send full payment link${booking.totalPrice ? ` · ${formatCurrency(booking.totalPrice, currency, locale)}` : ""}`}
-                      </button>
-                    )}
-                    {balanceDue && (
-                    <div className="flex gap-2">
-                      <button
-                        disabled={sendingReminder || !booking.clientEmail}
-                        onClick={async () => {
-                          setSendingReminder(true); setReminderMsg("");
-                          try {
-                            const token = await auth.currentUser?.getIdToken(true);
-                            const res = await fetch(`/api/dashboard/bookings/${id}/send-reminder`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
-                            if (res.ok) setReminderMsg(`Reminder sent to ${booking.clientEmail}`);
-                            else { const d = await res.json(); setReminderMsg(d.error || "Failed."); }
-                          } catch { setReminderMsg("Failed."); } finally { setSendingReminder(false); }
-                        }}
-                        className="flex-1 text-sm py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50 whitespace-nowrap" style={{ fontSize: 12 }}>
-                        {sendingReminder ? "Sending…" : "Send reminder"}
-                      </button>
-                      <button
-                        disabled={sendingInvoice || !booking.clientEmail}
-                        onClick={async () => {
-                          setSendingInvoice(true); setInvoiceMsg("");
-                          try {
-                            const token = await auth.currentUser?.getIdToken(true);
-                            const res = await fetch(`/api/dashboard/bookings/${id}/send-invoice`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
-                            if (res.ok) setInvoiceMsg(`Invoice sent to ${booking.clientEmail}`);
-                            else { const d = await res.json(); setInvoiceMsg(d.error || "Failed."); }
-                          } catch { setInvoiceMsg("Failed."); } finally { setSendingInvoice(false); }
-                        }}
-                        className="flex-1 text-sm py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50 whitespace-nowrap" style={{ fontSize: 12 }}>
-                        {sendingInvoice ? "Sending…" : "Email Invoice"}
-                      </button>
-                    </div>
-                    )}
-                    {!balanceDue && (
-                      <p className="text-sm text-emerald-600 font-medium py-1">✓ Paid in full</p>
-                    )}
-                    {balanceDue && (
-                    <div className="pt-2 border-t border-gray-100">
-                      {!manualMode ? (
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wide flex-1">Or record manually</span>
-                          {!booking.depositPaid && (
-                            <button onClick={() => { setManualMode("deposit"); setManualAmount(String(booking.depositAmount ?? "")); }} disabled={saving}
-                              className="text-xs py-1.5 px-3 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
-                              Mark deposit paid
-                            </button>
-                          )}
-                          {!booking.paidInFull && !booking.balancePaid && (
-                            <button onClick={() => { setManualMode("full"); setManualAmount(String(booking.totalPrice ?? "")); }} disabled={saving}
-                              className="text-xs py-1.5 px-3 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
-                              Mark paid in full
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <div>
-                          <p className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wide mb-1.5">
-                            {manualMode === "deposit" ? "Deposit amount received" : "Total amount received"}
-                          </p>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <div className="relative flex-1 min-w-[110px]">
-                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">{currency === "USD" ? "$" : ""}</span>
-                              <input type="number" min="0" step="0.01" value={manualAmount}
-                                onChange={(e) => setManualAmount(e.target.value)} autoFocus
-                                className="input-field text-sm w-full pl-6" placeholder="0.00" />
-                            </div>
-                            <select value={manualMethod} onChange={(e) => setManualMethod(e.target.value)}
-                              className="input-field text-sm" style={{ width: "auto", minWidth: 100 }}>
-                              <option value="card">Card</option>
-                              <option value="check">Check</option>
-                              <option value="cash">Cash</option>
-                              <option value="other">Other</option>
-                            </select>
-                            {manualMethod === "other" && (
-                              <input type="text" value={manualMethodOther} onChange={(e) => setManualMethodOther(e.target.value)}
-                                placeholder="Method (e.g. Venmo)" className="input-field text-sm flex-1 min-w-[110px]" />
-                            )}
-                            <button disabled={saving} onClick={async () => {
-                              const amt = Math.max(0, Number(manualAmount) || 0);
-                              const method = manualMethod === "other" ? (manualMethodOther.trim() || "other") : manualMethod;
-                              const note = manualNote.trim() || null;
-                              if (manualMode === "deposit") {
-                                await patchBooking({ depositPaid: true, depositAmount: amt, remainingBalance: Math.max(0, (booking.totalPrice || 0) - amt), offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
-                              } else {
-                                // Mark paid in full. Record the amount received without
-                                // touching totalPrice (which would trigger a deposit recalc).
-                                await patchBooking({ depositPaid: true, balancePaid: true, paidInFull: true, remainingBalance: 0, offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
-                              }
-                              setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote("");
-                            }} className="text-xs py-2 px-3 rounded-lg bg-[#287db8] text-white font-semibold hover:bg-[#21699b] transition-colors disabled:opacity-50 whitespace-nowrap">
-                              {saving ? "Saving…" : "Save"}
-                            </button>
-                            <button onClick={() => { setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote(""); }}
-                              className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
-                          </div>
-                          {/* Optional note — captured in the payment's activity-log entry. */}
-                          <input type="text" value={manualNote} onChange={(e) => setManualNote(e.target.value)}
-                            placeholder="Note (optional) — e.g. check #1234, paid at shoot"
-                            className="input-field text-sm w-full mt-2" />
-                        </div>
-                      )}
-                    </div>
-                    )}
-                    {(depositLinkMsg || invoiceMsg || reminderMsg) && (
-                      <p className="text-xs text-green-600 mt-1 break-words">{depositLinkMsg || invoiceMsg || reminderMsg}</p>
-                    )}
-                    {depositUrl && (
-                      <div className="p-2 bg-gray-50 rounded-lg break-all">
-                        <a href={depositUrl} target="_blank" rel="noreferrer" className="text-xs text-[#287db8] underline">{depositUrl}</a>
+                    {balanceMismatch && (
+                      <div className="mt-2 flex items-center justify-between gap-2 flex-wrap text-[12px]">
+                        <span className="text-amber-700">Stored balance ({money(storedBalance)}) differs from the real balance.</span>
+                        <button onClick={recalcBalance} disabled={saving} className="text-[#287db8] font-medium hover:underline disabled:opacity-50">Resync</button>
                       </div>
                     )}
                   </div>
                 </div>
               )}
 
-              {/* Service Agreement — unsigned: send / resend / remind */}
+              {/* Collect payment — one radio group, one recipient, one send button */}
+              {canViewRevenue && (
+                <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
+                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between">
+                    <span className="text-[13px] font-bold text-[#0F172A]">Collect payment</span>
+                    {booking.source === "phone" && <span className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full" style={{ background: "#FEF3C7", color: "#92400E", border: "1px solid #FCD34D" }}>Manual / phone</span>}
+                  </div>
+                  <div className="px-[17px] py-4 space-y-3">
+                    {!balanceDue ? (
+                      <p className="text-sm text-emerald-600 font-medium">✓ Payment complete</p>
+                    ) : kinds.length === 0 ? (
+                      <p className="text-sm text-gray-500">No balance to collect.</p>
+                    ) : (
+                      <>
+                        <fieldset className="m-0 p-0 border-0 space-y-2">
+                          <legend className="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1 p-0">Request amount</legend>
+                          {kinds.map((k) => (
+                            <label key={k.key} className="flex items-center gap-2.5 rounded-[11px] px-3 py-2.5 cursor-pointer transition-colors" style={{ border: `1px solid ${effKind === k.key ? "#2985c9" : "#D4DDE8"}`, background: effKind === k.key ? "#EEF7FF" : "#fff", boxShadow: effKind === k.key ? "inset 0 0 0 0.5px #2985c9" : "none" }}>
+                              <input type="radio" name="payReqType" value={k.key} checked={effKind === k.key} onChange={() => setPayKind(k.key)} style={{ accentColor: "#217dbd", width: 16, height: 16 }} />
+                              <span className="text-[13px]" style={{ color: effKind === k.key ? "#115b91" : "#13233B" }}>{k.label}</span>
+                              <span className="ml-auto text-[13px] font-semibold" style={{ color: effKind === k.key ? "#115b91" : "#13233B" }}>{money(k.amount)}</span>
+                            </label>
+                          ))}
+                        </fieldset>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1">Send to</label>
+                          {isDeposit && uniqAgents.length > 1 ? (
+                            <select value={depositRecipient} onChange={(e) => setDepositRecipient(e.target.value)} disabled={sendingDeposit}
+                              className="w-full text-[13px] py-2 px-2.5 rounded-lg border border-gray-200 text-gray-700 bg-white disabled:opacity-50">
+                              <option value="all">All agents ({uniqAgents.length})</option>
+                              {uniqAgents.map((a) => (
+                                <option key={a.email} value={a.email}>{a.name ? `${a.name} — ${a.email}` : a.email}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <div className="w-full text-[13px] py-2 px-2.5 rounded-lg border border-gray-200 bg-gray-50 text-gray-700 break-words [overflow-wrap:anywhere]">
+                              {isDeposit
+                                ? (uniqAgents[0]?.name ? `${uniqAgents[0].name} — ${uniqAgents[0].email}` : (uniqAgents[0]?.email || booking.clientEmail))
+                                : (booking.clientName ? `${booking.clientName} — ${booking.clientEmail}` : booking.clientEmail)}
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          disabled={!validAmount || sendingDeposit || sendingInvoice || depRecipients.length === 0}
+                          onClick={() => setReviewMode(effKind)}
+                          className="w-full btn-primary text-sm py-2.5 disabled:opacity-50 whitespace-normal">
+                          {`Send ${money(amount)} request to ${whoLabel}`}
+                        </button>
+                        {(() => {
+                          const cd = isDeposit ? parseD(booking.emailCooldowns?.deposit) : parseD(booking.emailCooldowns?.invoice);
+                          return cd && (Date.now() - cd.getTime() < 4 * 3600 * 1000)
+                            ? <p className="text-[11.5px] text-amber-700">A {isDeposit ? "deposit" : "payment"} request was emailed recently — you'll confirm a resend of the same request.</p>
+                            : null;
+                        })()}
+                      </>
+                    )}
+
+                    {(depositLinkMsg || invoiceMsg) && (
+                      <p className="text-xs text-green-600 break-words">{depositLinkMsg || invoiceMsg}</p>
+                    )}
+
+                    {/* Footer actions: email invoice + record payment (no raw link here) */}
+                    <div className="flex items-center gap-4 pt-3 border-t border-gray-100 flex-wrap">
+                      <button onClick={() => { setInvoiceMsg(""); setReviewMode("invoice"); }} disabled={!booking.clientEmail} className="text-[13px] font-medium text-[#287db8] hover:underline disabled:opacity-50 disabled:no-underline">Email invoice</button>
+                      {balanceDue && (
+                        <button onClick={() => { setRecordOpenV2((v) => !v); setManualMode(null); setManualAmount(""); }} className="text-[13px] font-medium text-[#287db8] hover:underline">Record payment</button>
+                      )}
+                    </div>
+
+                    {/* Manual external-payment recording (funds already received) */}
+                    {balanceDue && recordOpenV2 && (
+                      <div className="pt-2 border-t border-gray-100">
+                        {!manualMode ? (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wide flex-1">Record a payment already received</span>
+                            {!booking.depositPaid && depositConfigured && (
+                              <button onClick={() => { setManualMode("deposit"); setManualAmount(String(booking.depositAmount ?? "")); }} disabled={saving}
+                                className="text-xs py-1.5 px-3 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
+                                Record deposit
+                              </button>
+                            )}
+                            {!booking.paidInFull && !booking.balancePaid && (
+                              <button onClick={() => { setManualMode("full"); setManualAmount(String(booking.totalPrice ?? "")); }} disabled={saving}
+                                className="text-xs py-1.5 px-3 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
+                                Record full payment
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <div>
+                            <p className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wide mb-1.5">
+                              {manualMode === "deposit" ? "Deposit amount received" : "Total amount received"}
+                            </p>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <div className="relative flex-1 min-w-[110px]">
+                                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">{currency === "USD" ? "$" : ""}</span>
+                                <input type="number" min="0" step="0.01" value={manualAmount}
+                                  onChange={(e) => setManualAmount(e.target.value)} autoFocus
+                                  className="input-field text-sm w-full pl-6" placeholder="0.00" />
+                              </div>
+                              <select value={manualMethod} onChange={(e) => setManualMethod(e.target.value)}
+                                className="input-field text-sm" style={{ width: "auto", minWidth: 100 }}>
+                                <option value="card">Card</option>
+                                <option value="check">Check</option>
+                                <option value="cash">Cash</option>
+                                <option value="other">Other</option>
+                              </select>
+                              {manualMethod === "other" && (
+                                <input type="text" value={manualMethodOther} onChange={(e) => setManualMethodOther(e.target.value)}
+                                  placeholder="Method (e.g. Venmo)" className="input-field text-sm flex-1 min-w-[110px]" />
+                              )}
+                              <button disabled={saving} onClick={async () => {
+                                const amt = Math.max(0, Number(manualAmount) || 0);
+                                const method = manualMethod === "other" ? (manualMethodOther.trim() || "other") : manualMethod;
+                                const note = manualNote.trim() || null;
+                                if (manualMode === "deposit") {
+                                  await patchBooking({ depositPaid: true, depositAmount: amt, remainingBalance: Math.max(0, (booking.totalPrice || 0) - amt), offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
+                                } else {
+                                  await patchBooking({ depositPaid: true, balancePaid: true, paidInFull: true, remainingBalance: 0, offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
+                                }
+                                setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote(""); setRecordOpenV2(false); loadActivity();
+                              }} className="text-xs py-2 px-3 rounded-lg bg-[#287db8] text-white font-semibold hover:bg-[#21699b] transition-colors disabled:opacity-50 whitespace-nowrap">
+                                {saving ? "Saving…" : "Save"}
+                              </button>
+                              <button onClick={() => { setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote(""); }}
+                                className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
+                            </div>
+                            <input type="text" value={manualNote} onChange={(e) => setManualNote(e.target.value)}
+                              placeholder="Note (optional) — e.g. check #1234, paid at shoot"
+                              className="input-field text-sm w-full mt-2" />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Service agreement — preview THEN send for signature */}
               {agreementConfigured && !booking.contractSigned && booking.clientEmail && (
                 <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[17px] py-3 border-b border-gray-100"><span className="text-[13px] font-bold text-[#0F172A]">Service Agreement</span></div>
+                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between gap-3">
+                    <span className="text-[13px] font-bold text-[#0F172A]">Service agreement</span>
+                    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap" style={booking.agreementSentAt ? { background: "#E7F1FA", color: "#226a9e" } : { background: "#EDF2F7", color: "#536175" }}>{booking.agreementSentAt ? "Awaiting signature" : "Not sent"}</span>
+                  </div>
                   <div className="px-[17px] py-3.5 space-y-3">
-                    <div className="flex items-center gap-2">
-                      <span className={`w-2 h-2 rounded-full flex-shrink-0 ${booking.agreementSentAt ? "bg-amber-400" : "bg-gray-300"}`} />
-                      <p className="text-[13px] text-gray-600">
-                        {booking.agreementSentAt ? "Sent — awaiting client signature" : "Not sent yet"}
-                      </p>
-                    </div>
                     {booking.agreementSentAt && (
                       <p className="text-[11px] text-gray-400">
                         Sent {new Date(booking.agreementSentAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
                         {booking.agreementRemindedAt ? ` · Reminded ${new Date(booking.agreementRemindedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}` : ""}
                       </p>
                     )}
-                    <div className="flex gap-2">
-                      <button onClick={() => sendAgreement(booking.agreementSentAt ? "resend" : "send")} disabled={agreementSending}
-                        className="flex-1 text-sm py-2 rounded-lg bg-[#287db8] text-white hover:bg-[#2f78ba] disabled:opacity-50 transition-colors">
-                        {agreementSending ? "Sending…" : booking.agreementSentAt ? "Resend agreement" : "Send agreement"}
-                      </button>
-                      {booking.agreementSentAt && (
-                        <button onClick={() => sendAgreement("remind")} disabled={agreementSending}
-                          className="flex-1 text-sm py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-50 transition-colors">
-                          Send reminder
-                        </button>
-                      )}
-                    </div>
-                    {agreementMsg && <p className="text-xs text-green-600 break-words">{agreementMsg}</p>}
+                    <button onClick={openAgreementPreview}
+                      className="w-full text-sm py-2 rounded-lg border border-gray-200 text-[#176caa] font-medium hover:bg-gray-50 transition-colors">
+                      Preview agreement
+                    </button>
+                    <p className="text-[11.5px] text-gray-400">Review the full document, then send for signature from inside the preview.</p>
+                    {agreementMsg && !agreementPreview && <p className="text-xs text-green-600 break-words">{agreementMsg}</p>}
                   </div>
                 </div>
               )}
 
-              {/* Signed Agreement (legal copy) */}
+              {/* Signed agreement (legal copy) */}
               {booking.contractSigned && (
                 <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[17px] py-3 border-b border-gray-100"><span className="text-[13px] font-bold text-[#0F172A]">Signed Agreement</span></div>
+                  <div className="px-[17px] py-3 border-b border-gray-100"><span className="text-[13px] font-bold text-[#0F172A]">Signed agreement</span></div>
                   <div className="px-[17px] py-3.5">
                     <div className="flex items-center gap-2 mb-2.5">
                       <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" className="text-green-600 flex-shrink-0"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
@@ -3000,18 +2993,219 @@ if (loading) return (
                 </div>
               )}
 
-              {/* Visibility */}
-              {(userRole === "owner" || userRole === "admin") && (
-                <div className="bg-white border border-gray-200 rounded-[14px] p-4">
-                  <button disabled={hiding} onClick={async () => { setHiding(true); await patchBooking({ hidden: !booking.hidden }); setHiding(false); }}
-                    className="text-sm px-4 py-2 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:opacity-50 transition-colors">
-                    {hiding ? "Saving…" : booking.hidden ? "Unhide booking" : "Hide booking"}
-                  </button>
-                  {booking.hidden && <p className="text-xs text-amber-600 mt-2">Hidden from main dashboard view.</p>}
+              {/* Payment activity — only where data exists; requests never shown as money received */}
+              {canViewRevenue && (
+                <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
+                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between">
+                    <span className="text-[13px] font-bold text-[#0F172A]">Payment activity</span>
+                    <button onClick={() => setTab("activity")} className="text-[12px] text-[#287db8] hover:underline">All activity</button>
+                  </div>
+                  {(() => {
+                    const payTypes = ["deposit_link", "invoice_sent", "reminder_sent", "payment", "refund", "payment_failed", "manual"];
+                    const labelFor = { deposit_link: "Deposit request", invoice_sent: "Invoice emailed", reminder_sent: "Payment reminder", payment: "Payment received", refund: "Refund issued", payment_failed: "Payment failed", manual: "Manual payment recorded" };
+                    const isRequest = (t) => t === "deposit_link" || t === "invoice_sent" || t === "reminder_sent";
+                    const rows = (activityLog || []).filter((ev) => payTypes.includes(ev.type));
+                    if (activityLoading) return (
+                      <div className="px-[17px] py-6 flex justify-center"><div className="w-4 h-4 border-2 border-[#287db8]/30 border-t-[#287db8] rounded-full animate-spin" /></div>
+                    );
+                    if (rows.length === 0) return <div className="px-[17px] py-5 text-[13px] text-gray-400 text-center">No payments or requests yet.</div>;
+                    return (
+                      <div className="divide-y divide-gray-50">
+                        {rows.map((ev) => {
+                          const rawWhen = ev.timestamp || ev.changedAt;
+                          const whenDate = rawWhen?.toDate?.() ?? (rawWhen?._seconds ? new Date(rawWhen._seconds * 1000) : new Date(rawWhen));
+                          const when = rawWhen && !isNaN(whenDate?.getTime())
+                            ? whenDate.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+                            : null;
+                          const amt = ev.amount != null ? Number(ev.amount) : (ev.grossCents != null ? ev.grossCents / 100 : null);
+                          return (
+                            <div key={ev.id || `${ev.type}-${when}`} className="px-[17px] py-3 flex items-start gap-3">
+                              <div className="flex-1 min-w-0">
+                                <p className="text-[13px] font-medium text-[#0F172A] break-words">
+                                  {labelFor[ev.type] || ev.title || ev.type}
+                                  {amt != null && <span className="font-semibold"> · {money(amt)}</span>}
+                                </p>
+                                {ev.recipient && <p className="text-[12px] text-gray-500 break-words">{isRequest(ev.type) ? "To " : ""}{ev.recipient}{ev.channel ? ` · ${ev.channel}` : ""}</p>}
+                                {isRequest(ev.type) && <p className="text-[11px] text-gray-400">Request only — not a received payment.</p>}
+                                {ev.link && (
+                                  <button onClick={() => { navigator.clipboard?.writeText(ev.link); toast("Payment link copied."); }}
+                                    className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-[#287db8] hover:underline">
+                                    <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
+                                    Copy link
+                                  </button>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-gray-400 flex-shrink-0 whitespace-nowrap">{when || "—"}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
-            </div>{/* end right col */}
+              {/* Booking record + itemized services — expandable disclosure */}
+              <details className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
+                <summary className="px-[17px] py-3 cursor-pointer text-[13px] font-bold text-[#0F172A] flex items-center gap-2 select-none">
+                  Booking &amp; services
+                  <span className="text-[11px] font-normal text-gray-400">booking record + itemized services</span>
+                </summary>
+                <div className="border-t border-gray-100">
+                  <div className="px-[17px]" style={{ paddingTop: 2, paddingBottom: 4 }}>
+                    {[
+                      { k: "Client",       v: booking.clientName },
+                      { k: "Email",        v: booking.clientEmail, link: `mailto:${booking.clientEmail}` },
+                      { k: "Phone",        v: booking.clientPhone },
+                      { k: "Property",     v: booking.fullAddress || booking.address },
+                      { k: "Shoot date",   v: booking.shootDate ? `${new Date(booking.shootDate + "T12:00:00").toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}${booking.shootTime ? ` · ${valToLabel(booking.shootTime)}` : ""}` : null },
+                      { k: "Photographer", v: booking.photographerName },
+                      { k: "Source",       v: booking.source, muted: true },
+                    ].filter((r) => r.v).map((row) => (
+                      <div key={row.k} className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-0.5 sm:gap-4 py-2.5 border-b last:border-b-0" style={{ borderColor: "#F4F0E3", fontSize: 13 }}>
+                        <span className="flex-shrink-0" style={{ color: "#6B7280" }}>{row.k}</span>
+                        {row.link
+                          ? <a href={row.link} className="text-left sm:text-right break-words [overflow-wrap:anywhere] min-w-0" style={{ color: "#287db8", fontWeight: 600 }}>{row.v}</a>
+                          : <span className="text-left sm:text-right break-words [overflow-wrap:anywhere] min-w-0" style={{ fontWeight: row.muted ? 400 : 600, color: row.muted ? "#9CA3AF" : "#0F172A" }}>{row.v}</span>}
+                      </div>
+                    ))}
+                    {booking.notes && (
+                      <div className="pt-2.5 pb-1">
+                        <p className="text-xs text-gray-400 mb-1">Notes</p>
+                        <p className="text-gray-600 italic text-sm">"{booking.notes}"</p>
+                      </div>
+                    )}
+                  </div>
+
+                  {(booking.packageId || booking.serviceIds?.length > 0 || booking.customLineItems?.length > 0) && (
+                    <div className="px-[17px] py-3 border-t border-gray-100">
+                      <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-2">Services ordered</p>
+                      {(() => {
+                        const allItems = [
+                          ...(catalog?.packages || []),
+                          ...(catalog?.services  || []),
+                          ...(catalog?.addons    || []),
+                        ];
+                        const nameOf = (svcId) => productNames[svcId] || allItems.find((x) => x.id === svcId)?.name || "Removed product";
+                        const pkgIds2 = booking.packageIds?.length > 0 ? booking.packageIds : (booking.packageId ? [booking.packageId] : []);
+                        return (
+                          <div className="space-y-2 text-sm">
+                            {pkgIds2.map((pid) => (
+                              <div key={pid} className="flex items-center gap-2">
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium">Package</span>
+                                <span className="font-medium text-[#0F172A]">{nameOf(pid)}</span>
+                              </div>
+                            ))}
+                            {booking.serviceIds?.map((s) => (
+                              <div key={s} className="flex items-center gap-2">
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 font-medium">Service</span>
+                                <span className="text-[#0F172A]">{nameOf(s)}</span>
+                              </div>
+                            ))}
+                            {booking.addonIds?.map((a) => (
+                              <div key={a} className="flex items-center gap-2">
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-medium">Add-on</span>
+                                <span className="text-[#0F172A]">{nameOf(a)}</span>
+                              </div>
+                            ))}
+                            {booking.customLineItems?.map((l, i) => (
+                              <div key={i} className="flex items-center justify-between">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 font-medium">Custom</span>
+                                  <span className="text-[#0F172A]">{l.label}</span>
+                                </div>
+                                {canViewRevenue && <span className="text-sm font-medium text-[#287db8]">${l.price}</span>}
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+
+                  {/* Authorized booking actions — Hide booking (owner/admin) */}
+                  {(userRole === "owner" || userRole === "admin") && (
+                    <div className="px-[17px] py-3 border-t border-gray-100">
+                      <button disabled={hiding} onClick={async () => { setHiding(true); await patchBooking({ hidden: !booking.hidden }); setHiding(false); }}
+                        className="text-sm px-4 py-2 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:opacity-50 transition-colors">
+                        {hiding ? "Saving…" : booking.hidden ? "Unhide booking" : "Hide booking"}
+                      </button>
+                      {booking.hidden && <p className="text-xs text-amber-600 mt-2">Hidden from main dashboard view.</p>}
+                    </div>
+                  )}
+                </div>
+              </details>
+
+              {/* Review-only payment modal — the single confirmation gate before any send */}
+              {reviewMode && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(23,36,51,0.4)" }} onClick={() => { if (!rvSending) setReviewMode(null); }}>
+                  <div className="bg-white rounded-[12px] w-full max-w-[500px] max-h-[90vh] overflow-auto shadow-xl" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-between px-[18px] py-4 border-b border-gray-100">
+                      <h3 className="text-[15px] font-semibold text-[#182333]">{rvIsInvoice ? "Review invoice email" : "Review payment request"}</h3>
+                      <button onClick={() => { if (!rvSending) setReviewMode(null); }} className="text-gray-400 hover:text-gray-600 text-lg leading-none">✕</button>
+                    </div>
+                    <div className="px-[18px] py-4 space-y-3 text-[13px]">
+                      <p><span className="text-gray-500">To</span> · {rvRecipients.map((r) => r.name ? `${r.name} <${r.email}>` : r.email).join(", ") || booking.clientEmail}</p>
+                      {rvRecipients.length > 1 && <p className="text-[12px] text-gray-500">This is one shared balance for the booking — only one payment is needed.</p>}
+                      {rvRecentlySent && (
+                        <div className="rounded-lg px-3 py-2 text-[12px]" style={{ background: "#FFF6E4", color: "#8a5a00" }}>
+                          A {rvTypeLabel} request was already emailed in the last 4 hours. Confirming resends the same request — it does not create a new charge.
+                        </div>
+                      )}
+                      <div className="rounded-[12px] border border-gray-200 p-4 leading-relaxed">
+                        <p className="text-[11px] text-gray-400 uppercase tracking-wide">Outgoing email</p>
+                        <p className="font-semibold text-[#182333] mt-1">Payment request for {booking.fullAddress || booking.address || "your booking"}</p>
+                        {rvIsInvoice && (booking.paidInFull || booking.balancePaid)
+                          ? <p className="mt-2">A paid invoice / receipt will be emailed for this booking.</p>
+                          : <p className="mt-2">Please use the secure payment link to pay the {rvTypeLabel} of <b>{money(rvAmount)}</b>.</p>}
+                        <p className="mt-2 text-[12px] text-gray-500">The secure payment link is generated by KyoriaOS when you confirm and emailed directly to the recipient — it is never displayed here.</p>
+                      </div>
+                      {(rvDeposit ? depositLinkMsg : invoiceMsg) && <p className="text-[12px] text-red-600 break-words">{rvDeposit ? depositLinkMsg : invoiceMsg}</p>}
+                    </div>
+                    <div className="px-[18px] py-3 flex justify-end gap-2 border-t border-gray-100">
+                      <button onClick={() => { if (!rvSending) setReviewMode(null); }} disabled={rvSending} className="text-sm py-2 px-4 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-50">Cancel</button>
+                      <button onClick={confirmSend} disabled={rvSending || (!rvIsInvoice && rvAmount < 0.5)} className="btn-primary text-sm py-2 px-4 disabled:opacity-50">
+                        {rvSending ? "Sending…" : rvIsInvoice ? "Email invoice" : `${rvRecentlySent ? "Resend" : "Send"} ${money(rvAmount)} request`}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Agreement preview — the real tenant document; send for signature from here only */}
+              {agreementPreview && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(23,36,51,0.4)" }} onClick={() => { if (!agreementSending) setAgreementPreview(false); }}>
+                  <div className="bg-white rounded-[12px] w-full max-w-[620px] max-h-[92vh] overflow-auto shadow-xl" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-between px-[18px] py-4 border-b border-gray-100">
+                      <h3 className="text-[15px] font-semibold text-[#182333]">Preview service agreement</h3>
+                      <button onClick={() => { if (!agreementSending) setAgreementPreview(false); }} className="text-gray-400 hover:text-gray-600 text-lg leading-none">✕</button>
+                    </div>
+                    <div className="px-[18px] py-4 space-y-3 text-[13px]">
+                      <p><span className="text-gray-500">Signer</span> · <b>{booking.clientName || "Client"}</b>{booking.clientEmail ? ` <${booking.clientEmail}>` : ""}</p>
+                      {agreementVersion && <p className="text-[12px] text-gray-500">Agreement version {agreementVersion}</p>}
+                      <div className="rounded-[12px] border border-gray-200 p-4 whitespace-pre-wrap leading-relaxed text-[13px]" style={{ color: "#1a1a1a", maxHeight: 380, overflow: "auto" }}>
+                        {booking.contractText || agreementText}
+                      </div>
+                      {agreementMsg && <p className="text-[12px] text-green-600 break-words">{agreementMsg}</p>}
+                    </div>
+                    <div className="px-[18px] py-3 flex justify-end gap-2 border-t border-gray-100 flex-wrap sticky bottom-0 bg-white">
+                      <button onClick={() => { if (!agreementSending) setAgreementPreview(false); }} disabled={agreementSending} className="text-sm py-2 px-4 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-50">Cancel</button>
+                      {booking.agreementSentAt && (
+                        <button onClick={async () => { await sendAgreement("remind"); setAgreementPreview(false); }} disabled={agreementSending}
+                          className="text-sm py-2 px-4 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-50">Send reminder</button>
+                      )}
+                      <button onClick={async () => { await sendAgreement(booking.agreementSentAt ? "resend" : "send"); setAgreementPreview(false); }}
+                        disabled={agreementSending || !(booking.contractText || agreementText)}
+                        className="btn-primary text-sm py-2 px-4 disabled:opacity-50">
+                        {agreementSending ? "Sending…" : booking.agreementSentAt ? "Resend for signature" : "Send for signature"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+              </>
+            );
+          })()}
           </div>
         )}
 
