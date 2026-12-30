@@ -22,15 +22,17 @@ import { collectedCentsFromActivity } from "@/lib/collectedFromLedger";
 // tinted section header (icon + title + right-aligned actions), and a typography
 // scale. Centralising these keeps every section reading as one interface.
 const OV = {
-  pageBg:        "#F4F6F8", // prototype --bg
+  pageBg:        "#F0F3F7", // workspace page background (slightly cooler/deeper for card lift)
   cardBg:        "#FFFFFF", // prototype --paper
   headerBg:      "#FAFBFD", // prototype .sectionfoot/.note background
-  cardBorder:    "#E3E8EE", // prototype --line (panel borders, metric separators)
-  divider:       "#EDF0F3", // prototype inner section dividers
-  text:          "#182333", // prototype --text
-  textSecondary: "#51657C", // prototype .contactdata button tone
-  textMuted:     "#64748B", // prototype --muted (labels, sub text)
-  blue:          "#287DB8", // prototype --blue
+  cardBorder:    "#DCE2EA", // panel borders / metric separators (AA-visible boundary)
+  divider:       "#E4E8EF", // inner section dividers
+  text:          "#101828", // primary ink — headings, address, emphasised values
+  value:         "#172033", // field values / primary information
+  textSecondary: "#344054", // field labels, standard body text
+  textMuted:     "#475467", // supporting descriptions (still AA on white)
+  blue:          "#287DB8", // brand blue — active tabs, solid primary buttons
+  link:          "#146BA3", // interactive text links (AA 5.7:1 on white)
   green:         "#087F5B", // prototype --green
   greenBg:       "#E8F8EF", // prototype --green-bg
   amber:         "#A45B0A", // prototype --amber
@@ -83,8 +85,8 @@ function SectionIcon({ name, color = OV.blue, size = 18 }) {
 function OvHeader({ icon, title, children }) {
   return (
     <div className="flex items-center justify-between gap-2.5 border-b"
-      style={{ padding: "13px 18px", borderColor: OV.divider }}>
-      <h2 className="truncate" style={{ fontSize: 14, fontWeight: 680, color: OV.text, letterSpacing: "-0.2px" }}>{title}</h2>
+      style={{ padding: "15px 20px", borderColor: OV.divider }}>
+      <h2 className="truncate" style={{ fontSize: 16, fontWeight: 650, color: OV.text, letterSpacing: "-0.2px" }}>{title}</h2>
       {children && <div className="flex items-center gap-4 flex-shrink-0" style={{ margin: "-3px 0" }}>{children}</div>}
     </div>
   );
@@ -92,9 +94,37 @@ function OvHeader({ icon, title, children }) {
 
 // Shared styles matching the prototype: `.label` (12px/550 muted), field values,
 // and `.linkbtn`/header action links (12px/600 blue).
-const ovLabel = { fontSize: 12, fontWeight: 550, color: OV.textMuted };
-const ovValue = { fontSize: 14, fontWeight: 600, color: OV.text };
-const ovAction = { fontSize: 12, fontWeight: 600, color: OV.blue };
+const ovLabel = { fontSize: 13, fontWeight: 500, color: OV.textSecondary };
+const ovValue = { fontSize: 15, fontWeight: 600, color: OV.value };
+const ovAction = { fontSize: 14, fontWeight: 600, color: OV.link };
+
+// Compact, accessible field-visibility toggle for the Property Site editor.
+// Replaces the tiny 10px "Shown/Hidden" text pills with an eye / eye-off icon
+// plus a readable label and a real ARIA pressed state + descriptive title.
+function VisToggle({ hidden, onClick, labelFor = "" }) {
+  const suffix = labelFor ? ` ${labelFor}` : "";
+  return (
+    <button type="button" onClick={onClick} aria-pressed={!hidden}
+      title={hidden ? `Hidden from the property website — click to show${suffix}` : `Shown on the property website — click to hide${suffix}`}
+      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold transition-colors"
+      style={hidden ? { color: "#64748B", background: "#F1F3F7" } : { color: "#176FAA", background: "rgba(23,111,170,0.10)" }}>
+      {hidden ? (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+          <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+          <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+          <line x1="2" x2="22" y1="2" y2="22" />
+        </svg>
+      ) : (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      )}
+      {hidden ? "Hidden" : "Shown"}
+    </button>
+  );
+}
 
 // ─── Agent Image Field (upload file OR paste URL) ────────────────────────────
 function AgentImageField({ label, value, onChange, folder, placeholder, hint, preview }) {
@@ -1653,7 +1683,56 @@ if (loading) return (
   const wfPct = Math.round((wfDoneCount / STEPS.length) * 100);
 
   return (
-    <div className="min-h-screen" style={{ background: OV.pageBg }}>
+    <div className="lst-ws min-h-screen" style={{ background: OV.pageBg }}>
+      {/* ──────────────────────────────────────────────────────────────
+          Listing-workspace readability & hierarchy refinement.
+          ONE scoped stylesheet, every selector prefixed `.lst-ws`, so it
+          raises contrast / typography / card separation across all seven
+          tabs without touching any other page. The listing page is
+          effectively light-only (hardcoded hex + OV tokens), so these
+          light overrides cannot regress the global `.dark` theme.
+          Addresses refinement spec items 1,2,3,5,6,10.
+      ────────────────────────────────────────────────────────────── */}
+      <style dangerouslySetInnerHTML={{ __html: `
+        /* (2) MAJOR: darken excessively-light utility greys so real
+           information never reads as disabled. Decorative dividers/dots
+           (gray-200/300) and opacity-based disabled states are left alone. */
+        .lst-ws .text-gray-400, .lst-ws .text-slate-400 { color:#475467; }
+        .lst-ws .text-gray-500, .lst-ws .text-slate-500 { color:#344054; }
+        .lst-ws .text-gray-600, .lst-ws .text-slate-600 { color:#344054; }
+        /* icon-only buttons that use gray-400 for the glyph stay muted but legible */
+        .lst-ws button:disabled .text-gray-400,
+        .lst-ws button:disabled .text-slate-400 { color:#9CA3AF; }
+
+        /* (1) field labels: sentence case, readable size/weight/colour.
+           Scoped so the global .label-field (used app-wide) is untouched. */
+        .lst-ws .label-field {
+          font-size:13px; font-weight:600; letter-spacing:0;
+          text-transform:none; color:#344054;
+        }
+
+        /* (3) card / section separation: visible boundary, soft lift,
+           consistent radius. Keeps white cards. */
+        .lst-ws .card {
+          border-color:#DCE2EA;
+          border-radius:15px;
+          box-shadow:0 2px 5px rgba(16,24,40,0.035);
+        }
+
+        /* (6)/(8) primary actions read as a solid KyoriaOS-blue button.
+           Scoped override of the global outline-style .btn-primary. */
+        .lst-ws .btn-primary {
+          background:#176FAA; border:1px solid #176FAA; color:#FFFFFF;
+          font-size:14px; font-weight:600; min-height:40px;
+        }
+        .lst-ws .btn-primary:hover { background:#13608F; border-color:#13608F; color:#FFFFFF; }
+        .lst-ws .btn-primary:disabled { background:#A9C2D4; border-color:#A9C2D4; color:#FFFFFF; opacity:1; }
+
+        /* (1) financial figures: tabular alignment where marked. */
+        .lst-ws .tabular-nums, .lst-ws .money-fig { font-variant-numeric: tabular-nums; }
+
+        /* (5) primary nav tabs handled inline on the buttons (see tab strip). */
+      ` }} />
       {/* Breadcrumb / Back to Listings */}
       <div className="flex items-center gap-2 px-4 sm:px-7 pt-4 pb-0" style={{ fontSize: 13, color: "#9CA3AF" }}>
         <Link href="/dashboard/listings" className="inline-flex items-center gap-1 hover:text-[#287db8] transition-colors font-medium">
@@ -1905,7 +1984,8 @@ if (loading) return (
           <div className="flex gap-0 overflow-x-auto whitespace-nowrap min-w-0 flex-1 -mb-px">
             {listingTabs.map((t) => (
               <button key={t.id} onClick={() => selectTab(t.id)}
-                className={`flex-shrink-0 px-4 py-3.5 text-sm font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${tab === t.id ? "border-[#287db8] text-[#287db8]" : "border-transparent text-gray-400 hover:text-gray-600"}`}>
+                style={{ fontSize: 15, fontWeight: tab === t.id ? 600 : 500, borderBottomWidth: 3, color: tab === t.id ? "#287db8" : "#475467", borderBottomColor: tab === t.id ? "#287db8" : "transparent" }}
+                className={`flex-shrink-0 px-4 py-3.5 transition-colors flex items-center gap-1.5 ${tab === t.id ? "" : "hover:bg-[#EFF5FB] hover:text-[#176FAA]"}`}>
                 {t.label}
                 {t.badge > 0 && <span style={{ background: "#ef4444", color: "#fff", fontSize: 10, fontWeight: 700, borderRadius: 9999, padding: "1px 6px" }}>{t.badge}</span>}
               </button>
@@ -2786,7 +2866,7 @@ if (loading) return (
 .pay-v2 *{box-sizing:border-box}
 .pay-v2 .pv-card{background:#fff;border:1px solid #E3E8EE;border-radius:14px;overflow:hidden;min-width:0}
 .pay-v2 .pv-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 20px;border-bottom:1px solid #edf0f3}
-.pay-v2 .pv-head h3{font-size:14px;font-weight:700;color:#0F172A;margin:0}
+.pay-v2 .pv-head h3{font-size:15px;font-weight:650;color:#101828;margin:0}
 .pay-v2 .pv-chip{font-size:11px;font-weight:600;padding:4px 11px;border-radius:999px;white-space:nowrap}
 .pay-v2 .pv-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
 .pay-v2 .pv-fig{padding:16px 20px;min-width:0;display:flex;flex-direction:column;gap:5px}
@@ -2819,7 +2899,7 @@ if (loading) return (
 .pay-v2 .pv-tablewrap{overflow-x:auto}
 .pay-v2 table.pv-table{width:100%;border-collapse:collapse;min-width:620px}
 .pay-v2 .pv-table th,.pay-v2 .pv-table td{padding:11px 20px;text-align:left;border-bottom:1px solid #edf0f3;font-size:13px;vertical-align:middle}
-.pay-v2 .pv-table th{font-size:11px;color:#64748b;font-weight:600;background:#fafbfc;text-transform:uppercase;letter-spacing:.03em}
+.pay-v2 .pv-table th{font-size:12px;color:#344054;font-weight:650;background:#f6f8fb;text-transform:none;letter-spacing:0}
 .pay-v2 .pv-table tr:last-child td{border-bottom:0}
 .pay-v2 .pv-table td.pv-amt,.pay-v2 .pv-table th.pv-amt{text-align:right;font-variant-numeric:tabular-nums}
 .pay-v2 details.pv-card>summary{list-style:none;cursor:pointer;padding:13px 20px;font-size:14px;font-weight:700;color:#0F172A;display:flex;align-items:center;gap:8px}
@@ -3708,10 +3788,7 @@ if (loading) return (
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="label-field !mb-0">Listing Price</label>
-                      <button type="button" onClick={() => setPropField("hidden_price", !propSite.hidden_price)}
-                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_price ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
-                        {propSite.hidden_price ? "Hidden" : "Shown"}
-                      </button>
+                      <VisToggle hidden={propSite.hidden_price} labelFor="price" onClick={() => setPropField("hidden_price", !propSite.hidden_price)} />
                     </div>
                     <input type="text" value={propSite.price || ""}
                       onChange={(e) => setPropField("price", e.target.value)}
@@ -3720,10 +3797,7 @@ if (loading) return (
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="label-field !mb-0">Property Type</label>
-                      <button type="button" onClick={() => setPropField("hidden_type", !propSite.hidden_type)}
-                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_type ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
-                        {propSite.hidden_type ? "Hidden" : "Shown"}
-                      </button>
+                      <VisToggle hidden={propSite.hidden_type} labelFor="property type" onClick={() => setPropField("hidden_type", !propSite.hidden_type)} />
                     </div>
                     <select value={propSite.type || ""} onChange={(e) => setPropField("type", e.target.value)}
                       className={`input-field w-full${propSite.hidden_type ? " opacity-40" : ""}`}>
@@ -3749,10 +3823,7 @@ if (loading) return (
                     <div key={field}>
                       <div className="flex items-center justify-between mb-1">
                         <label className="label-field !mb-0">{label}</label>
-                        <button type="button" onClick={() => setPropField(`hidden_${field}`, !propSite[`hidden_${field}`])}
-                          className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite[`hidden_${field}`] ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
-                          {propSite[`hidden_${field}`] ? "Hidden" : "Shown"}
-                        </button>
+                        <VisToggle hidden={propSite[`hidden_${field}`]} labelFor={label.toLowerCase()} onClick={() => setPropField(`hidden_${field}`, !propSite[`hidden_${field}`])} />
                       </div>
                       <input type="text" value={propSite[field] || ""}
                         onChange={(e) => setPropField(field, e.target.value)}
@@ -3764,10 +3835,7 @@ if (loading) return (
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="label-field !mb-0">Property Description</label>
-                    <button type="button" onClick={() => setPropField("hidden_description", !propSite.hidden_description)}
-                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_description ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
-                      {propSite.hidden_description ? "Hidden" : "Shown"}
-                    </button>
+                    <VisToggle hidden={propSite.hidden_description} labelFor="description" onClick={() => setPropField("hidden_description", !propSite.hidden_description)} />
                   </div>
                   <textarea
                     value={propSite.description || ""}
@@ -3780,10 +3848,7 @@ if (loading) return (
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="label-field !mb-0">Features (one per line)</label>
-                    <button type="button" onClick={() => setPropField("hidden_features", !propSite.hidden_features)}
-                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_features ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
-                      {propSite.hidden_features ? "Hidden" : "Shown"}
-                    </button>
+                    <VisToggle hidden={propSite.hidden_features} labelFor="features" onClick={() => setPropField("hidden_features", !propSite.hidden_features)} />
                   </div>
                   <textarea
                     value={(propSite.features || []).join("\n")}
@@ -3796,10 +3861,7 @@ if (loading) return (
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="label-field !mb-0">Video Tour URL (YouTube / Vimeo)</label>
-                    <button type="button" onClick={() => setPropField("hidden_videoUrl", !propSite.hidden_videoUrl)}
-                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_videoUrl ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
-                      {propSite.hidden_videoUrl ? "Hidden" : "Shown"}
-                    </button>
+                    <VisToggle hidden={propSite.hidden_videoUrl} labelFor="video tour URL" onClick={() => setPropField("hidden_videoUrl", !propSite.hidden_videoUrl)} />
                   </div>
                   <input type="url" value={propSite.videoUrl || ""}
                     onChange={(e) => setPropField("videoUrl", e.target.value)}
