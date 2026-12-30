@@ -1050,25 +1050,6 @@ const [listingUrl,       setListingUrl]        = useState("");
     finally { setSaving(false); }
   }
 
-  const [syncingGcal, setSyncingGcal] = useState(false);
-  // Re-push this booking (main + all additional appointments) to the assigned
-  // photographer's Google Calendar. Fixes bookings whose extra appointments
-  // never landed on the calendar.
-  async function syncToCalendar() {
-    if (demoGuard()) return;
-    setSyncingGcal(true);
-    try {
-      const token = await auth.currentUser.getIdToken();
-      const res = await fetch(`/api/dashboard/bookings/${id}/push-gcal`, {
-        method: "POST", headers: { Authorization: `Bearer ${token}` },
-      });
-      const d = await res.json().catch(() => ({}));
-      if (res.ok) toast("Synced all appointments to Google Calendar.");
-      else toast(d.error || "Could not sync to Google Calendar.", "error");
-    } catch { toast("Could not sync to Google Calendar.", "error"); }
-    finally { setSyncingGcal(false); }
-  }
-
   async function postponeBooking() {
     if (demoGuard()) return;
     if (!confirm("Postpone this shoot? The date/time will be cleared and it's marked as awaiting a new date. The calendar event is removed and the client & photographer are notified.")) return;
@@ -2437,14 +2418,6 @@ if (loading) return (
                       <WorkflowStatusBadge status={wfStatus} size="xs" />
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                    {/* Re-push every appointment to the photographer's Google Calendar. */}
-                    {booking.photographerId && (booking.shootDate || booking.preferredDate) && (
-                      <button type="button" onClick={syncToCalendar} disabled={syncingGcal}
-                        className="inline-flex items-center gap-1.5 text-[13px] font-medium h-9 px-3 rounded-lg text-[#287db8] hover:bg-[#287db8]/5 transition-colors disabled:opacity-50">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                        {syncingGcal ? "Syncing…" : "Sync to Calendar"}
-                      </button>
-                    )}
                     {/* Reschedule — primary action (also how a postponed shoot gets a new date) */}
                     <button type="button"
                       onClick={() => { setReschedApptIdx(null); setReschedDate(booking.shootDate?.split?.("T")?.[0] || ""); setReschedTime(booking.shootTime || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
