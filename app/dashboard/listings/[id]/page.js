@@ -3715,7 +3715,7 @@ if (loading) return (
                 <div className="flex items-center gap-3 p-3 rounded-[10px]" style={{ background: "#EEF4FA", border: "1px solid #DAE6F4" }}>
                   <div className="flex-1 min-w-0">
                     <p className="font-bold text-[13px]" style={{ color: "#1E5A8A" }}>Auto-fill from MLS or Redfin</p>
-                    <p className="text-[11px] mt-0.5" style={{ color: "#5478a0" }}>Paste a listing URL or MLS # to pull beds, baths, sqft, price, and description.</p>
+                    <p className="text-[12px] mt-0.5" style={{ color: "#3C5A77" }}>Paste a listing URL or MLS # to pull beds, baths, sqft, price, and description.</p>
                   </div>
                   <div className="flex gap-2 flex-shrink-0">
                     <input
