@@ -745,6 +745,10 @@ const [listingUrl,       setListingUrl]        = useState("");
   // Activity log
   const [activityLog,     setActivityLog]     = useState([]);
   const [activityLoading, setActivityLoading] = useState(false);
+  const [actCat,          setActCat]          = useState("all");  // category filter
+  const [actLimit,        setActLimit]        = useState(25);     // pagination window
+  const [galLimit,        setGalLimit]        = useState(48);     // gallery photo pagination
+  const [propSection,     setPropSection]     = useState("details"); // Property Site internal section
 
   // Revisions
   const [revisions,        setRevisions]        = useState(null); // null = not yet loaded
@@ -1345,25 +1349,39 @@ const [listingUrl,       setListingUrl]        = useState("");
   // what was saved.
   const [savingBrochure, setSavingBrochure] = useState(false);
   const [brochureMsg,    setBrochureMsg]    = useState({ text: "", type: "" });
-  async function saveBrochurePhotos() {
-    if (demoGuard()) return;
+  const [brochurePickerOpen, setBrochurePickerOpen] = useState(false);
+  const [brochureDraft,      setBrochureDraft]      = useState([]); // buffered order inside the modal
+  const [brochurePage,       setBrochurePage]       = useState(0);  // modal grid pagination
+  async function saveBrochurePhotos(overrideKeys) {
+    if (demoGuard()) return false;
     setSavingBrochure(true);
     setBrochureMsg({ text: "", type: "" });
+    // The modal picker passes its freshly-chosen order so persistence never
+    // races the propSite state update; the card's own button calls with no arg
+    // and persists whatever is already in propSite.
+    const nextSite = {
+      ...propSite,
+      features: (propSite.features || []).filter((f) => f.trim()),
+      ...(Array.isArray(overrideKeys) ? { brochureImageKeys: overrideKeys } : {}),
+    };
     try {
       const token = await auth.currentUser.getIdToken();
       const res = await fetch(`/api/dashboard/bookings/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ propertyWebsite: { ...propSite, features: (propSite.features || []).filter((f) => f.trim()) } }),
+        body: JSON.stringify({ propertyWebsite: nextSite }),
       });
       if (res.ok) {
-        setBooking((b) => ({ ...b, propertyWebsite: propSite }));
+        if (Array.isArray(overrideKeys)) setPropField("brochureImageKeys", overrideKeys);
+        setBooking((b) => ({ ...b, propertyWebsite: nextSite }));
         setBrochureMsg({ text: "Brochure photos saved.", type: "success" });
+        return true;
       } else {
         const d = await res.json().catch(() => ({}));
         setBrochureMsg({ text: d.error || "Failed to save.", type: "error" });
+        return false;
       }
-    } catch { setBrochureMsg({ text: "Something went wrong.", type: "error" }); }
+    } catch { setBrochureMsg({ text: "Something went wrong.", type: "error" }); return false; }
     finally { setSavingBrochure(false); }
   }
 
@@ -3298,79 +3316,94 @@ if (loading) return (
 
         {/* ── GALLERY TAB ──────────────────────────────────────────────────── */}
         {tab === "gallery" && (
-          <div className="max-w-3xl space-y-4">
+          <div className="gal-v2 w-full min-w-0 space-y-4">
+            <style dangerouslySetInnerHTML={{ __html: `
+.gal-v2 .gb-bar{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;padding:14px 18px}
+.gal-v2 .gb-counts{display:flex;flex-wrap:wrap;gap:8px;min-width:0;flex:1 1 auto}
+.gal-v2 .gb-count{display:inline-flex;align-items:baseline;gap:5px;background:#f4f7fa;border:1px solid #e7edf3;border-radius:999px;padding:4px 11px;font-size:12px;color:#536276;white-space:nowrap}
+.gal-v2 .gb-count b{font-size:13px;font-weight:700;color:#0F172A;font-variant-numeric:tabular-nums}
+.gal-v2 .gb-actions{display:flex;gap:8px;flex-shrink:0}
+.gal-v2 .gal-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(148px,100%),1fr));gap:10px}
+.gal-v2 .gal-tile{position:relative;aspect-ratio:1.23;border-radius:10px;overflow:hidden;background:#eef1f4;border:0;padding:0;cursor:pointer}
+.gal-v2 .gal-tile img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .2s}
+.gal-v2 .gal-tile:hover img{transform:scale(1.04)}
+.gal-v2 .gal-tile:focus-visible{outline:3px solid #287db8;outline-offset:-1px}
+`}} />
             {!gallery ? (
-              <div className="card p-10 text-center">
-                <p className="text-gray-400 text-sm mb-4">No gallery exists for this listing yet.</p>
-                <button onClick={openGalleryEditor}
-                  className="btn-primary px-5 py-2 text-sm">
-                  Create Gallery
-                </button>
+              <div className="card px-5 py-7 flex items-center gap-3">
+                <span className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0 text-gray-400">
+                  <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.6"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-gray-600">No gallery exists for this listing yet.</p>
+                  <p className="text-xs text-gray-400 mt-0.5">Create a gallery to upload photos, videos, floor plans and files.</p>
+                </div>
+                <button onClick={openGalleryEditor} className="btn-primary px-5 py-2 text-sm flex-shrink-0">Create Gallery</button>
               </div>
             ) : (
               <>
-                {/* Stats */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {[
-                    { label: "Photos",      value: (gallery.media || []).filter((m) => !m.fileType?.startsWith("video/")).length },
-                    { label: "Videos",      value: (gallery.media || []).filter((m) =>  m.fileType?.startsWith("video/")).length },
-                    { label: "Floor Plans", value: (gallery.floorPlans    || []).length },
-                    { label: "Documents",   value: (gallery.attachedFiles || []).length },
-                  ].map((s) => (
-                    <div key={s.label} className="card p-4 text-center">
-                      <p className="text-2xl font-bold text-[#0F172A]">{s.value}</p>
-                      <p className="text-xs text-gray-400 mt-1">{s.label}</p>
+                {/* One compact delivery/download status + category-count bar */}
+                {(() => {
+                  const photoCount = (gallery.media || []).filter((m) => !m.fileType?.startsWith("video/")).length;
+                  const videoCount = (gallery.media || []).filter((m) =>  m.fileType?.startsWith("video/")).length;
+                  const planCount  = (gallery.floorPlans    || []).length;
+                  const fileCount  = (gallery.attachedFiles || []).length;
+                  return (
+                    <div className="card gb-bar">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className={`w-2 h-2 rounded-full flex-shrink-0 ${gallery.delivered ? "bg-green-500" : gallery.unlocked ? "bg-amber-400" : "bg-gray-300"}`} />
+                          <p className="text-sm font-semibold text-[#0F172A]">
+                            {gallery.delivered ? "Delivered to client" : gallery.unlocked ? "Ready — not yet delivered" : "Not yet delivered"}
+                          </p>
+                        </div>
+                        <p className="text-xs text-gray-400 ml-4">{gallery.unlocked ? "Client downloads enabled" : "Downloads locked until delivery"}</p>
+                      </div>
+                      <div className="gb-counts">
+                        <span className="gb-count"><b>{photoCount}</b> Photos</span>
+                        <span className="gb-count"><b>{videoCount}</b> Videos</span>
+                        <span className="gb-count"><b>{planCount}</b> Floor Plans</span>
+                        <span className="gb-count"><b>{fileCount}</b> Documents</span>
+                      </div>
+                      <div className="gb-actions">
+                        <button onClick={openGalleryEditor} className="btn-primary text-sm px-4 py-2">Upload Media</button>
+                        {tenantSlug && gallery.accessToken && (
+                          <a href={`/${tenantSlug}/gallery/${gallery.accessToken}`} target="_blank" rel="noopener noreferrer"
+                            className="btn-outline text-sm px-4 py-2">Preview →</a>
+                        )}
+                      </div>
                     </div>
-                  ))}
-                </div>
+                  );
+                })()}
 
-                {/* Status + Actions */}
-                <div className="card p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className={`w-2 h-2 rounded-full flex-shrink-0 ${gallery.delivered ? "bg-green-500" : "bg-gray-300"}`} />
-                      <p className="text-sm font-semibold text-[#0F172A]">
-                        {gallery.delivered ? "Delivered to client" : gallery.unlocked ? "Ready — not yet delivered" : "Not yet delivered"}
-                      </p>
-                    </div>
-                    <p className="text-xs text-gray-400 ml-4">
-                      {gallery.unlocked ? "Client downloads enabled" : "Downloads locked until delivery"}
-                    </p>
-                  </div>
-                  <div className="flex gap-2 flex-shrink-0">
-                    <button onClick={openGalleryEditor}
-                      className="btn-primary text-sm px-4 py-2">
-                      Upload Media
-                    </button>
-                    {tenantSlug && gallery.accessToken && (
-                      <a href={`/${tenantSlug}/gallery/${gallery.accessToken}`}
-                        target="_blank" rel="noopener noreferrer"
-                        className="btn-outline text-sm px-4 py-2">
-                        Preview →
-                      </a>
-                    )}
-                  </div>
-                </div>
-
-                {/* Photos */}
+                {/* Photos — full width, responsive, lazy-loaded, paginated, lightbox */}
                 {(() => {
                   const photos = (gallery.media || []).filter((m) => !m.fileType?.startsWith("video/") && !m.hidden);
                   if (photos.length === 0) return null;
+                  const items = photos.map((m) => ({ url: m.url, name: m.fileName || m.name || "" }));
+                  const shown = photos.slice(0, galLimit);
                   return (
                     <div className="card p-4">
                       <div className="flex items-center justify-between mb-3">
                         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Photos ({photos.length})</p>
                         <button onClick={openGalleryEditor} className="text-xs text-[#287db8] hover:underline">Manage →</button>
                       </div>
-                      <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                        {photos.slice(0, 18).map((m, i) => (
-                          <div key={i} className="aspect-square rounded-lg overflow-hidden bg-gray-100">
-                            <img src={m.url} alt="" className="w-full h-full object-cover" />
-                          </div>
+                      <div className="gal-tiles">
+                        {shown.map((m, i) => (
+                          <button key={m.key || i} type="button" className="gal-tile"
+                            onClick={() => setLightbox({ items, index: i })}
+                            title={m.fileName || m.name || `Photo ${i + 1}`}>
+                            <img src={m.url} alt={m.fileName || m.name || ""} loading="lazy" />
+                          </button>
                         ))}
                       </div>
-                      {photos.length > 18 && (
-                        <p className="text-xs text-gray-400 mt-2 text-center">+{photos.length - 18} more</p>
+                      {photos.length > shown.length && (
+                        <div className="pt-4 text-center">
+                          <button onClick={() => setGalLimit((n) => n + 48)}
+                            className="text-xs font-semibold px-4 py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
+                            Show more ({photos.length - shown.length} more)
+                          </button>
+                        </div>
                       )}
                     </div>
                   );
@@ -3513,7 +3546,7 @@ if (loading) return (
 
         {/* ── PROPERTY SITE TAB ────────────────────────────────────────────── */}
         {tab === "property" && (
-          <div className="max-w-5xl space-y-4">
+          <div className="prop-v2 w-full min-w-0 space-y-4">
             {/* Publish status */}
             <div className="flex items-center justify-between card p-4">
               <div>
@@ -3573,148 +3606,30 @@ if (loading) return (
               }`}>{propSiteMsg.text}</div>
             )}
 
-            {/* 2-column grid for the main settings */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-
-            {/* Template + Color Scheme */}
-            <div className="card">
-              <h3 className="font-display text-[#287db8] text-base mb-1">Template & Style</h3>
-              <p className="text-xs text-gray-400 mb-5">Choose a layout and color scheme for the public property website.</p>
-
-              {/* Template selector */}
-              <div className="mb-5">
-                <label className="label-field mb-2">Layout Template</label>
-                <div className="grid grid-cols-3 gap-3">
-                  {[
-                    { id: "modern",  label: "Modern",  desc: "Full-bleed hero, dark overlays" },
-                    { id: "classic", label: "Classic", desc: "Clean white, contained hero" },
-                    { id: "luxury",  label: "Luxury",  desc: "Editorial split, dark panels" },
-                  ].map((t) => (
-                    <button key={t.id} type="button"
-                      onClick={() => { setPropField("template", t.id); setPropField("colorPreset", "preset1"); }}
-                      className={`text-left p-3 rounded-lg border-2 transition-all ${
-                        (propSite.template || "modern") === t.id
-                          ? "border-[#287db8] bg-[#287db8]/5"
-                          : "border-gray-200 hover:border-[#287db8]/30"
-                      }`}>
-                      <p className={`text-sm font-semibold ${(propSite.template || "modern") === t.id ? "text-[#287db8]" : "text-[#0F172A]"}`}>{t.label}</p>
-                      <p className="text-xs text-gray-400 mt-0.5 leading-snug">{t.desc}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Color preset */}
-              {(() => {
-                const PRESETS = {
-                  modern:  [{ id: "preset1", label: "Navy & Gold",        primary: "#287db8", accent: "#c9a96e" }, { id: "preset2", label: "Charcoal & Emerald", primary: "#1a1a2e", accent: "#10b981" }],
-                  classic: [{ id: "preset1", label: "Blue & Brass",       primary: "#1e3a5f", accent: "#b08d57" }, { id: "preset2", label: "Forest & Gold",      primary: "#1a3a2a", accent: "#c8a96e" }],
-                  luxury:  [{ id: "preset1", label: "Obsidian & Champagne",primary: "#0d0d0d", accent: "#d4af8a" }, { id: "preset2", label: "Slate & Rose Gold",  primary: "#1e2433", accent: "#c9848a" }],
-                };
-                const tmpl   = propSite.template || "modern";
-                const presets = PRESETS[tmpl] || PRESETS.modern;
-                const current = propSite.colorPreset || "preset1";
-                return (
-                  <div>
-                    <label className="label-field mb-2">Color Scheme</label>
-                    <div className="flex flex-wrap gap-2">
-                      {presets.map((p) => (
-                        <button key={p.id} type="button"
-                          onClick={() => setPropField("colorPreset", p.id)}
-                          className={`flex items-center gap-2 px-3 py-2 rounded-lg border-2 text-sm transition-all ${
-                            current === p.id ? "border-[#287db8]" : "border-gray-200 hover:border-[#287db8]/30"
-                          }`}>
-                          <span className="flex gap-1">
-                            <span className="w-4 h-4 rounded-full border border-white/30 shadow-sm" style={{ background: p.primary }} />
-                            <span className="w-4 h-4 rounded-full border border-white/30 shadow-sm" style={{ background: p.accent }} />
-                          </span>
-                          <span className={current === p.id ? "font-semibold text-[#287db8]" : "text-gray-600"}>{p.label}</span>
-                        </button>
-                      ))}
-                      <button type="button"
-                        onClick={() => setPropField("colorPreset", "custom")}
-                        className={`flex items-center gap-2 px-3 py-2 rounded-lg border-2 text-sm transition-all ${
-                          current === "custom" ? "border-[#287db8]" : "border-gray-200 hover:border-[#287db8]/30"
-                        }`}>
-                        <span className={current === "custom" ? "font-semibold text-[#287db8]" : "text-gray-600"}>Custom…</span>
-                      </button>
-                    </div>
-                    {current === "custom" && (
-                      <div className="flex gap-4 mt-3">
-                        <div>
-                          <label className="label-field text-xs">Primary Color</label>
-                          <div className="flex items-center gap-2 mt-1">
-                            <input type="color" value={propSite.customPrimary || "#287db8"}
-                              onChange={(e) => setPropField("customPrimary", e.target.value)}
-                              className="w-9 h-9 rounded cursor-pointer border border-gray-200" />
-                            <input type="text" value={propSite.customPrimary || "#287db8"}
-                              onChange={(e) => setPropField("customPrimary", e.target.value)}
-                              className="input-field w-28 text-xs font-mono" />
-                          </div>
-                        </div>
-                        <div>
-                          <label className="label-field text-xs">Accent Color</label>
-                          <div className="flex items-center gap-2 mt-1">
-                            <input type="color" value={propSite.customAccent || "#c9a96e"}
-                              onChange={(e) => setPropField("customAccent", e.target.value)}
-                              className="w-9 h-9 rounded cursor-pointer border border-gray-200" />
-                            <input type="text" value={propSite.customAccent || "#c9a96e"}
-                              onChange={(e) => setPropField("customAccent", e.target.value)}
-                              className="input-field w-28 text-xs font-mono" />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
+            {/* Internal section nav — one tab per CLAUDE.md section. Drafts bind
+                to propSite state, so switching sections never loses edits. */}
+            <div className="flex flex-wrap gap-1.5 border-b border-gray-100 pb-3" role="tablist" aria-label="Property website sections">
+              {[
+                ["details", "Details"],
+                ["design",  "Design & Settings"],
+                ["agents",  "Agents"],
+                ["domain",  "Custom Domain"],
+              ].map(([val, label]) => (
+                <button key={val} type="button" role="tab" aria-selected={propSection === val}
+                  onClick={() => setPropSection(val)}
+                  className={`px-3.5 py-1.5 text-sm font-medium rounded-lg transition-colors ${
+                    propSection === val ? "bg-[#287db8] text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  }`}>
+                  {label}
+                </button>
+              ))}
             </div>
 
-            {/* Display settings */}
-            <div className="card">
-              <h3 className="font-display text-[#287db8] text-base mb-5">Website Settings</h3>
-              <div className="space-y-4">
-                <div>
-                  <label className="label-field">Custom Property Name</label>
-                  <input type="text" value={propSite.customName || ""}
-                    onChange={(e) => setPropField("customName", e.target.value)}
-                    className="input-field w-full" placeholder={booking?.fullAddress || "Displays address by default"} />
-                  <p className="text-xs text-gray-400 mt-1">Leave blank to show the property address.</p>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="label-field">Property Status</label>
-                    <select value={propSite.status || ""} onChange={(e) => setPropField("status", e.target.value)}
-                      className="input-field w-full">
-                      <option value="">— None —</option>
-                      <option value="For Sale">For Sale</option>
-                      <option value="Coming Soon">Coming Soon</option>
-                      <option value="Pending">Pending</option>
-                      <option value="Sold">Sold</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="label-field">MLS Live Date</label>
-                    <input type="date" value={propSite.mlsLiveDate || ""}
-                      onChange={(e) => setPropField("mlsLiveDate", e.target.value)}
-                      className="input-field w-full" />
-                    <p className="text-xs text-gray-400 mt-1">Status → "For Sale" automatically on this day.</p>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
-                  <div>
-                    <p className="text-sm font-medium text-[#0F172A]">Branded website</p>
-                    <p className="text-xs text-gray-400">Show your business name and logo on the listing page</p>
-                  </div>
-                  <button type="button"
-                    onClick={() => setPropField("branded", propSite.branded === false ? true : false)}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${propSite.branded !== false ? "bg-[#287db8]" : "bg-gray-300"}`}>
-                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${propSite.branded !== false ? "translate-x-6" : "translate-x-1"}`} />
-                  </button>
-                </div>
-              </div>
-            </div>
+            {/* ── DETAILS ─────────────────────────────────────────────── */}
+            {propSection === "details" && (
+            <div className="grid grid-cols-1 gap-4 items-start">
 
+            {/* Template + Color Scheme — moved below for Design; Details holds property facts */}
             {/* Property details */}
             <div className="card">
               <h3 className="font-display text-[#287db8] text-base mb-5">Property Details</h3>
@@ -3892,8 +3807,157 @@ if (loading) return (
                 </div>
               </div>
             </div>
+            </div>
+            )}
 
-            {/* Agent info — up to 4 listing agents */}
+            {/* ── DESIGN & SETTINGS ───────────────────────────────────── */}
+            {propSection === "design" && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+
+            {/* Template + Color Scheme */}
+            <div className="card">
+              <h3 className="font-display text-[#287db8] text-base mb-1">Template & Style</h3>
+              <p className="text-xs text-gray-400 mb-5">Choose a layout and color scheme for the public property website.</p>
+
+              {/* Template selector */}
+              <div className="mb-5">
+                <label className="label-field mb-2">Layout Template</label>
+                <div className="grid grid-cols-3 gap-3">
+                  {[
+                    { id: "modern",  label: "Modern",  desc: "Full-bleed hero, dark overlays" },
+                    { id: "classic", label: "Classic", desc: "Clean white, contained hero" },
+                    { id: "luxury",  label: "Luxury",  desc: "Editorial split, dark panels" },
+                  ].map((t) => (
+                    <button key={t.id} type="button"
+                      onClick={() => { setPropField("template", t.id); setPropField("colorPreset", "preset1"); }}
+                      className={`text-left p-3 rounded-lg border-2 transition-all ${
+                        (propSite.template || "modern") === t.id
+                          ? "border-[#287db8] bg-[#287db8]/5"
+                          : "border-gray-200 hover:border-[#287db8]/30"
+                      }`}>
+                      <p className={`text-sm font-semibold ${(propSite.template || "modern") === t.id ? "text-[#287db8]" : "text-[#0F172A]"}`}>{t.label}</p>
+                      <p className="text-xs text-gray-400 mt-0.5 leading-snug">{t.desc}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Color preset */}
+              {(() => {
+                const PRESETS = {
+                  modern:  [{ id: "preset1", label: "Navy & Gold",        primary: "#287db8", accent: "#c9a96e" }, { id: "preset2", label: "Charcoal & Emerald", primary: "#1a1a2e", accent: "#10b981" }],
+                  classic: [{ id: "preset1", label: "Blue & Brass",       primary: "#1e3a5f", accent: "#b08d57" }, { id: "preset2", label: "Forest & Gold",      primary: "#1a3a2a", accent: "#c8a96e" }],
+                  luxury:  [{ id: "preset1", label: "Obsidian & Champagne",primary: "#0d0d0d", accent: "#d4af8a" }, { id: "preset2", label: "Slate & Rose Gold",  primary: "#1e2433", accent: "#c9848a" }],
+                };
+                const tmpl   = propSite.template || "modern";
+                const presets = PRESETS[tmpl] || PRESETS.modern;
+                const current = propSite.colorPreset || "preset1";
+                return (
+                  <div>
+                    <label className="label-field mb-2">Color Scheme</label>
+                    <div className="flex flex-wrap gap-2">
+                      {presets.map((p) => (
+                        <button key={p.id} type="button"
+                          onClick={() => setPropField("colorPreset", p.id)}
+                          className={`flex items-center gap-2 px-3 py-2 rounded-lg border-2 text-sm transition-all ${
+                            current === p.id ? "border-[#287db8]" : "border-gray-200 hover:border-[#287db8]/30"
+                          }`}>
+                          <span className="flex gap-1">
+                            <span className="w-4 h-4 rounded-full border border-white/30 shadow-sm" style={{ background: p.primary }} />
+                            <span className="w-4 h-4 rounded-full border border-white/30 shadow-sm" style={{ background: p.accent }} />
+                          </span>
+                          <span className={current === p.id ? "font-semibold text-[#287db8]" : "text-gray-600"}>{p.label}</span>
+                        </button>
+                      ))}
+                      <button type="button"
+                        onClick={() => setPropField("colorPreset", "custom")}
+                        className={`flex items-center gap-2 px-3 py-2 rounded-lg border-2 text-sm transition-all ${
+                          current === "custom" ? "border-[#287db8]" : "border-gray-200 hover:border-[#287db8]/30"
+                        }`}>
+                        <span className={current === "custom" ? "font-semibold text-[#287db8]" : "text-gray-600"}>Custom…</span>
+                      </button>
+                    </div>
+                    {current === "custom" && (
+                      <div className="flex gap-4 mt-3">
+                        <div>
+                          <label className="label-field text-xs">Primary Color</label>
+                          <div className="flex items-center gap-2 mt-1">
+                            <input type="color" value={propSite.customPrimary || "#287db8"}
+                              onChange={(e) => setPropField("customPrimary", e.target.value)}
+                              className="w-9 h-9 rounded cursor-pointer border border-gray-200" />
+                            <input type="text" value={propSite.customPrimary || "#287db8"}
+                              onChange={(e) => setPropField("customPrimary", e.target.value)}
+                              className="input-field w-28 text-xs font-mono" />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="label-field text-xs">Accent Color</label>
+                          <div className="flex items-center gap-2 mt-1">
+                            <input type="color" value={propSite.customAccent || "#c9a96e"}
+                              onChange={(e) => setPropField("customAccent", e.target.value)}
+                              className="w-9 h-9 rounded cursor-pointer border border-gray-200" />
+                            <input type="text" value={propSite.customAccent || "#c9a96e"}
+                              onChange={(e) => setPropField("customAccent", e.target.value)}
+                              className="input-field w-28 text-xs font-mono" />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+
+            {/* Display settings */}
+            <div className="card">
+              <h3 className="font-display text-[#287db8] text-base mb-5">Website Settings</h3>
+              <div className="space-y-4">
+                <div>
+                  <label className="label-field">Custom Property Name</label>
+                  <input type="text" value={propSite.customName || ""}
+                    onChange={(e) => setPropField("customName", e.target.value)}
+                    className="input-field w-full" placeholder={booking?.fullAddress || "Displays address by default"} />
+                  <p className="text-xs text-gray-400 mt-1">Leave blank to show the property address.</p>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="label-field">Property Status</label>
+                    <select value={propSite.status || ""} onChange={(e) => setPropField("status", e.target.value)}
+                      className="input-field w-full">
+                      <option value="">— None —</option>
+                      <option value="For Sale">For Sale</option>
+                      <option value="Coming Soon">Coming Soon</option>
+                      <option value="Pending">Pending</option>
+                      <option value="Sold">Sold</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label-field">MLS Live Date</label>
+                    <input type="date" value={propSite.mlsLiveDate || ""}
+                      onChange={(e) => setPropField("mlsLiveDate", e.target.value)}
+                      className="input-field w-full" />
+                    <p className="text-xs text-gray-400 mt-1">Status → "For Sale" automatically on this day.</p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
+                  <div>
+                    <p className="text-sm font-medium text-[#0F172A]">Branded website</p>
+                    <p className="text-xs text-gray-400">Show your business name and logo on the listing page</p>
+                  </div>
+                  <button type="button"
+                    onClick={() => setPropField("branded", propSite.branded === false ? true : false)}
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${propSite.branded !== false ? "bg-[#287db8]" : "bg-gray-300"}`}>
+                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${propSite.branded !== false ? "translate-x-6" : "translate-x-1"}`} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            </div>
+            )}
+
+            {/* ── AGENTS — up to 4 listing agents ─────────────────────── */}
+            {propSection === "agents" && (
             <div className="card">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-display text-[#287db8] text-base">Listing Agents</h3>
@@ -4042,11 +4106,12 @@ if (loading) return (
               ))}
               </>)}
             </div>
+            )}
 
-            </div>{/* end 2-col grid */}
-
-            {/* Buy a Custom Domain (self-serve, auto-connected) */}
+            {/* ── CUSTOM DOMAIN (self-serve, auto-connected) ──────────── */}
+            {propSection === "domain" && (
             <ListingDomainPanel listingId={id} tenantSlug={tenantSlug} />
+            )}
 
             <div className="flex items-center gap-4">
               <button onClick={savePropSite} disabled={savingPropSite} className="btn-primary px-8 py-3">
@@ -4068,17 +4133,26 @@ if (loading) return (
 
         {/* ── MARKETING TAB ─────────────────────────────────────────────────── */}
         {tab === "marketing" && (
-          <div className="max-w-3xl space-y-6">
+          <div className="mkt-v2 w-full min-w-0 space-y-4">
+            <style dangerouslySetInnerHTML={{ __html: `
+.mkt-v2 .mk-promo{display:flex;flex-wrap:wrap;gap:16px;align-items:stretch}
+.mkt-v2 .mk-qr{flex:0 1 320px}
+.mkt-v2 .mk-broch{flex:1 1 380px;min-width:min(380px,100%)}
+.mkt-v2 .mk-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.mkt-v2 .mk-prevgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
+.mkt-v2 .mk-choose{max-height:52vh;overflow:auto;padding-right:4px}
+@media (max-width:560px){.mkt-v2 .mk-nums{grid-template-columns:1fr}}
+`}} />
 
-            {/* Listing URL */}
+            {/* Listing URL — the real published site link (copy to clipboard, open) */}
             {listingUrl && propSite.published && (
               <div className="card p-5">
                 <p className="text-xs uppercase tracking-wide text-gray-400 mb-3">Listing URL</p>
-                <div className="flex gap-2 items-center">
+                <div className="flex gap-2 items-center flex-wrap">
                   <input readOnly value={listingUrl}
-                    className="flex-1 input-field text-sm bg-gray-50 text-gray-600" />
+                    className="flex-1 min-w-[220px] input-field text-sm bg-gray-50 text-gray-600" />
                   <button
-                    onClick={() => { navigator.clipboard.writeText(listingUrl); }}
+                    onClick={() => { navigator.clipboard.writeText(listingUrl); toast("Link copied."); }}
                     className="px-4 py-2 text-sm font-medium rounded-xl bg-[#287db8] text-white hover:bg-[#287db8]/90 transition-colors flex-shrink-0">
                     Copy
                   </button>
@@ -4087,13 +4161,10 @@ if (loading) return (
                     ↗ Open
                   </a>
                 </div>
-                {!propSite.published && (
-                  <p className="text-xs text-amber-600 mt-2">Publish the property website first to get a shareable URL.</p>
-                )}
               </div>
             )}
 
-            {/* Analytics */}
+            {/* Analytics — full width, real refresh, unavailable vs zero states */}
             <div className="card p-5">
               <div className="flex items-center justify-between mb-4">
                 <p className="text-xs uppercase tracking-wide text-gray-400">Listing Analytics</p>
@@ -4106,46 +4177,52 @@ if (loading) return (
                 <div className="flex justify-center py-6">
                   <div className="w-5 h-5 border-2 border-gray-200 border-t-gray-500 rounded-full animate-spin" />
                 </div>
-              ) : (
-                <div className="grid grid-cols-3 gap-4 mb-4">
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-3xl font-bold text-[#287db8]">{analytics?.views ?? "—"}</p>
-                    <p className="text-xs text-gray-500 mt-1">Page Views</p>
-                  </div>
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-3xl font-bold text-[#287db8]">{analytics?.inquiries?.length ?? "—"}</p>
-                    <p className="text-xs text-gray-500 mt-1">Inquiries</p>
-                  </div>
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-3xl font-bold text-[#287db8]">
-                      {analytics?.views && analytics?.inquiries?.length
-                        ? `${((analytics.inquiries.length / analytics.views) * 100).toFixed(1)}%`
-                        : "—"}
-                    </p>
-                    <p className="text-xs text-gray-500 mt-1">Conversion</p>
-                  </div>
-                </div>
-              )}
-              {analytics?.lastViewedAt && (
-                <p className="text-xs text-gray-400">
-                  Last viewed: {new Date(analytics.lastViewedAt).toLocaleString()}
-                </p>
-              )}
+              ) : (() => {
+                // "Unavailable" (dash) when analytics have not loaded / the site
+                // isn't published yet; a real "0" once loaded so a zero reads as
+                // genuinely zero, not missing.
+                const has = !!analytics;
+                const views = has ? (analytics.views ?? 0) : null;
+                const inq   = has ? (analytics.inquiries?.length ?? 0) : null;
+                const conv  = has ? (views > 0 ? `${((inq / views) * 100).toFixed(1)}%` : "0%") : null;
+                const cell = (v) => (v === null ? "—" : v);
+                return (
+                  <>
+                    <div className="mk-nums mb-3">
+                      {[["Page Views", cell(views)], ["Inquiries", cell(inq)], ["Conversion", cell(conv)]].map(([label, val]) => (
+                        <div key={label} className="text-center p-4 bg-gray-50 rounded-lg">
+                          <p className="text-3xl font-bold text-[#287db8] tabular-nums">{val}</p>
+                          <p className="text-xs text-gray-500 mt-1">{label}</p>
+                        </div>
+                      ))}
+                    </div>
+                    {!has && (
+                      <p className="text-xs text-gray-400">{propSite.published ? "Analytics not available yet — refresh to load." : "Publish the property website to start collecting analytics."}</p>
+                    )}
+                    {has && views === 0 && (
+                      <p className="text-xs text-gray-400">No views yet. Share the listing URL to start tracking traffic.</p>
+                    )}
+                    {analytics?.lastViewedAt && (
+                      <p className="text-xs text-gray-400">Last viewed: {new Date(analytics.lastViewedAt).toLocaleString()}</p>
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
-            {/* QR Code + Brochure row */}
-            <div className="grid sm:grid-cols-2 gap-4">
-              {/* QR Code */}
+            {/* QR Code + Brochure — each sizes to its own content */}
+            <div className="mk-promo">
+              {/* QR Code — authorized destination (the published listing URL) + high-res export */}
               {listingUrl && (
-                <div className="card p-5">
+                <div className="card p-5 mk-qr">
                   <p className="text-xs uppercase tracking-wide text-gray-400 mb-4">QR Code</p>
                   <div className="flex items-start gap-4">
                     <img
                       src={`https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(listingUrl)}&size=120x120&margin=4`}
-                      alt="QR Code"
-                      className="w-24 h-24 border border-gray-100 rounded-lg"
+                      alt="QR code for the listing URL"
+                      className="w-24 h-24 border border-gray-100 rounded-lg flex-shrink-0"
                     />
-                    <div className="flex-1 space-y-2">
+                    <div className="flex-1 space-y-2 min-w-0">
                       <p className="text-sm text-gray-600 leading-snug">Perfect for yard signs, flyers, and business cards.</p>
                       <a
                         href={`https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(listingUrl)}&size=600x600&margin=10`}
@@ -4160,8 +4237,8 @@ if (loading) return (
                 </div>
               )}
 
-              {/* Brochure */}
-              <div className="card p-5">
+              {/* Brochure — real brochure link + inline cover+4 preview + modal picker */}
+              <div className="card p-5 mk-broch">
                 <p className="text-xs uppercase tracking-wide text-gray-400 mb-4">Print Brochure</p>
                 <p className="text-sm text-gray-600 mb-4 leading-snug">One-page property brochure with photos, stats, agent info, and QR code. Ready to print or save as PDF.</p>
                 {tenantSlug ? (
@@ -4179,32 +4256,45 @@ if (loading) return (
                   <p className="text-xs text-gray-400">Save the property website first to generate a brochure.</p>
                 )}
 
-                {tenantSlug && images.length > 0 && (
-                  <div className="mt-5 pt-5 border-t border-gray-100">
-                    <p className="text-xs uppercase tracking-wide text-gray-400 mb-1">Brochure Photos</p>
-                    <p className="text-xs text-gray-500 mb-3 leading-snug">
-                      Pick the photos for this brochure and the order they appear. The first is the large cover; the next four fill the grid.
-                    </p>
-                    <BrochureImagePicker
-                      photos={images.filter((m) => !m.hidden).map((m) => ({ key: m.key, url: m.url }))}
-                      selectedKeys={propSite.brochureImageKeys || []}
-                      onChange={(keys) => setPropField("brochureImageKeys", keys)}
-                    />
-                    <div className="mt-4 flex items-center gap-3">
-                      <button
-                        onClick={saveBrochurePhotos}
-                        disabled={savingBrochure}
-                        className="text-xs font-semibold px-4 py-2 rounded-lg bg-[#287db8] text-white hover:bg-[#287db8]/90 transition-colors disabled:opacity-50">
-                        {savingBrochure ? "Saving…" : "Save brochure photos"}
-                      </button>
+                {tenantSlug && images.length > 0 && (() => {
+                  const usablePhotos = images.filter((m) => !m.hidden).map((m) => ({ key: m.key, url: m.url, name: m.fileName || m.name || "" }));
+                  const selKeys = propSite.brochureImageKeys || [];
+                  const chosen = selKeys.map((k) => usablePhotos.find((p) => p.key === k)).filter(Boolean);
+                  // Inline: only the cover + up to four chosen photos. With no
+                  // explicit selection the brochure falls back to the first
+                  // gallery photos, so preview those as the default order.
+                  const effective = (chosen.length ? chosen : usablePhotos).slice(0, 5);
+                  return (
+                    <div className="mt-5 pt-5 border-t border-gray-100">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <p className="text-xs uppercase tracking-wide text-gray-400">Brochure Photos</p>
+                        <button
+                          onClick={() => { setBrochureDraft(selKeys); setBrochurePage(0); setBrochureMsg({ text: "", type: "" }); setBrochurePickerOpen(true); }}
+                          className="text-xs font-medium text-[#287db8] hover:underline flex-shrink-0">
+                          {chosen.length ? "Edit photos & order" : "Choose photos"}
+                        </button>
+                      </div>
+                      <p className="text-xs text-gray-500 mb-3 leading-snug">
+                        {chosen.length
+                          ? `${chosen.length} photo${chosen.length === 1 ? "" : "s"} chosen — first is the cover, next four fill the grid.`
+                          : "Using the first gallery photos automatically. Choose to hand-pick and order them."}
+                      </p>
+                      <div className="mk-prevgrid">
+                        {effective.map((p, i) => (
+                          <div key={p.key} className="relative aspect-[4/3] rounded-lg overflow-hidden bg-gray-100 border border-gray-100">
+                            <img src={p.url} alt={p.name} loading="lazy" className="w-full h-full object-cover" />
+                            {i === 0 && (
+                              <span className="absolute bottom-0 inset-x-0 bg-[#287db8] text-white text-[10px] font-bold tracking-wide text-center py-0.5">★ COVER</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                       {brochureMsg.text && (
-                        <span className={`text-xs ${brochureMsg.type === "success" ? "text-emerald-600" : "text-red-500"}`}>
-                          {brochureMsg.text}
-                        </span>
+                        <p className={`text-xs mt-2 ${brochureMsg.type === "success" ? "text-emerald-600" : "text-red-500"}`}>{brochureMsg.text}</p>
                       )}
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
             </div>
 
@@ -4239,31 +4329,201 @@ if (loading) return (
                 No inquiries yet. Share the listing URL to start getting leads.
               </div>
             )}
+
+            {/* Brochure photo picker — bounded, scrollable, paginated; ordered
+                selection with keyboard ordering, cover designation, cancel/save,
+                and the existing default order via "Reset to default". */}
+            {brochurePickerOpen && (() => {
+              const usablePhotos = images.filter((m) => !m.hidden).map((m) => ({ key: m.key, url: m.url, name: m.fileName || m.name || "" }));
+              const PAGE = 24;
+              const pageCount = Math.max(1, Math.ceil(usablePhotos.length / PAGE));
+              const page = Math.min(brochurePage, pageCount - 1);
+              const pageItems = usablePhotos.slice(page * PAGE, page * PAGE + PAGE);
+              const moveDraft = (idx, dir) => {
+                setBrochureDraft((arr) => {
+                  const next = [...arr];
+                  const j = idx + dir;
+                  if (j < 0 || j >= next.length) return next;
+                  [next[idx], next[j]] = [next[j], next[idx]];
+                  return next;
+                });
+              };
+              const selected = brochureDraft.map((k) => usablePhotos.find((p) => p.key === k)).filter(Boolean);
+              return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
+                  role="dialog" aria-modal="true" aria-label="Choose brochure photos"
+                  onClick={() => { if (!savingBrochure) setBrochurePickerOpen(false); }}>
+                  <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[88vh] flex flex-col"
+                    onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-shrink-0">
+                      <div>
+                        <h3 className="text-base font-semibold text-[#0F172A]">Brochure photos</h3>
+                        <p className="text-xs text-gray-500 mt-0.5">First photo is the cover; the next four fill the grid.</p>
+                      </div>
+                      <button onClick={() => { if (!savingBrochure) setBrochurePickerOpen(false); }}
+                        aria-label="Close" className="text-gray-400 hover:text-gray-600 p-1">
+                        <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                      </button>
+                    </div>
+
+                    <div className="overflow-y-auto px-5 py-4 flex-1 min-h-0">
+                      {/* Ordered selection with keyboard ordering */}
+                      {selected.length > 0 && (
+                        <div className="mb-4">
+                          <p className="text-xs uppercase tracking-wide text-gray-400 mb-2">Selected order ({selected.length})</p>
+                          <ol className="flex flex-wrap gap-2">
+                            {selected.map((p, i) => (
+                              <li key={p.key}
+                                tabIndex={0}
+                                onKeyDown={(e) => {
+                                  if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); moveDraft(i, -1); }
+                                  else if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); moveDraft(i, 1); }
+                                  else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); setBrochureDraft((arr) => arr.filter((k) => k !== p.key)); }
+                                }}
+                                className="relative w-20 group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#287db8] rounded-lg"
+                                aria-label={`Position ${i + 1}${i === 0 ? ", cover" : ""}. Arrow keys to reorder, Delete to remove.`}>
+                                <div className="aspect-[4/3] rounded-lg overflow-hidden bg-gray-100 border border-gray-200">
+                                  <img src={p.url} alt={p.name} loading="lazy" className="w-full h-full object-cover" />
+                                </div>
+                                <span className={`absolute top-1 left-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold ${i === 0 ? "bg-[#287db8] text-white" : "bg-black/60 text-white"}`}>{i === 0 ? "★" : i + 1}</span>
+                                <div className="mt-1 flex items-center justify-center gap-1">
+                                  <button type="button" onClick={() => moveDraft(i, -1)} disabled={i === 0} aria-label="Move earlier"
+                                    className="text-gray-400 hover:text-[#287db8] disabled:opacity-30 text-xs leading-none p-0.5">◀</button>
+                                  <button type="button" onClick={() => setBrochureDraft((arr) => arr.filter((k) => k !== p.key))} aria-label="Remove"
+                                    className="text-gray-400 hover:text-red-500 text-xs leading-none p-0.5">✕</button>
+                                  <button type="button" onClick={() => moveDraft(i, 1)} disabled={i === selected.length - 1} aria-label="Move later"
+                                    className="text-gray-400 hover:text-[#287db8] disabled:opacity-30 text-xs leading-none p-0.5">▶</button>
+                                </div>
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
+
+                      {/* Paginated photo grid — click to add/remove */}
+                      <p className="text-xs uppercase tracking-wide text-gray-400 mb-2">All photos ({usablePhotos.length})</p>
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                        {pageItems.map((p) => {
+                          const idx = brochureDraft.indexOf(p.key);
+                          const chosen = idx !== -1;
+                          return (
+                            <button key={p.key} type="button"
+                              onClick={() => setBrochureDraft((arr) => chosen ? arr.filter((k) => k !== p.key) : [...arr, p.key])}
+                              aria-pressed={chosen}
+                              className={`relative aspect-[4/3] rounded-lg overflow-hidden border-2 transition-colors ${chosen ? "border-[#287db8]" : "border-transparent hover:border-gray-300"}`}>
+                              <img src={p.url} alt={p.name} loading="lazy" className="w-full h-full object-cover" />
+                              {chosen && (
+                                <span className={`absolute top-1 left-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold ${idx === 0 ? "bg-[#287db8] text-white" : "bg-black/60 text-white"}`}>{idx === 0 ? "★" : idx + 1}</span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {pageCount > 1 && (
+                        <div className="flex items-center justify-center gap-3 mt-4 text-sm">
+                          <button type="button" disabled={page === 0} onClick={() => setBrochurePage(page - 1)}
+                            className="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40">Prev</button>
+                          <span className="text-xs text-gray-500">Page {page + 1} of {pageCount}</span>
+                          <button type="button" disabled={page >= pageCount - 1} onClick={() => setBrochurePage(page + 1)}
+                            className="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40">Next</button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 px-5 py-4 border-t border-gray-100 flex-shrink-0">
+                      <button type="button" onClick={() => setBrochureDraft([])}
+                        disabled={savingBrochure || brochureDraft.length === 0}
+                        className="text-xs font-medium text-gray-500 hover:text-gray-700 disabled:opacity-40">Reset to default</button>
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => { if (!savingBrochure) setBrochurePickerOpen(false); }}
+                          disabled={savingBrochure}
+                          className="px-4 py-2 text-sm font-medium rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-50">Cancel</button>
+                        <button type="button"
+                          onClick={async () => { const ok = await saveBrochurePhotos(brochureDraft); if (ok !== false) setBrochurePickerOpen(false); }}
+                          disabled={savingBrochure}
+                          className="px-4 py-2 text-sm font-semibold rounded-xl bg-[#287db8] text-white hover:bg-[#287db8]/90 disabled:opacity-50">
+                          {savingBrochure ? "Saving…" : "Save"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
 
         {/* ── ACTIVITY TAB ─────────────────────────────────────────────────── */}
         {tab === "activity" && (
-          <div className="max-w-2xl space-y-4">
+          <div className="act-v2 w-full min-w-0">
+            <style dangerouslySetInnerHTML={{ __html: `
+.act-v2 .av-row{display:grid;grid-template-columns:150px 1fr 120px 110px;gap:14px;align-items:start;padding:13px 4px;border-top:1px solid #eef1f4}
+.act-v2 .av-row:first-of-type{border-top:0}
+.act-v2 .av-when{font-size:12px;color:#64748b;font-variant-numeric:tabular-nums;white-space:nowrap}
+.act-v2 .av-cat{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap;justify-self:start}
+.act-v2 .av-actions{justify-self:end}
+@media (max-width:720px){
+  .act-v2 .av-row{grid-template-columns:1fr auto;gap:6px 12px}
+  .act-v2 .av-when{grid-row:1;grid-column:1}
+  .act-v2 .av-cat{grid-row:1;grid-column:2;justify-self:end}
+  .act-v2 .av-body{grid-row:2;grid-column:1 / -1}
+  .act-v2 .av-actions{grid-row:3;grid-column:1 / -1;justify-self:start}
+}
+`}} />
+            {(() => {
+              const catOf = (t) =>
+                ["payment","refund","payment_failed","manual","invoice_sent","reminder_sent","deposit_link"].includes(t) ? "payments"
+                : ["gallery_delivered","delivered","view","download","download_zip","download_video"].includes(t) ? "gallery"
+                : String(t || "").includes("revision") ? "revisions"
+                : "other";
+              const catMeta = {
+                payments:  { label: "Payments",  cls: "text-emerald-700 bg-emerald-50" },
+                gallery:   { label: "Gallery",   cls: "text-indigo-600 bg-indigo-50" },
+                revisions: { label: "Revisions", cls: "text-violet-700 bg-violet-50" },
+                other:     { label: "Other",     cls: "text-gray-500 bg-gray-100" },
+              };
+              // Revenue gating first: hide money entries from members without
+              // "View Revenue & Pricing" (exactly as before), then filter by
+              // the chosen category, then paginate.
+              const visible = activityLog.filter((ev) => canViewRevenue || !["payment","refund","payment_failed","manual","invoice_sent","reminder_sent","deposit_link"].includes(ev.type));
+              const counts = { all: visible.length, payments: 0, gallery: 0, revisions: 0, other: 0 };
+              visible.forEach((ev) => { counts[catOf(ev.type)]++; });
+              const cats = canViewRevenue
+                ? [["all","All"],["payments","Payments"],["gallery","Gallery"],["revisions","Revisions"],["other","Other"]]
+                : [["all","All"],["gallery","Gallery"],["revisions","Revisions"],["other","Other"]];
+              const matched = visible.filter((ev) => actCat === "all" || catOf(ev.type) === actCat);
+              const shown = matched.slice(0, actLimit);
+              return (
             <div className="card p-5">
-              <div className="flex items-center justify-between mb-4">
-                <p className="text-xs uppercase tracking-wide text-gray-400">Listing Activity</p>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div className="flex flex-wrap gap-1.5">
+                  {cats.map(([val, label]) => (
+                    <button key={val} onClick={() => { setActCat(val); setActLimit(25); }}
+                      aria-pressed={actCat === val}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                        actCat === val ? "bg-[#287db8] text-white" : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                      }`}>
+                      {label}
+                      <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold ${
+                        actCat === val ? "bg-white/25 text-white" : "bg-white text-gray-500"
+                      }`}>{counts[val] ?? 0}</span>
+                    </button>
+                  ))}
+                </div>
                 <button onClick={() => loadActivity()}
-                  className="text-xs text-[#287db8] hover:underline">Refresh</button>
+                  className="text-xs text-[#287db8] hover:underline flex-shrink-0">Refresh</button>
               </div>
 
               {activityLoading ? (
                 <div className="flex justify-center py-8">
                   <div className="w-4 h-4 border-2 border-[#287db8]/30 border-t-[#287db8] rounded-full animate-spin" />
                 </div>
-              ) : activityLog.length === 0 ? (
-                <p className="text-sm text-gray-400 text-center py-6">No activity yet. Emails, links, deliveries, payments, and gallery views will appear here.</p>
+              ) : matched.length === 0 ? (
+                <p className="text-sm text-gray-400 text-center py-6">{activityLog.length === 0 ? "No activity yet. Emails, links, deliveries, payments, and gallery views will appear here." : "No activity in this category."}</p>
               ) : (
-                <div className="space-y-0 divide-y divide-gray-50">
-                  {activityLog
-                    // Hide money entries (payments, refunds, invoices, reminders,
-                    // deposit links) from members without "View Revenue & Pricing".
-                    .filter((ev) => canViewRevenue || !["payment","refund","payment_failed","manual","invoice_sent","reminder_sent","deposit_link"].includes(ev.type))
+                <div className="space-y-0">
+                  {shown
                     .map((ev) => {
                     const icons = {
                       invoice_sent:     { icon: "🧾", label: "Invoice emailed",      color: "text-amber-700 bg-amber-50" },
@@ -4300,65 +4560,98 @@ if (loading) return (
                     const when = rawWhen && !isNaN(whenDate?.getTime())
                       ? whenDate.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
                       : null;
+                    const cat = catMeta[catOf(ev.type)];
                     return (
-                      <div key={ev.id || `${ev.type}-${when}`} className="flex items-start gap-3 py-3">
-                        <span className={`mt-0.5 w-6 h-6 rounded-full flex items-center justify-center text-xs flex-shrink-0 ${meta.color}`}>
-                          {meta.icon}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          {/* break-words (not truncate) so long names/emails/refs wrap on mobile instead of clipping */}
-                          <p className="text-sm font-medium text-[#0F172A] break-words">{scrubMoney(ev.title || meta.label)}</p>
-                          {who && <p className="text-xs text-gray-500 break-words">{ev.viewerName ? `${ev.viewerName} · ` : ""}{who}{ev.channel ? ` · ${ev.channel}` : ""}</p>}
-                          {/* Which team member performed the action (deliveries, sends). */}
-                          {ev.actorName && (
-                            <p className="text-xs text-gray-500 break-words">
-                              by {ev.actorName}{ev.actorRole ? ` · ${ev.actorRole}` : ""}
-                            </p>
-                          )}
-                          {ev.fileName && <p className="text-xs text-gray-500 break-words">{ev.fileName}</p>}
-                          {ev.message && (
-                            <details className="mt-1">
-                              <summary className="text-xs text-[#287db8] cursor-pointer select-none">View details</summary>
-                              <pre className="text-xs text-gray-600 whitespace-pre-wrap break-words mt-1 bg-gray-50 rounded-lg p-2 border border-gray-100 overflow-x-auto">{scrubMoney(ev.message)}</pre>
-                            </details>
-                          )}
+                      <div key={ev.id || `${ev.type}-${when}`} className="av-row">
+                        <p className="av-when">{when || "—"}</p>
+                        <div className="av-body min-w-0 flex items-start gap-3">
+                          <span className={`mt-0.5 w-6 h-6 rounded-full flex items-center justify-center text-xs flex-shrink-0 ${meta.color}`}>
+                            {meta.icon}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            {/* break-words (not truncate) so long names/emails/refs wrap instead of clipping */}
+                            <p className="text-sm font-medium text-[#0F172A] break-words">{scrubMoney(ev.title || meta.label)}</p>
+                            {who && <p className="text-xs text-gray-500 break-words">{ev.viewerName ? `${ev.viewerName} · ` : ""}{who}{ev.channel ? ` · ${ev.channel}` : ""}</p>}
+                            {/* Which team member performed the action (deliveries, sends). */}
+                            {ev.actorName && (
+                              <p className="text-xs text-gray-500 break-words">
+                                by {ev.actorName}{ev.actorRole ? ` · ${ev.actorRole}` : ""}
+                              </p>
+                            )}
+                            {ev.fileName && <p className="text-xs text-gray-500 break-words">{ev.fileName}</p>}
+                            {ev.message && (
+                              <details className="mt-1">
+                                <summary className="text-xs text-[#287db8] cursor-pointer select-none">View details</summary>
+                                <pre className="text-xs text-gray-600 whitespace-pre-wrap break-words mt-1 bg-gray-50 rounded-lg p-2 border border-gray-100 overflow-x-auto">{scrubMoney(ev.message)}</pre>
+                              </details>
+                            )}
+                          </div>
+                        </div>
+                        <span className={`av-cat ${cat.cls}`}>{cat.label}</span>
+                        <div className="av-actions">
+                          {/* Copy link only for eligible rows that carry a real
+                              event-specific link; the token is copied to the
+                              clipboard and never rendered into the DOM. */}
                           {ev.link && (
                             <button onClick={() => { navigator.clipboard.writeText(ev.link); toast("Link copied."); }}
-                              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#287db8] hover:underline">
+                              className="inline-flex items-center gap-1 text-xs font-medium text-[#287db8] hover:underline">
                               <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
                               Copy link
                             </button>
                           )}
                         </div>
-                        <p className="text-xs text-gray-400 flex-shrink-0">
-                          {when || "—"}
-                        </p>
                       </div>
                     );
                   })}
+                  {matched.length > shown.length && (
+                    <div className="pt-4 text-center">
+                      <button onClick={() => setActLimit((n) => n + 25)}
+                        className="text-xs font-semibold px-4 py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
+                        Show more ({matched.length - shown.length} older)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
+              );
+            })()}
           </div>
         )}
         {/* ── REVISIONS TAB ────────────────────────────────────────────────── */}
         {tab === "revisions" && (
-          <div className="max-w-3xl">
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <p className="text-xs text-gray-400">Agent revision requests for this listing.</p>
-              </div>
-              <div className="flex gap-1">
-                {[["all","All"],["pending","Pending"],["acknowledged","In Progress"],["resolved","Resolved"]].map(([val, label]) => (
-                  <button key={val} onClick={() => { setRevFilter(val); setRevisions(null); loadRevisions(); }}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                      revFilter === val ? "bg-[#287db8] text-white" : "bg-gray-100 text-gray-500 hover:bg-gray-200"
-                    }`}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+          <div className="w-full min-w-0">
+            {(() => {
+              // Counts per status from the full set (loadRevisions returns all
+              // revisions; the active filter is applied client-side below), so
+              // every chip shows a live count regardless of which filter is on.
+              const all = Array.isArray(revisions) ? revisions : [];
+              const counts = {
+                all: all.length,
+                pending: all.filter((r) => r.status === "pending").length,
+                acknowledged: all.filter((r) => r.status === "acknowledged").length,
+                resolved: all.filter((r) => r.status === "resolved").length,
+              };
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                  <p className="text-xs text-gray-400">Agent revision requests for this listing.</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[["all","All"],["pending","Pending"],["acknowledged","In Progress"],["resolved","Resolved"]].map(([val, label]) => (
+                      <button key={val} onClick={() => setRevFilter(val)}
+                        aria-pressed={revFilter === val}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                          revFilter === val ? "bg-[#287db8] text-white" : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                        }`}>
+                        {label}
+                        <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold ${
+                          revFilter === val ? "bg-white/25 text-white" : "bg-white text-gray-500"
+                        }`}>{counts[val] ?? 0}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {revisionsLoading || revisions === null ? (
               <div className="flex items-center justify-center h-48">
@@ -4367,9 +4660,14 @@ if (loading) return (
             ) : (() => {
               const filtered = revisions.filter((r) => revFilter === "all" || r.status === revFilter);
               return filtered.length === 0 ? (
-                <div className="card p-10 text-center">
-                  <p className="text-sm font-medium text-gray-500">No revision requests</p>
-                  <p className="text-xs text-gray-400 mt-1">Agent revision requests for this listing will appear here.</p>
+                <div className="card px-5 py-6 flex items-center gap-3 text-left">
+                  <span className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0 text-gray-400">
+                    <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-gray-500">{revFilter === "all" ? "No revision requests" : `No ${revFilter === "acknowledged" ? "in-progress" : revFilter} requests`}</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Agent revision requests for this listing will appear here.</p>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-3">
