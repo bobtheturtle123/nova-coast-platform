@@ -2651,9 +2651,10 @@ if (loading) return (
 
         {/* ── PAYMENTS TAB ─────────────────────────────────────────── */}
         {tab === "orders" && (
-          // One column on mobile, two on sm+ — a fixed 1fr/1fr cramped both
-          // columns on phones so buttons/text got clipped.
-          <div className="pay-v2 space-y-4 max-w-[760px]">
+          // Full-width horizontal layout (matches Overview / header / workflow
+          // width). Styles are scoped by prefixing every rule with `.pay-v2`,
+          // so nothing leaks into other tabs. Business logic is unchanged.
+          <div className="pay-v2">
           {(() => {
             // Tolerate Firestore Timestamps ({_seconds}) alongside ISO strings.
             const parseD = (v) => { if (!v) return null; const d = v?.toDate?.() ?? (v?._seconds ? new Date(v._seconds * 1000) : new Date(v)); return (d && !isNaN(d.getTime())) ? d : null; };
@@ -2760,199 +2761,269 @@ if (loading) return (
 
             return (
               <>
-              {/* Payment summary */}
+              {/* Scoped styles — every selector prefixed with .pay-v2 so the
+                  horizontal/full-width layout never leaks into other tabs. */}
+              <style dangerouslySetInnerHTML={{ __html: `
+.pay-v2{display:grid;gap:15px;width:100%;min-width:0}
+.pay-v2 *{box-sizing:border-box}
+.pay-v2 .pv-card{background:#fff;border:1px solid #E3E8EE;border-radius:14px;overflow:hidden;min-width:0}
+.pay-v2 .pv-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 20px;border-bottom:1px solid #edf0f3}
+.pay-v2 .pv-head h3{font-size:14px;font-weight:700;color:#0F172A;margin:0}
+.pay-v2 .pv-chip{font-size:11px;font-weight:600;padding:4px 11px;border-radius:999px;white-space:nowrap}
+.pay-v2 .pv-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.pay-v2 .pv-fig{padding:16px 20px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.pay-v2 .pv-fig+.pv-fig{border-left:1px solid #E3E8EE}
+.pay-v2 .pv-label{font-size:13px;color:#536276;font-weight:500;line-height:1.2}
+.pay-v2 .pv-val{font-size:19px;font-weight:650;letter-spacing:-.4px;line-height:1.2;color:#0F172A;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pay-v2 .pv-collect{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;background:#f8fafd;border-top:1px solid #e7edf3;border-bottom:1px solid #e7edf3;padding:16px 20px}
+.pay-v2 .pv-choices{border:0;margin:0;padding:0;min-width:0;flex:1 1 415px;display:flex;gap:10px;flex-wrap:wrap}
+.pay-v2 .pv-choices legend{padding:0;margin-bottom:8px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b;width:100%}
+.pay-v2 .pv-option{display:flex;align-items:center;gap:8px;flex:1 1 185px;background:#fff;border:1px solid #d4dde8;border-radius:11px;min-height:46px;padding:10px 13px;color:#13233b;cursor:pointer}
+.pay-v2 .pv-option input{margin:0;accent-color:#217dbd;width:16px;height:16px}
+.pay-v2 .pv-option b{margin-left:auto;font-weight:600}
+.pay-v2 .pv-option.sel{background:#eef7ff;border-color:#2985c9;box-shadow:inset 0 0 0 .5px #2985c9;color:#115b91}
+.pay-v2 .pv-target{flex:1 1 190px;min-width:0;display:flex;flex-direction:column}
+.pay-v2 .pv-target>span{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b;margin-bottom:8px}
+.pay-v2 .pv-target select,.pay-v2 .pv-target .pv-fixed{display:block;width:100%;height:46px;border:1px solid #d9e2eb;color:#152b40;border-radius:10px;padding:0 12px;background:#fff;font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pay-v2 .pv-target .pv-fixed{background:#f4f7fa;display:flex;align-items:center}
+.pay-v2 .pv-send{flex:0 0 auto;min-height:46px;height:auto;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.pay-v2 .pv-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:13px 20px;color:#516579;font-size:12px}
+.pay-v2 .pv-foot .pv-actions{margin-left:auto;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.pay-v2 .pv-link{font-size:13px;font-weight:600;color:#287db8;cursor:pointer}
+.pay-v2 .pv-link:hover{text-decoration:underline}
+.pay-v2 .pv-link:disabled{opacity:.5;cursor:default;text-decoration:none}
+.pay-v2 .pv-agree{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 20px;min-height:64px}
+.pay-v2 .pv-agree .pv-ag-main{min-width:0}
+.pay-v2 .pv-agree h3{font-size:14px;font-weight:700;color:#0F172A;margin:0}
+.pay-v2 .pv-agree .pv-actions{margin-left:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pay-v2 .pv-btn{font-size:13px;font-weight:500;padding:9px 16px;border-radius:10px;border:1px solid #d9e2eb;color:#176caa;background:#fff;cursor:pointer;white-space:nowrap}
+.pay-v2 .pv-btn:hover{background:#f6f9fc}
+.pay-v2 .pv-tablewrap{overflow-x:auto}
+.pay-v2 table.pv-table{width:100%;border-collapse:collapse;min-width:620px}
+.pay-v2 .pv-table th,.pay-v2 .pv-table td{padding:11px 20px;text-align:left;border-bottom:1px solid #edf0f3;font-size:13px;vertical-align:middle}
+.pay-v2 .pv-table th{font-size:11px;color:#64748b;font-weight:600;background:#fafbfc;text-transform:uppercase;letter-spacing:.03em}
+.pay-v2 .pv-table tr:last-child td{border-bottom:0}
+.pay-v2 .pv-table td.pv-amt,.pay-v2 .pv-table th.pv-amt{text-align:right;font-variant-numeric:tabular-nums}
+.pay-v2 details.pv-card>summary{list-style:none;cursor:pointer;padding:13px 20px;font-size:14px;font-weight:700;color:#0F172A;display:flex;align-items:center;gap:8px}
+.pay-v2 details.pv-card>summary::-webkit-details-marker{display:none}
+.pay-v2 details.pv-card[open]>summary{border-bottom:1px solid #edf0f3}
+.pay-v2 .pv-manual{padding:14px 20px;border-top:1px solid #edf0f3}
+@media(max-width:960px){
+  .pay-v2 .pv-figures{grid-template-columns:1fr 1fr}
+  .pay-v2 .pv-fig{font-size:18px}
+  .pay-v2 .pv-fig:nth-child(3){border-left:0}
+  .pay-v2 .pv-fig:nth-child(n+3){border-top:1px solid #E3E8EE}
+  .pay-v2 .pv-val{font-size:18px}
+}
+@media(max-width:1150px){.pay-v2 .pv-choices{flex-basis:100%}.pay-v2 .pv-send{flex:1 1 auto}}
+@media(max-width:620px){
+  .pay-v2 .pv-target,.pay-v2 .pv-option,.pay-v2 .pv-send{flex-basis:100%}
+  .pay-v2 .pv-head,.pay-v2 .pv-fig,.pay-v2 .pv-collect,.pay-v2 .pv-foot,.pay-v2 .pv-agree,.pay-v2 .pv-table th,.pay-v2 .pv-table td,.pay-v2 details.pv-card>summary{padding-left:14px;padding-right:14px}
+}
+` }} />
+
+              {/* Payment summary + collection — ONE card, three horizontal rows */}
               {canViewRevenue && (
-                <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between gap-3">
-                    <span className="text-[13px] font-bold text-[#0F172A]">Payment summary</span>
-                    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap" style={{ background: payStatus.bg, color: payStatus.c }}>{payStatus.t}</span>
+                <div className="pv-card">
+                  {/* Row 1 — title + status chip */}
+                  <div className="pv-head">
+                    <h3>Payment summary</h3>
+                    <div className="flex items-center gap-2">
+                      {booking.source === "phone" && <span className="pv-chip" style={{ background: "#FEF3C7", color: "#92400E", border: "1px solid #FCD34D" }}>Manual / phone</span>}
+                      <span className="pv-chip" style={{ background: payStatus.bg, color: payStatus.c }}>{payStatus.t}</span>
+                    </div>
                   </div>
-                  <div className="px-[17px] py-3">
-                    {[
-                      { k: "Order total", v: money(bookingTotal), bold: true },
-                      ...(promoDiscount > 0 ? [{ k: "Discount", v: `−${money(promoDiscount)}`, color: "#087F5B" }] : []),
-                      // Collected / Balance reflect what was ACTUALLY captured (ledger),
-                      // not stored expected figures.
-                      { k: "Collected", v: `${money(amountCollected)}${amountCollected > 0 ? " paid" : ""}`, color: amountCollected > 0 ? "#087F5B" : "#6B7280" },
-                      { k: "Balance due", v: (booking.paidInFull || booking.balancePaid) ? "Paid" : money(accurateBalance), color: (booking.paidInFull || booking.balancePaid) ? "#087F5B" : "#A45B0A" },
-                      ...(depositConfigured ? [{ k: `Deposit${catalog?.bookingConfig?.depositPercent ? ` (${catalog.bookingConfig.depositPercent}%)` : ""}`, v: `${money(Number(booking.depositAmount) || 0)} — ${booking.depositPaid ? "paid" : "unpaid"}`, color: booking.depositPaid ? "#087F5B" : "#A45B0A" }] : []),
-                      ...(booking.tipAmount > 0 ? [{ k: "Tip", v: `+${money(booking.tipAmount)}`, color: "#087F5B" }] : []),
-                    ].map((r) => (
-                      <div key={r.k} className="flex justify-between py-2 border-b last:border-b-0" style={{ borderColor: "#F4F0E3", fontSize: 13 }}>
-                        <span style={{ color: "#6B7280" }}>{r.k}</span>
-                        <span style={{ fontWeight: r.bold ? 700 : 600, color: r.color || "#0F172A" }}>{r.v}</span>
-                      </div>
-                    ))}
-                    {balanceMismatch && (
-                      <div className="mt-2 flex items-center justify-between gap-2 flex-wrap text-[12px]">
-                        <span className="text-amber-700">Stored balance ({money(storedBalance)}) differs from the real balance.</span>
-                        <button onClick={recalcBalance} disabled={saving} className="text-[#287db8] font-medium hover:underline disabled:opacity-50">Resync</button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
 
-              {/* Collect payment — one radio group, one recipient, one send button */}
-              {canViewRevenue && (
-                <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between">
-                    <span className="text-[13px] font-bold text-[#0F172A]">Collect payment</span>
-                    {booking.source === "phone" && <span className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full" style={{ background: "#FEF3C7", color: "#92400E", border: "1px solid #FCD34D" }}>Manual / phone</span>}
-                  </div>
-                  <div className="px-[17px] py-4 space-y-3">
-                    {!balanceDue ? (
-                      <p className="text-sm text-emerald-600 font-medium">✓ Payment complete</p>
-                    ) : kinds.length === 0 ? (
-                      <p className="text-sm text-gray-500">No balance to collect.</p>
-                    ) : (
-                      <>
-                        <fieldset className="m-0 p-0 border-0 space-y-2">
-                          <legend className="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1 p-0">Request amount</legend>
-                          {kinds.map((k) => (
-                            <label key={k.key} className="flex items-center gap-2.5 rounded-[11px] px-3 py-2.5 cursor-pointer transition-colors" style={{ border: `1px solid ${effKind === k.key ? "#2985c9" : "#D4DDE8"}`, background: effKind === k.key ? "#EEF7FF" : "#fff", boxShadow: effKind === k.key ? "inset 0 0 0 0.5px #2985c9" : "none" }}>
-                              <input type="radio" name="payReqType" value={k.key} checked={effKind === k.key} onChange={() => setPayKind(k.key)} style={{ accentColor: "#217dbd", width: 16, height: 16 }} />
-                              <span className="text-[13px]" style={{ color: effKind === k.key ? "#115b91" : "#13233B" }}>{k.label}</span>
-                              <span className="ml-auto text-[13px] font-semibold" style={{ color: effKind === k.key ? "#115b91" : "#13233B" }}>{money(k.amount)}</span>
-                            </label>
-                          ))}
-                        </fieldset>
-
-                        <div>
-                          <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1">Send to</label>
-                          {isDeposit && uniqAgents.length > 1 ? (
-                            <select value={depositRecipient} onChange={(e) => setDepositRecipient(e.target.value)} disabled={sendingDeposit}
-                              className="w-full text-[13px] py-2 px-2.5 rounded-lg border border-gray-200 text-gray-700 bg-white disabled:opacity-50">
-                              <option value="all">All agents ({uniqAgents.length})</option>
-                              {uniqAgents.map((a) => (
-                                <option key={a.email} value={a.email}>{a.name ? `${a.name} — ${a.email}` : a.email}</option>
-                              ))}
-                            </select>
-                          ) : (
-                            <div className="w-full text-[13px] py-2 px-2.5 rounded-lg border border-gray-200 bg-gray-50 text-gray-700 break-words [overflow-wrap:anywhere]">
-                              {isDeposit
-                                ? (uniqAgents[0]?.name ? `${uniqAgents[0].name} — ${uniqAgents[0].email}` : (uniqAgents[0]?.email || booking.clientEmail))
-                                : (booking.clientName ? `${booking.clientName} — ${booking.clientEmail}` : booking.clientEmail)}
-                            </div>
-                          )}
-                        </div>
-
-                        <button
-                          disabled={!validAmount || sendingDeposit || sendingInvoice || depRecipients.length === 0}
-                          onClick={() => setReviewMode(effKind)}
-                          className="w-full btn-primary text-sm py-2.5 disabled:opacity-50 whitespace-normal">
-                          {`Send ${money(amount)} request to ${whoLabel}`}
-                        </button>
-                        {(() => {
-                          const cd = isDeposit ? parseD(booking.emailCooldowns?.deposit) : parseD(booking.emailCooldowns?.invoice);
-                          return cd && (Date.now() - cd.getTime() < 4 * 3600 * 1000)
-                            ? <p className="text-[11.5px] text-amber-700">A {isDeposit ? "deposit" : "payment"} request was emailed recently — you'll confirm a resend of the same request.</p>
-                            : null;
-                        })()}
-                      </>
-                    )}
-
-                    {(depositLinkMsg || invoiceMsg) && (
-                      <p className="text-xs text-green-600 break-words">{depositLinkMsg || invoiceMsg}</p>
-                    )}
-
-                    {/* Footer actions: email invoice + record payment (no raw link here) */}
-                    <div className="flex items-center gap-4 pt-3 border-t border-gray-100 flex-wrap">
-                      <button onClick={() => { setInvoiceMsg(""); setReviewMode("invoice"); }} disabled={!booking.clientEmail} className="text-[13px] font-medium text-[#287db8] hover:underline disabled:opacity-50 disabled:no-underline">Email invoice</button>
-                      {balanceDue && (
-                        <button onClick={() => { setRecordOpenV2((v) => !v); setManualMode(null); setManualAmount(""); }} className="text-[13px] font-medium text-[#287db8] hover:underline">Record payment</button>
+                  {/* Row 2 — four evenly distributed figure columns */}
+                  <div className="pv-figures">
+                    <div className="pv-fig">
+                      <span className="pv-label">Order total</span>
+                      <span className="pv-val">{money(bookingTotal)}</span>
+                      {promoDiscount > 0 && <span className="pv-label" style={{ color: "#087F5B" }}>−{money(promoDiscount)} discount</span>}
+                    </div>
+                    <div className="pv-fig">
+                      <span className="pv-label">Collected</span>
+                      <span className="pv-val" style={{ color: amountCollected > 0 ? "#087F5B" : "#0F172A" }}>{money(amountCollected)}</span>
+                      {booking.tipAmount > 0 && <span className="pv-label" style={{ color: "#087F5B" }}>incl. +{money(booking.tipAmount)} tip</span>}
+                    </div>
+                    <div className="pv-fig">
+                      <span className="pv-label">Balance due</span>
+                      <span className="pv-val" style={{ color: (booking.paidInFull || booking.balancePaid) ? "#087F5B" : (accurateBalance > 0 ? "#A45B0A" : "#0F172A") }}>{(booking.paidInFull || booking.balancePaid) ? "Paid" : money(accurateBalance)}</span>
+                    </div>
+                    <div className="pv-fig">
+                      <span className="pv-label">Deposit{depositConfigured && catalog?.bookingConfig?.depositPercent ? ` (${catalog.bookingConfig.depositPercent}%)` : ""}</span>
+                      {depositConfigured ? (
+                        <span className="pv-val">
+                          {money(Number(booking.depositAmount) || 0)}
+                          <span className="pv-chip" style={booking.depositPaid ? { background: "#E8F8EF", color: "#087F5B" } : { background: "#FFF4DF", color: "#A45B0A" }}>{booking.depositPaid ? "paid" : "unpaid"}</span>
+                        </span>
+                      ) : (
+                        <span className="pv-val" style={{ color: "#9CA3AF", fontSize: 15, fontWeight: 500 }}>Not required</span>
                       )}
                     </div>
+                  </div>
 
-                    {/* Manual external-payment recording (funds already received) */}
-                    {balanceDue && recordOpenV2 && (
-                      <div className="pt-2 border-t border-gray-100">
-                        {!manualMode ? (
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wide flex-1">Record a payment already received</span>
-                            {!booking.depositPaid && depositConfigured && (
-                              <button onClick={() => { setManualMode("deposit"); setManualAmount(String(booking.depositAmount ?? "")); }} disabled={saving}
-                                className="text-xs py-1.5 px-3 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
-                                Record deposit
-                              </button>
-                            )}
-                            {!booking.paidInFull && !booking.balancePaid && (
-                              <button onClick={() => { setManualMode("full"); setManualAmount(String(booking.totalPrice ?? "")); }} disabled={saving}
-                                className="text-xs py-1.5 px-3 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
-                                Record full payment
-                              </button>
-                            )}
-                          </div>
+                  {balanceMismatch && (
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-[12px] px-5 py-2.5 border-b border-[#edf0f3]">
+                      <span className="text-amber-700">Stored balance ({money(storedBalance)}) differs from the real balance.</span>
+                      <button onClick={recalcBalance} disabled={saving} className="text-[#287db8] font-medium hover:underline disabled:opacity-50">Resync</button>
+                    </div>
+                  )}
+
+                  {/* Row 3 — collect: one radio group + one recipient + one send button, one row */}
+                  {!balanceDue ? (
+                    <div className="pv-collect" style={{ alignItems: "center" }}>
+                      <p className="text-sm text-emerald-600 font-medium m-0">✓ Payment complete</p>
+                    </div>
+                  ) : kinds.length === 0 ? (
+                    <div className="pv-collect" style={{ alignItems: "center" }}>
+                      <p className="text-sm text-gray-500 m-0">No balance to collect.</p>
+                    </div>
+                  ) : (
+                    <div className="pv-collect">
+                      <fieldset className="pv-choices">
+                        <legend>Request amount</legend>
+                        {kinds.map((k) => (
+                          <label key={k.key} className={`pv-option${effKind === k.key ? " sel" : ""}`}>
+                            <input type="radio" name="payReqType" value={k.key} checked={effKind === k.key} onChange={() => setPayKind(k.key)} />
+                            <span>{k.label}</span>
+                            <b>{money(k.amount)}</b>
+                          </label>
+                        ))}
+                      </fieldset>
+
+                      <label className="pv-target">
+                        <span>Send to</span>
+                        {isDeposit && uniqAgents.length > 1 ? (
+                          <select value={depositRecipient} onChange={(e) => setDepositRecipient(e.target.value)} disabled={sendingDeposit}>
+                            <option value="all">All agents ({uniqAgents.length})</option>
+                            {uniqAgents.map((a) => (
+                              <option key={a.email} value={a.email}>{a.name ? `${a.name} — ${a.email}` : a.email}</option>
+                            ))}
+                          </select>
                         ) : (
-                          <div>
-                            <p className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wide mb-1.5">
-                              {manualMode === "deposit" ? "Deposit amount received" : "Total amount received"}
-                            </p>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <div className="relative flex-1 min-w-[110px]">
-                                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">{currency === "USD" ? "$" : ""}</span>
-                                <input type="number" min="0" step="0.01" value={manualAmount}
-                                  onChange={(e) => setManualAmount(e.target.value)} autoFocus
-                                  className="input-field text-sm w-full pl-6" placeholder="0.00" />
-                              </div>
-                              <select value={manualMethod} onChange={(e) => setManualMethod(e.target.value)}
-                                className="input-field text-sm" style={{ width: "auto", minWidth: 100 }}>
-                                <option value="card">Card</option>
-                                <option value="check">Check</option>
-                                <option value="cash">Cash</option>
-                                <option value="other">Other</option>
-                              </select>
-                              {manualMethod === "other" && (
-                                <input type="text" value={manualMethodOther} onChange={(e) => setManualMethodOther(e.target.value)}
-                                  placeholder="Method (e.g. Venmo)" className="input-field text-sm flex-1 min-w-[110px]" />
-                              )}
-                              <button disabled={saving} onClick={async () => {
-                                const amt = Math.max(0, Number(manualAmount) || 0);
-                                const method = manualMethod === "other" ? (manualMethodOther.trim() || "other") : manualMethod;
-                                const note = manualNote.trim() || null;
-                                if (manualMode === "deposit") {
-                                  await patchBooking({ depositPaid: true, depositAmount: amt, remainingBalance: Math.max(0, (booking.totalPrice || 0) - amt), offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
-                                } else {
-                                  await patchBooking({ depositPaid: true, balancePaid: true, paidInFull: true, remainingBalance: 0, offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
-                                }
-                                setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote(""); setRecordOpenV2(false); loadActivity();
-                              }} className="text-xs py-2 px-3 rounded-lg bg-[#287db8] text-white font-semibold hover:bg-[#21699b] transition-colors disabled:opacity-50 whitespace-nowrap">
-                                {saving ? "Saving…" : "Save"}
-                              </button>
-                              <button onClick={() => { setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote(""); }}
-                                className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
-                            </div>
-                            <input type="text" value={manualNote} onChange={(e) => setManualNote(e.target.value)}
-                              placeholder="Note (optional) — e.g. check #1234, paid at shoot"
-                              className="input-field text-sm w-full mt-2" />
+                          <div className="pv-fixed" title={isDeposit ? (uniqAgents[0]?.email || booking.clientEmail) : booking.clientEmail}>
+                            {isDeposit
+                              ? (uniqAgents[0]?.name ? `${uniqAgents[0].name} — ${uniqAgents[0].email}` : (uniqAgents[0]?.email || booking.clientEmail))
+                              : (booking.clientName ? `${booking.clientName} — ${booking.clientEmail}` : booking.clientEmail)}
                           </div>
                         )}
-                      </div>
-                    )}
+                      </label>
+
+                      <button
+                        disabled={!validAmount || sendingDeposit || sendingInvoice || depRecipients.length === 0}
+                        onClick={() => setReviewMode(effKind)}
+                        className="btn-primary text-sm px-4 pv-send disabled:opacity-50">
+                        {`Send ${money(amount)} request to ${whoLabel}`}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Row 4 — footer: last-request text left, secondary actions right */}
+                  <div className="pv-foot">
+                    <span>
+                      {(() => {
+                        const cd = isDeposit ? parseD(booking.emailCooldowns?.deposit) : parseD(booking.emailCooldowns?.invoice);
+                        if (depositLinkMsg || invoiceMsg) return <span className="text-green-600">{depositLinkMsg || invoiceMsg}</span>;
+                        if (balanceDue && cd && (Date.now() - cd.getTime() < 4 * 3600 * 1000))
+                          return <span className="text-amber-700">A {isDeposit ? "deposit" : "payment"} request was emailed recently — a resend reuses the same request.</span>;
+                        return <span className="text-gray-400">A secure payment link is emailed on confirm — never shown here.</span>;
+                      })()}
+                    </span>
+                    <div className="pv-actions">
+                      <button onClick={() => { setInvoiceMsg(""); setReviewMode("invoice"); }} disabled={!booking.clientEmail} className="pv-link">Email invoice</button>
+                      {balanceDue && (
+                        <button onClick={() => { setRecordOpenV2((v) => !v); setManualMode(null); setManualAmount(""); }} className="pv-link">Record payment</button>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Manual external-payment recording (funds already received) */}
+                  {balanceDue && recordOpenV2 && (
+                    <div className="pv-manual">
+                      {!manualMode ? (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wide flex-1">Record a payment already received</span>
+                          {!booking.depositPaid && depositConfigured && (
+                            <button onClick={() => { setManualMode("deposit"); setManualAmount(String(booking.depositAmount ?? "")); }} disabled={saving}
+                              className="text-xs py-1.5 px-3 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
+                              Record deposit
+                            </button>
+                          )}
+                          {!booking.paidInFull && !booking.balancePaid && (
+                            <button onClick={() => { setManualMode("full"); setManualAmount(String(booking.totalPrice ?? "")); }} disabled={saving}
+                              className="text-xs py-1.5 px-3 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
+                              Record full payment
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div>
+                          <p className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wide mb-1.5">
+                            {manualMode === "deposit" ? "Deposit amount received" : "Total amount received"}
+                          </p>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <div className="relative flex-1 min-w-[110px]">
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">{currency === "USD" ? "$" : ""}</span>
+                              <input type="number" min="0" step="0.01" value={manualAmount}
+                                onChange={(e) => setManualAmount(e.target.value)} autoFocus
+                                className="input-field text-sm w-full pl-6" placeholder="0.00" />
+                            </div>
+                            <select value={manualMethod} onChange={(e) => setManualMethod(e.target.value)}
+                              className="input-field text-sm" style={{ width: "auto", minWidth: 100 }}>
+                              <option value="card">Card</option>
+                              <option value="check">Check</option>
+                              <option value="cash">Cash</option>
+                              <option value="other">Other</option>
+                            </select>
+                            {manualMethod === "other" && (
+                              <input type="text" value={manualMethodOther} onChange={(e) => setManualMethodOther(e.target.value)}
+                                placeholder="Method (e.g. Venmo)" className="input-field text-sm flex-1 min-w-[110px]" />
+                            )}
+                            <button disabled={saving} onClick={async () => {
+                              const amt = Math.max(0, Number(manualAmount) || 0);
+                              const method = manualMethod === "other" ? (manualMethodOther.trim() || "other") : manualMethod;
+                              const note = manualNote.trim() || null;
+                              if (manualMode === "deposit") {
+                                await patchBooking({ depositPaid: true, depositAmount: amt, remainingBalance: Math.max(0, (booking.totalPrice || 0) - amt), offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
+                              } else {
+                                await patchBooking({ depositPaid: true, balancePaid: true, paidInFull: true, remainingBalance: 0, offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
+                              }
+                              setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote(""); setRecordOpenV2(false); loadActivity();
+                            }} className="text-xs py-2 px-3 rounded-lg bg-[#287db8] text-white font-semibold hover:bg-[#21699b] transition-colors disabled:opacity-50 whitespace-nowrap">
+                              {saving ? "Saving…" : "Save"}
+                            </button>
+                            <button onClick={() => { setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote(""); }}
+                              className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
+                          </div>
+                          <input type="text" value={manualNote} onChange={(e) => setManualNote(e.target.value)}
+                            placeholder="Note (optional) — e.g. check #1234, paid at shoot"
+                            className="input-field text-sm w-full mt-2" />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Service agreement — preview THEN send for signature */}
+              {/* Service agreement — compact horizontal card; preview THEN send */}
               {agreementConfigured && !booking.contractSigned && booking.clientEmail && (
-                <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between gap-3">
-                    <span className="text-[13px] font-bold text-[#0F172A]">Service agreement</span>
-                    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap" style={booking.agreementSentAt ? { background: "#E7F1FA", color: "#226a9e" } : { background: "#EDF2F7", color: "#536175" }}>{booking.agreementSentAt ? "Awaiting signature" : "Not sent"}</span>
-                  </div>
-                  <div className="px-[17px] py-3.5 space-y-3">
-                    {booking.agreementSentAt && (
-                      <p className="text-[11px] text-gray-400">
-                        Sent {new Date(booking.agreementSentAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
-                        {booking.agreementRemindedAt ? ` · Reminded ${new Date(booking.agreementRemindedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}` : ""}
-                      </p>
-                    )}
-                    <button onClick={openAgreementPreview}
-                      className="w-full text-sm py-2 rounded-lg border border-gray-200 text-[#176caa] font-medium hover:bg-gray-50 transition-colors">
-                      Preview agreement
-                    </button>
-                    <p className="text-[11.5px] text-gray-400">Review the full document, then send for signature from inside the preview.</p>
-                    {agreementMsg && !agreementPreview && <p className="text-xs text-green-600 break-words">{agreementMsg}</p>}
+                <div className="pv-card">
+                  <div className="pv-agree">
+                    <div className="pv-ag-main">
+                      <h3>Service agreement</h3>
+                      {booking.agreementSentAt && (
+                        <p className="text-[11px] text-gray-400 mt-0.5">
+                          Sent {new Date(booking.agreementSentAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
+                          {booking.agreementRemindedAt ? ` · Reminded ${new Date(booking.agreementRemindedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}` : ""}
+                        </p>
+                      )}
+                    </div>
+                    <span className="pv-chip" style={booking.agreementSentAt ? { background: "#E7F1FA", color: "#226a9e" } : { background: "#EDF2F7", color: "#536175" }}>{booking.agreementSentAt ? "Awaiting signature" : "Not sent"}</span>
+                    <div className="pv-actions">
+                      {agreementMsg && !agreementPreview && <span className="text-xs text-green-600 break-words">{agreementMsg}</span>}
+                      <button onClick={openAgreementPreview} className="pv-btn">Preview agreement</button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -2993,52 +3064,68 @@ if (loading) return (
                 </div>
               )}
 
-              {/* Payment activity — only where data exists; requests never shown as money received */}
+              {/* Payment activity — full-width compact table; requests never shown as money received */}
               {canViewRevenue && (
-                <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between">
-                    <span className="text-[13px] font-bold text-[#0F172A]">Payment activity</span>
+                <div className="pv-card">
+                  <div className="pv-head">
+                    <h3>Payment activity</h3>
                     <button onClick={() => setTab("activity")} className="text-[12px] text-[#287db8] hover:underline">All activity</button>
                   </div>
                   {(() => {
                     const payTypes = ["deposit_link", "invoice_sent", "reminder_sent", "payment", "refund", "payment_failed", "manual"];
                     const labelFor = { deposit_link: "Deposit request", invoice_sent: "Invoice emailed", reminder_sent: "Payment reminder", payment: "Payment received", refund: "Refund issued", payment_failed: "Payment failed", manual: "Manual payment recorded" };
                     const isRequest = (t) => t === "deposit_link" || t === "invoice_sent" || t === "reminder_sent";
+                    const statusFor = (t) => isRequest(t) ? { t: "Requested", c: "#536276", bg: "#EDF2F7" }
+                      : t === "payment" || t === "manual" ? { t: "Received", c: "#087F5B", bg: "#E8F8EF" }
+                      : t === "refund" ? { t: "Refunded", c: "#b82e43", bg: "#FCE9EC" }
+                      : t === "payment_failed" ? { t: "Failed", c: "#b82e43", bg: "#FCE9EC" }
+                      : { t: "—", c: "#536276", bg: "#EDF2F7" };
                     const rows = (activityLog || []).filter((ev) => payTypes.includes(ev.type));
                     if (activityLoading) return (
-                      <div className="px-[17px] py-6 flex justify-center"><div className="w-4 h-4 border-2 border-[#287db8]/30 border-t-[#287db8] rounded-full animate-spin" /></div>
+                      <div className="px-5 py-6 flex justify-center"><div className="w-4 h-4 border-2 border-[#287db8]/30 border-t-[#287db8] rounded-full animate-spin" /></div>
                     );
-                    if (rows.length === 0) return <div className="px-[17px] py-5 text-[13px] text-gray-400 text-center">No payments or requests yet.</div>;
+                    if (rows.length === 0) return <div className="px-5 py-5 text-[13px] text-gray-400 text-center">No payments or requests yet.</div>;
                     return (
-                      <div className="divide-y divide-gray-50">
-                        {rows.map((ev) => {
-                          const rawWhen = ev.timestamp || ev.changedAt;
-                          const whenDate = rawWhen?.toDate?.() ?? (rawWhen?._seconds ? new Date(rawWhen._seconds * 1000) : new Date(rawWhen));
-                          const when = rawWhen && !isNaN(whenDate?.getTime())
-                            ? whenDate.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
-                            : null;
-                          const amt = ev.amount != null ? Number(ev.amount) : (ev.grossCents != null ? ev.grossCents / 100 : null);
-                          return (
-                            <div key={ev.id || `${ev.type}-${when}`} className="px-[17px] py-3 flex items-start gap-3">
-                              <div className="flex-1 min-w-0">
-                                <p className="text-[13px] font-medium text-[#0F172A] break-words">
-                                  {labelFor[ev.type] || ev.title || ev.type}
-                                  {amt != null && <span className="font-semibold"> · {money(amt)}</span>}
-                                </p>
-                                {ev.recipient && <p className="text-[12px] text-gray-500 break-words">{isRequest(ev.type) ? "To " : ""}{ev.recipient}{ev.channel ? ` · ${ev.channel}` : ""}</p>}
-                                {isRequest(ev.type) && <p className="text-[11px] text-gray-400">Request only — not a received payment.</p>}
-                                {ev.link && (
-                                  <button onClick={() => { navigator.clipboard?.writeText(ev.link); toast("Payment link copied."); }}
-                                    className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-[#287db8] hover:underline">
-                                    <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
-                                    Copy link
-                                  </button>
-                                )}
-                              </div>
-                              <p className="text-[11px] text-gray-400 flex-shrink-0 whitespace-nowrap">{when || "—"}</p>
-                            </div>
-                          );
-                        })}
+                      <div className="pv-tablewrap">
+                        <table className="pv-table">
+                          <thead>
+                            <tr>
+                              <th>Date</th><th>Activity</th><th>Recipient</th><th className="pv-amt">Amount</th><th>Status</th><th>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rows.map((ev) => {
+                              const rawWhen = ev.timestamp || ev.changedAt;
+                              const whenDate = rawWhen?.toDate?.() ?? (rawWhen?._seconds ? new Date(rawWhen._seconds * 1000) : new Date(rawWhen));
+                              const when = rawWhen && !isNaN(whenDate?.getTime())
+                                ? whenDate.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+                                : null;
+                              const amt = ev.amount != null ? Number(ev.amount) : (ev.grossCents != null ? ev.grossCents / 100 : null);
+                              const st = statusFor(ev.type);
+                              return (
+                                <tr key={ev.id || `${ev.type}-${when}`}>
+                                  <td className="text-gray-500 whitespace-nowrap">{when || "—"}</td>
+                                  <td className="font-medium text-[#0F172A]">
+                                    {labelFor[ev.type] || ev.title || ev.type}
+                                    {isRequest(ev.type) && <span className="block text-[11px] text-gray-400 font-normal">Request only — not a received payment.</span>}
+                                  </td>
+                                  <td className="text-gray-500 break-words">{ev.recipient ? `${isRequest(ev.type) ? "To " : ""}${ev.recipient}${ev.channel ? ` · ${ev.channel}` : ""}` : "—"}</td>
+                                  <td className="pv-amt font-semibold text-[#0F172A]">{amt != null ? money(amt) : "—"}</td>
+                                  <td><span className="pv-chip" style={{ background: st.bg, color: st.c }}>{st.t}</span></td>
+                                  <td>
+                                    {ev.link ? (
+                                      <button onClick={() => { navigator.clipboard?.writeText(ev.link); toast("Payment link copied."); }}
+                                        className="inline-flex items-center gap-1 text-[12px] font-medium text-[#287db8] hover:underline whitespace-nowrap">
+                                        <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
+                                        Copy link
+                                      </button>
+                                    ) : <span className="text-gray-300">—</span>}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
                       </div>
                     );
                   })()}
