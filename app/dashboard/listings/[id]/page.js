@@ -22,15 +22,17 @@ import { collectedCentsFromActivity } from "@/lib/collectedFromLedger";
 // tinted section header (icon + title + right-aligned actions), and a typography
 // scale. Centralising these keeps every section reading as one interface.
 const OV = {
-  pageBg:        "#F4F6F8", // prototype --bg
+  pageBg:        "#F0F3F7", // workspace page background (slightly cooler/deeper for card lift)
   cardBg:        "#FFFFFF", // prototype --paper
   headerBg:      "#FAFBFD", // prototype .sectionfoot/.note background
-  cardBorder:    "#E3E8EE", // prototype --line (panel borders, metric separators)
-  divider:       "#EDF0F3", // prototype inner section dividers
-  text:          "#182333", // prototype --text
-  textSecondary: "#51657C", // prototype .contactdata button tone
-  textMuted:     "#64748B", // prototype --muted (labels, sub text)
-  blue:          "#287DB8", // prototype --blue
+  cardBorder:    "#DCE2EA", // panel borders / metric separators (AA-visible boundary)
+  divider:       "#E4E8EF", // inner section dividers
+  text:          "#101828", // primary ink — headings, address, emphasised values
+  value:         "#172033", // field values / primary information
+  textSecondary: "#344054", // field labels, standard body text
+  textMuted:     "#475467", // supporting descriptions (still AA on white)
+  blue:          "#287DB8", // brand blue — active tabs, solid primary buttons
+  link:          "#146BA3", // interactive text links (AA 5.7:1 on white)
   green:         "#087F5B", // prototype --green
   greenBg:       "#E8F8EF", // prototype --green-bg
   amber:         "#A45B0A", // prototype --amber
@@ -83,8 +85,8 @@ function SectionIcon({ name, color = OV.blue, size = 18 }) {
 function OvHeader({ icon, title, children }) {
   return (
     <div className="flex items-center justify-between gap-2.5 border-b"
-      style={{ padding: "13px 18px", borderColor: OV.divider }}>
-      <h2 className="truncate" style={{ fontSize: 14, fontWeight: 680, color: OV.text, letterSpacing: "-0.2px" }}>{title}</h2>
+      style={{ padding: "15px 20px", borderColor: OV.divider }}>
+      <h2 className="truncate" style={{ fontSize: 16, fontWeight: 650, color: OV.text, letterSpacing: "-0.2px" }}>{title}</h2>
       {children && <div className="flex items-center gap-4 flex-shrink-0" style={{ margin: "-3px 0" }}>{children}</div>}
     </div>
   );
@@ -92,9 +94,37 @@ function OvHeader({ icon, title, children }) {
 
 // Shared styles matching the prototype: `.label` (12px/550 muted), field values,
 // and `.linkbtn`/header action links (12px/600 blue).
-const ovLabel = { fontSize: 12, fontWeight: 550, color: OV.textMuted };
-const ovValue = { fontSize: 14, fontWeight: 600, color: OV.text };
-const ovAction = { fontSize: 12, fontWeight: 600, color: OV.blue };
+const ovLabel = { fontSize: 13, fontWeight: 500, color: OV.textSecondary };
+const ovValue = { fontSize: 15, fontWeight: 600, color: OV.value };
+const ovAction = { fontSize: 14, fontWeight: 600, color: OV.link };
+
+// Compact, accessible field-visibility toggle for the Property Site editor.
+// Replaces the tiny 10px "Shown/Hidden" text pills with an eye / eye-off icon
+// plus a readable label and a real ARIA pressed state + descriptive title.
+function VisToggle({ hidden, onClick, labelFor = "" }) {
+  const suffix = labelFor ? ` ${labelFor}` : "";
+  return (
+    <button type="button" onClick={onClick} aria-pressed={!hidden}
+      title={hidden ? `Hidden from the property website — click to show${suffix}` : `Shown on the property website — click to hide${suffix}`}
+      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold transition-colors"
+      style={hidden ? { color: "#64748B", background: "#F1F3F7" } : { color: "#176FAA", background: "rgba(23,111,170,0.10)" }}>
+      {hidden ? (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+          <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+          <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+          <line x1="2" x2="22" y1="2" y2="22" />
+        </svg>
+      ) : (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      )}
+      {hidden ? "Hidden" : "Shown"}
+    </button>
+  );
+}
 
 // ─── Agent Image Field (upload file OR paste URL) ────────────────────────────
 function AgentImageField({ label, value, onChange, folder, placeholder, hint, preview }) {
@@ -745,6 +775,10 @@ const [listingUrl,       setListingUrl]        = useState("");
   // Activity log
   const [activityLog,     setActivityLog]     = useState([]);
   const [activityLoading, setActivityLoading] = useState(false);
+  const [actCat,          setActCat]          = useState("all");  // category filter
+  const [actLimit,        setActLimit]        = useState(25);     // pagination window
+  const [galLimit,        setGalLimit]        = useState(48);     // gallery photo pagination
+  const [propSection,     setPropSection]     = useState("details"); // Property Site internal section
 
   // Revisions
   const [revisions,        setRevisions]        = useState(null); // null = not yet loaded
@@ -1014,25 +1048,6 @@ const [listingUrl,       setListingUrl]        = useState("");
       }
     } catch { toast("Something went wrong.", "error"); }
     finally { setSaving(false); }
-  }
-
-  const [syncingGcal, setSyncingGcal] = useState(false);
-  // Re-push this booking (main + all additional appointments) to the assigned
-  // photographer's Google Calendar. Fixes bookings whose extra appointments
-  // never landed on the calendar.
-  async function syncToCalendar() {
-    if (demoGuard()) return;
-    setSyncingGcal(true);
-    try {
-      const token = await auth.currentUser.getIdToken();
-      const res = await fetch(`/api/dashboard/bookings/${id}/push-gcal`, {
-        method: "POST", headers: { Authorization: `Bearer ${token}` },
-      });
-      const d = await res.json().catch(() => ({}));
-      if (res.ok) toast("Synced all appointments to Google Calendar.");
-      else toast(d.error || "Could not sync to Google Calendar.", "error");
-    } catch { toast("Could not sync to Google Calendar.", "error"); }
-    finally { setSyncingGcal(false); }
   }
 
   async function postponeBooking() {
@@ -1345,25 +1360,39 @@ const [listingUrl,       setListingUrl]        = useState("");
   // what was saved.
   const [savingBrochure, setSavingBrochure] = useState(false);
   const [brochureMsg,    setBrochureMsg]    = useState({ text: "", type: "" });
-  async function saveBrochurePhotos() {
-    if (demoGuard()) return;
+  const [brochurePickerOpen, setBrochurePickerOpen] = useState(false);
+  const [brochureDraft,      setBrochureDraft]      = useState([]); // buffered order inside the modal
+  const [brochurePage,       setBrochurePage]       = useState(0);  // modal grid pagination
+  async function saveBrochurePhotos(overrideKeys) {
+    if (demoGuard()) return false;
     setSavingBrochure(true);
     setBrochureMsg({ text: "", type: "" });
+    // The modal picker passes its freshly-chosen order so persistence never
+    // races the propSite state update; the card's own button calls with no arg
+    // and persists whatever is already in propSite.
+    const nextSite = {
+      ...propSite,
+      features: (propSite.features || []).filter((f) => f.trim()),
+      ...(Array.isArray(overrideKeys) ? { brochureImageKeys: overrideKeys } : {}),
+    };
     try {
       const token = await auth.currentUser.getIdToken();
       const res = await fetch(`/api/dashboard/bookings/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ propertyWebsite: { ...propSite, features: (propSite.features || []).filter((f) => f.trim()) } }),
+        body: JSON.stringify({ propertyWebsite: nextSite }),
       });
       if (res.ok) {
-        setBooking((b) => ({ ...b, propertyWebsite: propSite }));
+        if (Array.isArray(overrideKeys)) setPropField("brochureImageKeys", overrideKeys);
+        setBooking((b) => ({ ...b, propertyWebsite: nextSite }));
         setBrochureMsg({ text: "Brochure photos saved.", type: "success" });
+        return true;
       } else {
         const d = await res.json().catch(() => ({}));
         setBrochureMsg({ text: d.error || "Failed to save.", type: "error" });
+        return false;
       }
-    } catch { setBrochureMsg({ text: "Something went wrong.", type: "error" }); }
+    } catch { setBrochureMsg({ text: "Something went wrong.", type: "error" }); return false; }
     finally { setSavingBrochure(false); }
   }
 
@@ -1635,7 +1664,56 @@ if (loading) return (
   const wfPct = Math.round((wfDoneCount / STEPS.length) * 100);
 
   return (
-    <div className="min-h-screen" style={{ background: OV.pageBg }}>
+    <div className="lst-ws min-h-screen" style={{ background: OV.pageBg }}>
+      {/* ──────────────────────────────────────────────────────────────
+          Listing-workspace readability & hierarchy refinement.
+          ONE scoped stylesheet, every selector prefixed `.lst-ws`, so it
+          raises contrast / typography / card separation across all seven
+          tabs without touching any other page. The listing page is
+          effectively light-only (hardcoded hex + OV tokens), so these
+          light overrides cannot regress the global `.dark` theme.
+          Addresses refinement spec items 1,2,3,5,6,10.
+      ────────────────────────────────────────────────────────────── */}
+      <style dangerouslySetInnerHTML={{ __html: `
+        /* (2) MAJOR: darken excessively-light utility greys so real
+           information never reads as disabled. Decorative dividers/dots
+           (gray-200/300) and opacity-based disabled states are left alone. */
+        .lst-ws .text-gray-400, .lst-ws .text-slate-400 { color:#475467; }
+        .lst-ws .text-gray-500, .lst-ws .text-slate-500 { color:#344054; }
+        .lst-ws .text-gray-600, .lst-ws .text-slate-600 { color:#344054; }
+        /* icon-only buttons that use gray-400 for the glyph stay muted but legible */
+        .lst-ws button:disabled .text-gray-400,
+        .lst-ws button:disabled .text-slate-400 { color:#9CA3AF; }
+
+        /* (1) field labels: sentence case, readable size/weight/colour.
+           Scoped so the global .label-field (used app-wide) is untouched. */
+        .lst-ws .label-field {
+          font-size:13px; font-weight:600; letter-spacing:0;
+          text-transform:none; color:#344054;
+        }
+
+        /* (3) card / section separation: visible boundary, soft lift,
+           consistent radius. Keeps white cards. */
+        .lst-ws .card {
+          border-color:#DCE2EA;
+          border-radius:15px;
+          box-shadow:0 2px 5px rgba(16,24,40,0.035);
+        }
+
+        /* (6)/(8) primary actions read as a solid KyoriaOS-blue button.
+           Scoped override of the global outline-style .btn-primary. */
+        .lst-ws .btn-primary {
+          background:#176FAA; border:1px solid #176FAA; color:#FFFFFF;
+          font-size:14px; font-weight:600; min-height:40px;
+        }
+        .lst-ws .btn-primary:hover { background:#13608F; border-color:#13608F; color:#FFFFFF; }
+        .lst-ws .btn-primary:disabled { background:#A9C2D4; border-color:#A9C2D4; color:#FFFFFF; opacity:1; }
+
+        /* (1) financial figures: tabular alignment where marked. */
+        .lst-ws .tabular-nums, .lst-ws .money-fig { font-variant-numeric: tabular-nums; }
+
+        /* (5) primary nav tabs handled inline on the buttons (see tab strip). */
+      ` }} />
       {/* Breadcrumb / Back to Listings */}
       <div className="flex items-center gap-2 px-4 sm:px-7 pt-4 pb-0" style={{ fontSize: 13, color: "#9CA3AF" }}>
         <Link href="/dashboard/listings" className="inline-flex items-center gap-1 hover:text-[#287db8] transition-colors font-medium">
@@ -1887,7 +1965,8 @@ if (loading) return (
           <div className="flex gap-0 overflow-x-auto whitespace-nowrap min-w-0 flex-1 -mb-px">
             {listingTabs.map((t) => (
               <button key={t.id} onClick={() => selectTab(t.id)}
-                className={`flex-shrink-0 px-4 py-3.5 text-sm font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${tab === t.id ? "border-[#287db8] text-[#287db8]" : "border-transparent text-gray-400 hover:text-gray-600"}`}>
+                style={{ fontSize: 15, fontWeight: tab === t.id ? 600 : 500, borderBottomWidth: 3, color: tab === t.id ? "#287db8" : "#475467", borderBottomColor: tab === t.id ? "#287db8" : "transparent" }}
+                className={`flex-shrink-0 px-4 py-3.5 transition-colors flex items-center gap-1.5 ${tab === t.id ? "" : "hover:bg-[#EFF5FB] hover:text-[#176FAA]"}`}>
                 {t.label}
                 {t.badge > 0 && <span style={{ background: "#ef4444", color: "#fff", fontSize: 10, fontWeight: 700, borderRadius: 9999, padding: "1px 6px" }}>{t.badge}</span>}
               </button>
@@ -2166,41 +2245,38 @@ if (loading) return (
                       lat={booking.lat || undefined} lng={booking.lng || undefined} unit={tempUnit} />
                   </div>
                 )}
-                {/* Appointments — the primary shoot (Appt 1) plus any additional,
-                    numbered together so multi-appointment bookings read clearly. */}
-                <div className={(booking.additionalAppointments || []).length > 0 ? "pt-2.5 space-y-1.5" : ""}>
-                  {(booking.additionalAppointments || []).length > 0 && (
-                    <>
-                      <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Appointments</p>
-                      <div className="flex items-center justify-between py-1">
-                        <span className="text-[12px] text-gray-600"><span className="font-semibold text-gray-400">Appt 1:</span> {booking.shootDate ? `${new Date(booking.shootDate.split("T")[0] + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}${booking.shootTime ? ` · ${valToLabel(booking.shootTime)}` : ""}` : "Not set"}</span>
-                        <button type="button"
-                          onClick={() => { setReschedApptIdx(null); setReschedDate(booking.shootDate?.split?.("T")?.[0] || ""); setReschedTime(booking.shootTime || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
-                          className="text-[11px] text-[#287db8] font-semibold flex-shrink-0">Edit</button>
+                {/* Additional appointments — the primary shoot is shown once
+                    above in "Shoot date & time" (it is Appt 1); this lists any
+                    extra visits as compact, column-aligned rows so a multi-
+                    appointment booking reads cleanly without duplicating Appt 1. */}
+                {(booking.additionalAppointments || []).length > 0 && (
+                  <div className="pt-3 mt-1 space-y-0">
+                    <p style={{ ...ovLabel, marginBottom: 4 }}>Additional appointments</p>
+                    {(booking.additionalAppointments || []).map((appt, i) => (
+                      <div key={i} className="flex items-center gap-3 py-2 border-t first:border-t-0" style={{ borderColor: OV.divider }}>
+                        <span className="flex-shrink-0 font-semibold" style={{ width: 58, fontSize: 13, color: OV.textSecondary }}>Appt {i + 2}</span>
+                        <span className="flex-1 min-w-0" style={{ fontSize: 14, color: OV.value }}>
+                          {appt.date ? new Date(appt.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "TBD"}{appt.time ? ` · ${valToLabel(appt.time)}` : ""}
+                        </span>
+                        <span className="flex items-center gap-3 flex-shrink-0">
+                          <button type="button" onClick={() => { setReschedApptIdx(i); setReschedDate(appt.date || ""); setReschedTime(appt.time || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }} style={ovAction}>Edit</button>
+                          <button type="button"
+                            onClick={async () => {
+                              if (!confirm(`Remove appointment ${i + 2}?`)) return;
+                              const updated = (booking.additionalAppointments || []).filter((_, idx) => idx !== i);
+                              await patchBooking({ additionalAppointments: updated });
+                              try {
+                                const token = await auth.currentUser?.getIdToken();
+                                await fetch(`/api/dashboard/bookings/${id}/push-gcal`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+                              } catch {}
+                              toast("Appointment removed.");
+                            }}
+                            className="text-gray-300 hover:text-red-400 text-sm leading-none" title="Remove appointment">✕</button>
+                        </span>
                       </div>
-                    </>
-                  )}
-                  {(booking.additionalAppointments || []).map((appt, i) => (
-                    <div key={i} className="flex items-center justify-between py-1">
-                      <span className="text-[12px] text-gray-500">Appt {i + 2}: {appt.date ? new Date(appt.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "TBD"}{appt.time ? ` · ${valToLabel(appt.time)}` : ""}</span>
-                      <span className="flex items-center gap-2.5 flex-shrink-0">
-                        <button type="button" onClick={() => { setReschedApptIdx(i); setReschedDate(appt.date || ""); setReschedTime(appt.time || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }} className="text-[11px] text-[#287db8] font-semibold">Edit</button>
-                        <button type="button"
-                          onClick={async () => {
-                            if (!confirm(`Remove appointment ${i + 2}?`)) return;
-                            const updated = (booking.additionalAppointments || []).filter((_, idx) => idx !== i);
-                            await patchBooking({ additionalAppointments: updated });
-                            try {
-                              const token = await auth.currentUser?.getIdToken();
-                              await fetch(`/api/dashboard/bookings/${id}/push-gcal`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
-                            } catch {}
-                            toast("Appointment removed.");
-                          }}
-                          className="text-gray-300 hover:text-red-400 text-sm leading-none" title="Remove">✕</button>
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
                 {/* LEGACY: kept for schedule-approval flow */}
                 {(booking.preferredDate || booking.preferredTime) && false && (
                   <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 text-xs hidden">
@@ -2342,14 +2418,6 @@ if (loading) return (
                       <WorkflowStatusBadge status={wfStatus} size="xs" />
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                    {/* Re-push every appointment to the photographer's Google Calendar. */}
-                    {booking.photographerId && (booking.shootDate || booking.preferredDate) && (
-                      <button type="button" onClick={syncToCalendar} disabled={syncingGcal}
-                        className="inline-flex items-center gap-1.5 text-[13px] font-medium h-9 px-3 rounded-lg text-[#287db8] hover:bg-[#287db8]/5 transition-colors disabled:opacity-50">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                        {syncingGcal ? "Syncing…" : "Sync to Calendar"}
-                      </button>
-                    )}
                     {/* Reschedule — primary action (also how a postponed shoot gets a new date) */}
                     <button type="button"
                       onClick={() => { setReschedApptIdx(null); setReschedDate(booking.shootDate?.split?.("T")?.[0] || ""); setReschedTime(booking.shootTime || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
@@ -2651,9 +2719,10 @@ if (loading) return (
 
         {/* ── PAYMENTS TAB ─────────────────────────────────────────── */}
         {tab === "orders" && (
-          // One column on mobile, two on sm+ — a fixed 1fr/1fr cramped both
-          // columns on phones so buttons/text got clipped.
-          <div className="pay-v2 space-y-4 max-w-[760px]">
+          // Full-width horizontal layout (matches Overview / header / workflow
+          // width). Styles are scoped by prefixing every rule with `.pay-v2`,
+          // so nothing leaks into other tabs. Business logic is unchanged.
+          <div className="pay-v2">
           {(() => {
             // Tolerate Firestore Timestamps ({_seconds}) alongside ISO strings.
             const parseD = (v) => { if (!v) return null; const d = v?.toDate?.() ?? (v?._seconds ? new Date(v._seconds * 1000) : new Date(v)); return (d && !isNaN(d.getTime())) ? d : null; };
@@ -2760,199 +2829,269 @@ if (loading) return (
 
             return (
               <>
-              {/* Payment summary */}
+              {/* Scoped styles — every selector prefixed with .pay-v2 so the
+                  horizontal/full-width layout never leaks into other tabs. */}
+              <style dangerouslySetInnerHTML={{ __html: `
+.pay-v2{display:grid;gap:15px;width:100%;min-width:0}
+.pay-v2 *{box-sizing:border-box}
+.pay-v2 .pv-card{background:#fff;border:1px solid #E3E8EE;border-radius:14px;overflow:hidden;min-width:0}
+.pay-v2 .pv-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 20px;border-bottom:1px solid #edf0f3}
+.pay-v2 .pv-head h3{font-size:15px;font-weight:650;color:#101828;margin:0}
+.pay-v2 .pv-chip{font-size:11px;font-weight:600;padding:4px 11px;border-radius:999px;white-space:nowrap}
+.pay-v2 .pv-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.pay-v2 .pv-fig{padding:16px 20px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.pay-v2 .pv-fig+.pv-fig{border-left:1px solid #E3E8EE}
+.pay-v2 .pv-label{font-size:13px;color:#475467;font-weight:500;line-height:1.2}
+.pay-v2 .pv-val{font-size:20px;font-weight:680;letter-spacing:-.4px;line-height:1.2;color:#101828;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pay-v2 .pv-collect{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;background:#f8fafd;border-top:1px solid #e7edf3;border-bottom:1px solid #e7edf3;padding:16px 20px}
+.pay-v2 .pv-choices{border:0;margin:0;padding:0;min-width:0;flex:1 1 415px;display:flex;gap:10px;flex-wrap:wrap}
+.pay-v2 .pv-choices legend{padding:0;margin-bottom:8px;font-size:12px;font-weight:650;letter-spacing:0;text-transform:none;color:#475467;width:100%}
+.pay-v2 .pv-option{display:flex;align-items:center;gap:8px;flex:1 1 185px;background:#fff;border:1px solid #d4dde8;border-radius:11px;min-height:46px;padding:10px 13px;color:#13233b;cursor:pointer}
+.pay-v2 .pv-option input{margin:0;accent-color:#217dbd;width:16px;height:16px}
+.pay-v2 .pv-option b{margin-left:auto;font-weight:600}
+.pay-v2 .pv-option.sel{background:#eef7ff;border-color:#2985c9;box-shadow:inset 0 0 0 .5px #2985c9;color:#115b91}
+.pay-v2 .pv-target{flex:1 1 190px;min-width:0;display:flex;flex-direction:column}
+.pay-v2 .pv-target>span{font-size:12px;font-weight:650;letter-spacing:0;text-transform:none;color:#475467;margin-bottom:8px}
+.pay-v2 .pv-target select,.pay-v2 .pv-target .pv-fixed{display:block;width:100%;height:46px;border:1px solid #d9e2eb;color:#152b40;border-radius:10px;padding:0 12px;background:#fff;font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pay-v2 .pv-target .pv-fixed{background:#f4f7fa;display:flex;align-items:center}
+.pay-v2 .pv-send{flex:0 0 auto;min-height:46px;height:auto;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.pay-v2 .pv-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:13px 20px;color:#516579;font-size:12px}
+.pay-v2 .pv-foot .pv-actions{margin-left:auto;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.pay-v2 .pv-link{font-size:13px;font-weight:600;color:#287db8;cursor:pointer}
+.pay-v2 .pv-link:hover{text-decoration:underline}
+.pay-v2 .pv-link:disabled{opacity:.5;cursor:default;text-decoration:none}
+.pay-v2 .pv-agree{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 20px;min-height:64px}
+.pay-v2 .pv-agree .pv-ag-main{min-width:0}
+.pay-v2 .pv-agree h3{font-size:14px;font-weight:700;color:#0F172A;margin:0}
+.pay-v2 .pv-agree .pv-actions{margin-left:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pay-v2 .pv-btn{font-size:13px;font-weight:500;padding:9px 16px;border-radius:10px;border:1px solid #d9e2eb;color:#176caa;background:#fff;cursor:pointer;white-space:nowrap}
+.pay-v2 .pv-btn:hover{background:#f6f9fc}
+.pay-v2 .pv-tablewrap{overflow-x:auto}
+.pay-v2 table.pv-table{width:100%;border-collapse:collapse;min-width:620px}
+.pay-v2 .pv-table th,.pay-v2 .pv-table td{padding:11px 20px;text-align:left;border-bottom:1px solid #edf0f3;font-size:13px;vertical-align:middle}
+.pay-v2 .pv-table th{font-size:12px;color:#344054;font-weight:650;background:#f6f8fb;text-transform:none;letter-spacing:0}
+.pay-v2 .pv-table tr:last-child td{border-bottom:0}
+.pay-v2 .pv-table td.pv-amt,.pay-v2 .pv-table th.pv-amt{text-align:right;font-variant-numeric:tabular-nums}
+.pay-v2 details.pv-card>summary{list-style:none;cursor:pointer;padding:13px 20px;font-size:14px;font-weight:700;color:#0F172A;display:flex;align-items:center;gap:8px}
+.pay-v2 details.pv-card>summary::-webkit-details-marker{display:none}
+.pay-v2 details.pv-card[open]>summary{border-bottom:1px solid #edf0f3}
+.pay-v2 .pv-manual{padding:14px 20px;border-top:1px solid #edf0f3}
+@media(max-width:960px){
+  .pay-v2 .pv-figures{grid-template-columns:1fr 1fr}
+  .pay-v2 .pv-fig{font-size:18px}
+  .pay-v2 .pv-fig:nth-child(3){border-left:0}
+  .pay-v2 .pv-fig:nth-child(n+3){border-top:1px solid #E3E8EE}
+  .pay-v2 .pv-val{font-size:18px}
+}
+@media(max-width:1150px){.pay-v2 .pv-choices{flex-basis:100%}.pay-v2 .pv-send{flex:1 1 auto}}
+@media(max-width:620px){
+  .pay-v2 .pv-target,.pay-v2 .pv-option,.pay-v2 .pv-send{flex-basis:100%}
+  .pay-v2 .pv-head,.pay-v2 .pv-fig,.pay-v2 .pv-collect,.pay-v2 .pv-foot,.pay-v2 .pv-agree,.pay-v2 .pv-table th,.pay-v2 .pv-table td,.pay-v2 details.pv-card>summary{padding-left:14px;padding-right:14px}
+}
+` }} />
+
+              {/* Payment summary + collection — ONE card, three horizontal rows */}
               {canViewRevenue && (
-                <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between gap-3">
-                    <span className="text-[13px] font-bold text-[#0F172A]">Payment summary</span>
-                    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap" style={{ background: payStatus.bg, color: payStatus.c }}>{payStatus.t}</span>
+                <div className="pv-card">
+                  {/* Row 1 — title + status chip */}
+                  <div className="pv-head">
+                    <h3>Payment summary</h3>
+                    <div className="flex items-center gap-2">
+                      {booking.source === "phone" && <span className="pv-chip" style={{ background: "#FEF3C7", color: "#92400E", border: "1px solid #FCD34D" }}>Manual / phone</span>}
+                      <span className="pv-chip" style={{ background: payStatus.bg, color: payStatus.c }}>{payStatus.t}</span>
+                    </div>
                   </div>
-                  <div className="px-[17px] py-3">
-                    {[
-                      { k: "Order total", v: money(bookingTotal), bold: true },
-                      ...(promoDiscount > 0 ? [{ k: "Discount", v: `−${money(promoDiscount)}`, color: "#087F5B" }] : []),
-                      // Collected / Balance reflect what was ACTUALLY captured (ledger),
-                      // not stored expected figures.
-                      { k: "Collected", v: `${money(amountCollected)}${amountCollected > 0 ? " paid" : ""}`, color: amountCollected > 0 ? "#087F5B" : "#6B7280" },
-                      { k: "Balance due", v: (booking.paidInFull || booking.balancePaid) ? "Paid" : money(accurateBalance), color: (booking.paidInFull || booking.balancePaid) ? "#087F5B" : "#A45B0A" },
-                      ...(depositConfigured ? [{ k: `Deposit${catalog?.bookingConfig?.depositPercent ? ` (${catalog.bookingConfig.depositPercent}%)` : ""}`, v: `${money(Number(booking.depositAmount) || 0)} — ${booking.depositPaid ? "paid" : "unpaid"}`, color: booking.depositPaid ? "#087F5B" : "#A45B0A" }] : []),
-                      ...(booking.tipAmount > 0 ? [{ k: "Tip", v: `+${money(booking.tipAmount)}`, color: "#087F5B" }] : []),
-                    ].map((r) => (
-                      <div key={r.k} className="flex justify-between py-2 border-b last:border-b-0" style={{ borderColor: "#F4F0E3", fontSize: 13 }}>
-                        <span style={{ color: "#6B7280" }}>{r.k}</span>
-                        <span style={{ fontWeight: r.bold ? 700 : 600, color: r.color || "#0F172A" }}>{r.v}</span>
-                      </div>
-                    ))}
-                    {balanceMismatch && (
-                      <div className="mt-2 flex items-center justify-between gap-2 flex-wrap text-[12px]">
-                        <span className="text-amber-700">Stored balance ({money(storedBalance)}) differs from the real balance.</span>
-                        <button onClick={recalcBalance} disabled={saving} className="text-[#287db8] font-medium hover:underline disabled:opacity-50">Resync</button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
 
-              {/* Collect payment — one radio group, one recipient, one send button */}
-              {canViewRevenue && (
-                <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between">
-                    <span className="text-[13px] font-bold text-[#0F172A]">Collect payment</span>
-                    {booking.source === "phone" && <span className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full" style={{ background: "#FEF3C7", color: "#92400E", border: "1px solid #FCD34D" }}>Manual / phone</span>}
-                  </div>
-                  <div className="px-[17px] py-4 space-y-3">
-                    {!balanceDue ? (
-                      <p className="text-sm text-emerald-600 font-medium">✓ Payment complete</p>
-                    ) : kinds.length === 0 ? (
-                      <p className="text-sm text-gray-500">No balance to collect.</p>
-                    ) : (
-                      <>
-                        <fieldset className="m-0 p-0 border-0 space-y-2">
-                          <legend className="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1 p-0">Request amount</legend>
-                          {kinds.map((k) => (
-                            <label key={k.key} className="flex items-center gap-2.5 rounded-[11px] px-3 py-2.5 cursor-pointer transition-colors" style={{ border: `1px solid ${effKind === k.key ? "#2985c9" : "#D4DDE8"}`, background: effKind === k.key ? "#EEF7FF" : "#fff", boxShadow: effKind === k.key ? "inset 0 0 0 0.5px #2985c9" : "none" }}>
-                              <input type="radio" name="payReqType" value={k.key} checked={effKind === k.key} onChange={() => setPayKind(k.key)} style={{ accentColor: "#217dbd", width: 16, height: 16 }} />
-                              <span className="text-[13px]" style={{ color: effKind === k.key ? "#115b91" : "#13233B" }}>{k.label}</span>
-                              <span className="ml-auto text-[13px] font-semibold" style={{ color: effKind === k.key ? "#115b91" : "#13233B" }}>{money(k.amount)}</span>
-                            </label>
-                          ))}
-                        </fieldset>
-
-                        <div>
-                          <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1">Send to</label>
-                          {isDeposit && uniqAgents.length > 1 ? (
-                            <select value={depositRecipient} onChange={(e) => setDepositRecipient(e.target.value)} disabled={sendingDeposit}
-                              className="w-full text-[13px] py-2 px-2.5 rounded-lg border border-gray-200 text-gray-700 bg-white disabled:opacity-50">
-                              <option value="all">All agents ({uniqAgents.length})</option>
-                              {uniqAgents.map((a) => (
-                                <option key={a.email} value={a.email}>{a.name ? `${a.name} — ${a.email}` : a.email}</option>
-                              ))}
-                            </select>
-                          ) : (
-                            <div className="w-full text-[13px] py-2 px-2.5 rounded-lg border border-gray-200 bg-gray-50 text-gray-700 break-words [overflow-wrap:anywhere]">
-                              {isDeposit
-                                ? (uniqAgents[0]?.name ? `${uniqAgents[0].name} — ${uniqAgents[0].email}` : (uniqAgents[0]?.email || booking.clientEmail))
-                                : (booking.clientName ? `${booking.clientName} — ${booking.clientEmail}` : booking.clientEmail)}
-                            </div>
-                          )}
-                        </div>
-
-                        <button
-                          disabled={!validAmount || sendingDeposit || sendingInvoice || depRecipients.length === 0}
-                          onClick={() => setReviewMode(effKind)}
-                          className="w-full btn-primary text-sm py-2.5 disabled:opacity-50 whitespace-normal">
-                          {`Send ${money(amount)} request to ${whoLabel}`}
-                        </button>
-                        {(() => {
-                          const cd = isDeposit ? parseD(booking.emailCooldowns?.deposit) : parseD(booking.emailCooldowns?.invoice);
-                          return cd && (Date.now() - cd.getTime() < 4 * 3600 * 1000)
-                            ? <p className="text-[11.5px] text-amber-700">A {isDeposit ? "deposit" : "payment"} request was emailed recently — you'll confirm a resend of the same request.</p>
-                            : null;
-                        })()}
-                      </>
-                    )}
-
-                    {(depositLinkMsg || invoiceMsg) && (
-                      <p className="text-xs text-green-600 break-words">{depositLinkMsg || invoiceMsg}</p>
-                    )}
-
-                    {/* Footer actions: email invoice + record payment (no raw link here) */}
-                    <div className="flex items-center gap-4 pt-3 border-t border-gray-100 flex-wrap">
-                      <button onClick={() => { setInvoiceMsg(""); setReviewMode("invoice"); }} disabled={!booking.clientEmail} className="text-[13px] font-medium text-[#287db8] hover:underline disabled:opacity-50 disabled:no-underline">Email invoice</button>
-                      {balanceDue && (
-                        <button onClick={() => { setRecordOpenV2((v) => !v); setManualMode(null); setManualAmount(""); }} className="text-[13px] font-medium text-[#287db8] hover:underline">Record payment</button>
+                  {/* Row 2 — four evenly distributed figure columns */}
+                  <div className="pv-figures">
+                    <div className="pv-fig">
+                      <span className="pv-label">Order total</span>
+                      <span className="pv-val">{money(bookingTotal)}</span>
+                      {promoDiscount > 0 && <span className="pv-label" style={{ color: "#087F5B" }}>−{money(promoDiscount)} discount</span>}
+                    </div>
+                    <div className="pv-fig">
+                      <span className="pv-label">Collected</span>
+                      <span className="pv-val" style={{ color: amountCollected > 0 ? "#087F5B" : "#0F172A" }}>{money(amountCollected)}</span>
+                      {booking.tipAmount > 0 && <span className="pv-label" style={{ color: "#087F5B" }}>incl. +{money(booking.tipAmount)} tip</span>}
+                    </div>
+                    <div className="pv-fig">
+                      <span className="pv-label">Balance due</span>
+                      <span className="pv-val" style={{ color: (booking.paidInFull || booking.balancePaid) ? "#087F5B" : (accurateBalance > 0 ? "#A45B0A" : "#0F172A") }}>{(booking.paidInFull || booking.balancePaid) ? "Paid" : money(accurateBalance)}</span>
+                    </div>
+                    <div className="pv-fig">
+                      <span className="pv-label">Deposit{depositConfigured && catalog?.bookingConfig?.depositPercent ? ` (${catalog.bookingConfig.depositPercent}%)` : ""}</span>
+                      {depositConfigured ? (
+                        <span className="pv-val">
+                          {money(Number(booking.depositAmount) || 0)}
+                          <span className="pv-chip" style={booking.depositPaid ? { background: "#E8F8EF", color: "#087F5B" } : { background: "#FFF4DF", color: "#A45B0A" }}>{booking.depositPaid ? "paid" : "unpaid"}</span>
+                        </span>
+                      ) : (
+                        <span className="pv-val" style={{ color: "#9CA3AF", fontSize: 15, fontWeight: 500 }}>Not required</span>
                       )}
                     </div>
+                  </div>
 
-                    {/* Manual external-payment recording (funds already received) */}
-                    {balanceDue && recordOpenV2 && (
-                      <div className="pt-2 border-t border-gray-100">
-                        {!manualMode ? (
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wide flex-1">Record a payment already received</span>
-                            {!booking.depositPaid && depositConfigured && (
-                              <button onClick={() => { setManualMode("deposit"); setManualAmount(String(booking.depositAmount ?? "")); }} disabled={saving}
-                                className="text-xs py-1.5 px-3 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
-                                Record deposit
-                              </button>
-                            )}
-                            {!booking.paidInFull && !booking.balancePaid && (
-                              <button onClick={() => { setManualMode("full"); setManualAmount(String(booking.totalPrice ?? "")); }} disabled={saving}
-                                className="text-xs py-1.5 px-3 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
-                                Record full payment
-                              </button>
-                            )}
-                          </div>
+                  {balanceMismatch && (
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-[12px] px-5 py-2.5 border-b border-[#edf0f3]">
+                      <span className="text-amber-700">Stored balance ({money(storedBalance)}) differs from the real balance.</span>
+                      <button onClick={recalcBalance} disabled={saving} className="text-[#287db8] font-medium hover:underline disabled:opacity-50">Resync</button>
+                    </div>
+                  )}
+
+                  {/* Row 3 — collect: one radio group + one recipient + one send button, one row */}
+                  {!balanceDue ? (
+                    <div className="pv-collect" style={{ alignItems: "center" }}>
+                      <p className="text-sm text-emerald-600 font-medium m-0">✓ Payment complete</p>
+                    </div>
+                  ) : kinds.length === 0 ? (
+                    <div className="pv-collect" style={{ alignItems: "center" }}>
+                      <p className="text-sm text-gray-500 m-0">No balance to collect.</p>
+                    </div>
+                  ) : (
+                    <div className="pv-collect">
+                      <fieldset className="pv-choices">
+                        <legend>Request amount</legend>
+                        {kinds.map((k) => (
+                          <label key={k.key} className={`pv-option${effKind === k.key ? " sel" : ""}`}>
+                            <input type="radio" name="payReqType" value={k.key} checked={effKind === k.key} onChange={() => setPayKind(k.key)} />
+                            <span>{k.label}</span>
+                            <b>{money(k.amount)}</b>
+                          </label>
+                        ))}
+                      </fieldset>
+
+                      <label className="pv-target">
+                        <span>Send to</span>
+                        {isDeposit && uniqAgents.length > 1 ? (
+                          <select value={depositRecipient} onChange={(e) => setDepositRecipient(e.target.value)} disabled={sendingDeposit}>
+                            <option value="all">All agents ({uniqAgents.length})</option>
+                            {uniqAgents.map((a) => (
+                              <option key={a.email} value={a.email}>{a.name ? `${a.name} — ${a.email}` : a.email}</option>
+                            ))}
+                          </select>
                         ) : (
-                          <div>
-                            <p className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wide mb-1.5">
-                              {manualMode === "deposit" ? "Deposit amount received" : "Total amount received"}
-                            </p>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <div className="relative flex-1 min-w-[110px]">
-                                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">{currency === "USD" ? "$" : ""}</span>
-                                <input type="number" min="0" step="0.01" value={manualAmount}
-                                  onChange={(e) => setManualAmount(e.target.value)} autoFocus
-                                  className="input-field text-sm w-full pl-6" placeholder="0.00" />
-                              </div>
-                              <select value={manualMethod} onChange={(e) => setManualMethod(e.target.value)}
-                                className="input-field text-sm" style={{ width: "auto", minWidth: 100 }}>
-                                <option value="card">Card</option>
-                                <option value="check">Check</option>
-                                <option value="cash">Cash</option>
-                                <option value="other">Other</option>
-                              </select>
-                              {manualMethod === "other" && (
-                                <input type="text" value={manualMethodOther} onChange={(e) => setManualMethodOther(e.target.value)}
-                                  placeholder="Method (e.g. Venmo)" className="input-field text-sm flex-1 min-w-[110px]" />
-                              )}
-                              <button disabled={saving} onClick={async () => {
-                                const amt = Math.max(0, Number(manualAmount) || 0);
-                                const method = manualMethod === "other" ? (manualMethodOther.trim() || "other") : manualMethod;
-                                const note = manualNote.trim() || null;
-                                if (manualMode === "deposit") {
-                                  await patchBooking({ depositPaid: true, depositAmount: amt, remainingBalance: Math.max(0, (booking.totalPrice || 0) - amt), offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
-                                } else {
-                                  await patchBooking({ depositPaid: true, balancePaid: true, paidInFull: true, remainingBalance: 0, offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
-                                }
-                                setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote(""); setRecordOpenV2(false); loadActivity();
-                              }} className="text-xs py-2 px-3 rounded-lg bg-[#287db8] text-white font-semibold hover:bg-[#21699b] transition-colors disabled:opacity-50 whitespace-nowrap">
-                                {saving ? "Saving…" : "Save"}
-                              </button>
-                              <button onClick={() => { setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote(""); }}
-                                className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
-                            </div>
-                            <input type="text" value={manualNote} onChange={(e) => setManualNote(e.target.value)}
-                              placeholder="Note (optional) — e.g. check #1234, paid at shoot"
-                              className="input-field text-sm w-full mt-2" />
+                          <div className="pv-fixed" title={isDeposit ? (uniqAgents[0]?.email || booking.clientEmail) : booking.clientEmail}>
+                            {isDeposit
+                              ? (uniqAgents[0]?.name ? `${uniqAgents[0].name} — ${uniqAgents[0].email}` : (uniqAgents[0]?.email || booking.clientEmail))
+                              : (booking.clientName ? `${booking.clientName} — ${booking.clientEmail}` : booking.clientEmail)}
                           </div>
                         )}
-                      </div>
-                    )}
+                      </label>
+
+                      <button
+                        disabled={!validAmount || sendingDeposit || sendingInvoice || depRecipients.length === 0}
+                        onClick={() => setReviewMode(effKind)}
+                        className="btn-primary text-sm px-4 pv-send disabled:opacity-50">
+                        {`Send ${money(amount)} request to ${whoLabel}`}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Row 4 — footer: last-request text left, secondary actions right */}
+                  <div className="pv-foot">
+                    <span>
+                      {(() => {
+                        const cd = isDeposit ? parseD(booking.emailCooldowns?.deposit) : parseD(booking.emailCooldowns?.invoice);
+                        if (depositLinkMsg || invoiceMsg) return <span className="text-green-600">{depositLinkMsg || invoiceMsg}</span>;
+                        if (balanceDue && cd && (Date.now() - cd.getTime() < 4 * 3600 * 1000))
+                          return <span className="text-amber-700">A {isDeposit ? "deposit" : "payment"} request was emailed recently — a resend reuses the same request.</span>;
+                        return <span className="text-gray-400">A secure payment link is emailed on confirm — never shown here.</span>;
+                      })()}
+                    </span>
+                    <div className="pv-actions">
+                      <button onClick={() => { setInvoiceMsg(""); setReviewMode("invoice"); }} disabled={!booking.clientEmail} className="pv-link">Email invoice</button>
+                      {balanceDue && (
+                        <button onClick={() => { setRecordOpenV2((v) => !v); setManualMode(null); setManualAmount(""); }} className="pv-link">Record payment</button>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Manual external-payment recording (funds already received) */}
+                  {balanceDue && recordOpenV2 && (
+                    <div className="pv-manual">
+                      {!manualMode ? (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wide flex-1">Record a payment already received</span>
+                          {!booking.depositPaid && depositConfigured && (
+                            <button onClick={() => { setManualMode("deposit"); setManualAmount(String(booking.depositAmount ?? "")); }} disabled={saving}
+                              className="text-xs py-1.5 px-3 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
+                              Record deposit
+                            </button>
+                          )}
+                          {!booking.paidInFull && !booking.balancePaid && (
+                            <button onClick={() => { setManualMode("full"); setManualAmount(String(booking.totalPrice ?? "")); }} disabled={saving}
+                              className="text-xs py-1.5 px-3 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
+                              Record full payment
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div>
+                          <p className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wide mb-1.5">
+                            {manualMode === "deposit" ? "Deposit amount received" : "Total amount received"}
+                          </p>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <div className="relative flex-1 min-w-[110px]">
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">{currency === "USD" ? "$" : ""}</span>
+                              <input type="number" min="0" step="0.01" value={manualAmount}
+                                onChange={(e) => setManualAmount(e.target.value)} autoFocus
+                                className="input-field text-sm w-full pl-6" placeholder="0.00" />
+                            </div>
+                            <select value={manualMethod} onChange={(e) => setManualMethod(e.target.value)}
+                              className="input-field text-sm" style={{ width: "auto", minWidth: 100 }}>
+                              <option value="card">Card</option>
+                              <option value="check">Check</option>
+                              <option value="cash">Cash</option>
+                              <option value="other">Other</option>
+                            </select>
+                            {manualMethod === "other" && (
+                              <input type="text" value={manualMethodOther} onChange={(e) => setManualMethodOther(e.target.value)}
+                                placeholder="Method (e.g. Venmo)" className="input-field text-sm flex-1 min-w-[110px]" />
+                            )}
+                            <button disabled={saving} onClick={async () => {
+                              const amt = Math.max(0, Number(manualAmount) || 0);
+                              const method = manualMethod === "other" ? (manualMethodOther.trim() || "other") : manualMethod;
+                              const note = manualNote.trim() || null;
+                              if (manualMode === "deposit") {
+                                await patchBooking({ depositPaid: true, depositAmount: amt, remainingBalance: Math.max(0, (booking.totalPrice || 0) - amt), offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
+                              } else {
+                                await patchBooking({ depositPaid: true, balancePaid: true, paidInFull: true, remainingBalance: 0, offlinePaymentAmount: amt, offlinePaymentMethod: method, offlinePaymentNote: note });
+                              }
+                              setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote(""); setRecordOpenV2(false); loadActivity();
+                            }} className="text-xs py-2 px-3 rounded-lg bg-[#287db8] text-white font-semibold hover:bg-[#21699b] transition-colors disabled:opacity-50 whitespace-nowrap">
+                              {saving ? "Saving…" : "Save"}
+                            </button>
+                            <button onClick={() => { setManualMode(null); setManualAmount(""); setManualMethodOther(""); setManualNote(""); }}
+                              className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
+                          </div>
+                          <input type="text" value={manualNote} onChange={(e) => setManualNote(e.target.value)}
+                            placeholder="Note (optional) — e.g. check #1234, paid at shoot"
+                            className="input-field text-sm w-full mt-2" />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Service agreement — preview THEN send for signature */}
+              {/* Service agreement — compact horizontal card; preview THEN send */}
               {agreementConfigured && !booking.contractSigned && booking.clientEmail && (
-                <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between gap-3">
-                    <span className="text-[13px] font-bold text-[#0F172A]">Service agreement</span>
-                    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap" style={booking.agreementSentAt ? { background: "#E7F1FA", color: "#226a9e" } : { background: "#EDF2F7", color: "#536175" }}>{booking.agreementSentAt ? "Awaiting signature" : "Not sent"}</span>
-                  </div>
-                  <div className="px-[17px] py-3.5 space-y-3">
-                    {booking.agreementSentAt && (
-                      <p className="text-[11px] text-gray-400">
-                        Sent {new Date(booking.agreementSentAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
-                        {booking.agreementRemindedAt ? ` · Reminded ${new Date(booking.agreementRemindedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}` : ""}
-                      </p>
-                    )}
-                    <button onClick={openAgreementPreview}
-                      className="w-full text-sm py-2 rounded-lg border border-gray-200 text-[#176caa] font-medium hover:bg-gray-50 transition-colors">
-                      Preview agreement
-                    </button>
-                    <p className="text-[11.5px] text-gray-400">Review the full document, then send for signature from inside the preview.</p>
-                    {agreementMsg && !agreementPreview && <p className="text-xs text-green-600 break-words">{agreementMsg}</p>}
+                <div className="pv-card">
+                  <div className="pv-agree">
+                    <div className="pv-ag-main">
+                      <h3>Service agreement</h3>
+                      {booking.agreementSentAt && (
+                        <p className="text-[11px] text-gray-400 mt-0.5">
+                          Sent {new Date(booking.agreementSentAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
+                          {booking.agreementRemindedAt ? ` · Reminded ${new Date(booking.agreementRemindedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}` : ""}
+                        </p>
+                      )}
+                    </div>
+                    <span className="pv-chip" style={booking.agreementSentAt ? { background: "#E7F1FA", color: "#226a9e" } : { background: "#EDF2F7", color: "#536175" }}>{booking.agreementSentAt ? "Awaiting signature" : "Not sent"}</span>
+                    <div className="pv-actions">
+                      {agreementMsg && !agreementPreview && <span className="text-xs text-green-600 break-words">{agreementMsg}</span>}
+                      <button onClick={openAgreementPreview} className="pv-btn">Preview agreement</button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -2993,52 +3132,68 @@ if (loading) return (
                 </div>
               )}
 
-              {/* Payment activity — only where data exists; requests never shown as money received */}
+              {/* Payment activity — full-width compact table; requests never shown as money received */}
               {canViewRevenue && (
-                <div className="bg-white border border-gray-200 rounded-[14px] overflow-hidden">
-                  <div className="px-[17px] py-3 border-b border-gray-100 flex items-center justify-between">
-                    <span className="text-[13px] font-bold text-[#0F172A]">Payment activity</span>
+                <div className="pv-card">
+                  <div className="pv-head">
+                    <h3>Payment activity</h3>
                     <button onClick={() => setTab("activity")} className="text-[12px] text-[#287db8] hover:underline">All activity</button>
                   </div>
                   {(() => {
                     const payTypes = ["deposit_link", "invoice_sent", "reminder_sent", "payment", "refund", "payment_failed", "manual"];
                     const labelFor = { deposit_link: "Deposit request", invoice_sent: "Invoice emailed", reminder_sent: "Payment reminder", payment: "Payment received", refund: "Refund issued", payment_failed: "Payment failed", manual: "Manual payment recorded" };
                     const isRequest = (t) => t === "deposit_link" || t === "invoice_sent" || t === "reminder_sent";
+                    const statusFor = (t) => isRequest(t) ? { t: "Requested", c: "#536276", bg: "#EDF2F7" }
+                      : t === "payment" || t === "manual" ? { t: "Received", c: "#087F5B", bg: "#E8F8EF" }
+                      : t === "refund" ? { t: "Refunded", c: "#b82e43", bg: "#FCE9EC" }
+                      : t === "payment_failed" ? { t: "Failed", c: "#b82e43", bg: "#FCE9EC" }
+                      : { t: "—", c: "#536276", bg: "#EDF2F7" };
                     const rows = (activityLog || []).filter((ev) => payTypes.includes(ev.type));
                     if (activityLoading) return (
-                      <div className="px-[17px] py-6 flex justify-center"><div className="w-4 h-4 border-2 border-[#287db8]/30 border-t-[#287db8] rounded-full animate-spin" /></div>
+                      <div className="px-5 py-6 flex justify-center"><div className="w-4 h-4 border-2 border-[#287db8]/30 border-t-[#287db8] rounded-full animate-spin" /></div>
                     );
-                    if (rows.length === 0) return <div className="px-[17px] py-5 text-[13px] text-gray-400 text-center">No payments or requests yet.</div>;
+                    if (rows.length === 0) return <div className="px-5 py-5 text-[13px] text-gray-400 text-center">No payments or requests yet.</div>;
                     return (
-                      <div className="divide-y divide-gray-50">
-                        {rows.map((ev) => {
-                          const rawWhen = ev.timestamp || ev.changedAt;
-                          const whenDate = rawWhen?.toDate?.() ?? (rawWhen?._seconds ? new Date(rawWhen._seconds * 1000) : new Date(rawWhen));
-                          const when = rawWhen && !isNaN(whenDate?.getTime())
-                            ? whenDate.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
-                            : null;
-                          const amt = ev.amount != null ? Number(ev.amount) : (ev.grossCents != null ? ev.grossCents / 100 : null);
-                          return (
-                            <div key={ev.id || `${ev.type}-${when}`} className="px-[17px] py-3 flex items-start gap-3">
-                              <div className="flex-1 min-w-0">
-                                <p className="text-[13px] font-medium text-[#0F172A] break-words">
-                                  {labelFor[ev.type] || ev.title || ev.type}
-                                  {amt != null && <span className="font-semibold"> · {money(amt)}</span>}
-                                </p>
-                                {ev.recipient && <p className="text-[12px] text-gray-500 break-words">{isRequest(ev.type) ? "To " : ""}{ev.recipient}{ev.channel ? ` · ${ev.channel}` : ""}</p>}
-                                {isRequest(ev.type) && <p className="text-[11px] text-gray-400">Request only — not a received payment.</p>}
-                                {ev.link && (
-                                  <button onClick={() => { navigator.clipboard?.writeText(ev.link); toast("Payment link copied."); }}
-                                    className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-[#287db8] hover:underline">
-                                    <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
-                                    Copy link
-                                  </button>
-                                )}
-                              </div>
-                              <p className="text-[11px] text-gray-400 flex-shrink-0 whitespace-nowrap">{when || "—"}</p>
-                            </div>
-                          );
-                        })}
+                      <div className="pv-tablewrap">
+                        <table className="pv-table">
+                          <thead>
+                            <tr>
+                              <th>Date</th><th>Activity</th><th>Recipient</th><th className="pv-amt">Amount</th><th>Status</th><th>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rows.map((ev) => {
+                              const rawWhen = ev.timestamp || ev.changedAt;
+                              const whenDate = rawWhen?.toDate?.() ?? (rawWhen?._seconds ? new Date(rawWhen._seconds * 1000) : new Date(rawWhen));
+                              const when = rawWhen && !isNaN(whenDate?.getTime())
+                                ? whenDate.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+                                : null;
+                              const amt = ev.amount != null ? Number(ev.amount) : (ev.grossCents != null ? ev.grossCents / 100 : null);
+                              const st = statusFor(ev.type);
+                              return (
+                                <tr key={ev.id || `${ev.type}-${when}`}>
+                                  <td className="text-gray-500 whitespace-nowrap">{when || "—"}</td>
+                                  <td className="font-medium text-[#0F172A]">
+                                    {labelFor[ev.type] || ev.title || ev.type}
+                                    {isRequest(ev.type) && <span className="block text-[11px] text-gray-400 font-normal">Request only — not a received payment.</span>}
+                                  </td>
+                                  <td className="text-gray-500 break-words">{ev.recipient ? `${isRequest(ev.type) ? "To " : ""}${ev.recipient}${ev.channel ? ` · ${ev.channel}` : ""}` : "—"}</td>
+                                  <td className="pv-amt font-semibold text-[#0F172A]">{amt != null ? money(amt) : "—"}</td>
+                                  <td><span className="pv-chip" style={{ background: st.bg, color: st.c }}>{st.t}</span></td>
+                                  <td>
+                                    {ev.link ? (
+                                      <button onClick={() => { navigator.clipboard?.writeText(ev.link); toast("Payment link copied."); }}
+                                        className="inline-flex items-center gap-1 text-[12px] font-medium text-[#287db8] hover:underline whitespace-nowrap">
+                                        <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
+                                        Copy link
+                                      </button>
+                                    ) : <span className="text-gray-300">—</span>}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
                       </div>
                     );
                   })()}
@@ -3211,79 +3366,94 @@ if (loading) return (
 
         {/* ── GALLERY TAB ──────────────────────────────────────────────────── */}
         {tab === "gallery" && (
-          <div className="max-w-3xl space-y-4">
+          <div className="gal-v2 w-full min-w-0 space-y-4">
+            <style dangerouslySetInnerHTML={{ __html: `
+.gal-v2 .gb-bar{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;padding:14px 18px}
+.gal-v2 .gb-counts{display:flex;flex-wrap:wrap;gap:8px;min-width:0;flex:1 1 auto}
+.gal-v2 .gb-count{display:inline-flex;align-items:baseline;gap:5px;background:#f4f7fa;border:1px solid #e7edf3;border-radius:999px;padding:4px 11px;font-size:12px;color:#536276;white-space:nowrap}
+.gal-v2 .gb-count b{font-size:13px;font-weight:700;color:#0F172A;font-variant-numeric:tabular-nums}
+.gal-v2 .gb-actions{display:flex;gap:8px;flex-shrink:0}
+.gal-v2 .gal-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(148px,100%),1fr));gap:10px}
+.gal-v2 .gal-tile{position:relative;aspect-ratio:1.23;border-radius:10px;overflow:hidden;background:#eef1f4;border:0;padding:0;cursor:pointer}
+.gal-v2 .gal-tile img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .2s}
+.gal-v2 .gal-tile:hover img{transform:scale(1.04)}
+.gal-v2 .gal-tile:focus-visible{outline:3px solid #287db8;outline-offset:-1px}
+`}} />
             {!gallery ? (
-              <div className="card p-10 text-center">
-                <p className="text-gray-400 text-sm mb-4">No gallery exists for this listing yet.</p>
-                <button onClick={openGalleryEditor}
-                  className="btn-primary px-5 py-2 text-sm">
-                  Create Gallery
-                </button>
+              <div className="card px-5 py-7 flex items-center gap-3">
+                <span className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0 text-gray-400">
+                  <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.6"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-gray-600">No gallery exists for this listing yet.</p>
+                  <p className="text-xs text-gray-400 mt-0.5">Create a gallery to upload photos, videos, floor plans and files.</p>
+                </div>
+                <button onClick={openGalleryEditor} className="btn-primary px-5 py-2 text-sm flex-shrink-0">Create Gallery</button>
               </div>
             ) : (
               <>
-                {/* Stats */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {[
-                    { label: "Photos",      value: (gallery.media || []).filter((m) => !m.fileType?.startsWith("video/")).length },
-                    { label: "Videos",      value: (gallery.media || []).filter((m) =>  m.fileType?.startsWith("video/")).length },
-                    { label: "Floor Plans", value: (gallery.floorPlans    || []).length },
-                    { label: "Documents",   value: (gallery.attachedFiles || []).length },
-                  ].map((s) => (
-                    <div key={s.label} className="card p-4 text-center">
-                      <p className="text-2xl font-bold text-[#0F172A]">{s.value}</p>
-                      <p className="text-xs text-gray-400 mt-1">{s.label}</p>
+                {/* One compact delivery/download status + category-count bar */}
+                {(() => {
+                  const photoCount = (gallery.media || []).filter((m) => !m.fileType?.startsWith("video/")).length;
+                  const videoCount = (gallery.media || []).filter((m) =>  m.fileType?.startsWith("video/")).length;
+                  const planCount  = (gallery.floorPlans    || []).length;
+                  const fileCount  = (gallery.attachedFiles || []).length;
+                  return (
+                    <div className="card gb-bar">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className={`w-2 h-2 rounded-full flex-shrink-0 ${gallery.delivered ? "bg-green-500" : gallery.unlocked ? "bg-amber-400" : "bg-gray-300"}`} />
+                          <p className="text-sm font-semibold text-[#0F172A]">
+                            {gallery.delivered ? "Delivered to client" : gallery.unlocked ? "Ready — not yet delivered" : "Not yet delivered"}
+                          </p>
+                        </div>
+                        <p className="text-xs text-gray-400 ml-4">{gallery.unlocked ? "Client downloads enabled" : "Downloads locked until delivery"}</p>
+                      </div>
+                      <div className="gb-counts">
+                        <span className="gb-count"><b>{photoCount}</b> Photos</span>
+                        <span className="gb-count"><b>{videoCount}</b> Videos</span>
+                        <span className="gb-count"><b>{planCount}</b> Floor Plans</span>
+                        <span className="gb-count"><b>{fileCount}</b> Documents</span>
+                      </div>
+                      <div className="gb-actions">
+                        <button onClick={openGalleryEditor} className="btn-primary text-sm px-4 py-2">Upload Media</button>
+                        {tenantSlug && gallery.accessToken && (
+                          <a href={`/${tenantSlug}/gallery/${gallery.accessToken}`} target="_blank" rel="noopener noreferrer"
+                            className="btn-outline text-sm px-4 py-2">Preview →</a>
+                        )}
+                      </div>
                     </div>
-                  ))}
-                </div>
+                  );
+                })()}
 
-                {/* Status + Actions */}
-                <div className="card p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className={`w-2 h-2 rounded-full flex-shrink-0 ${gallery.delivered ? "bg-green-500" : "bg-gray-300"}`} />
-                      <p className="text-sm font-semibold text-[#0F172A]">
-                        {gallery.delivered ? "Delivered to client" : gallery.unlocked ? "Ready — not yet delivered" : "Not yet delivered"}
-                      </p>
-                    </div>
-                    <p className="text-xs text-gray-400 ml-4">
-                      {gallery.unlocked ? "Client downloads enabled" : "Downloads locked until delivery"}
-                    </p>
-                  </div>
-                  <div className="flex gap-2 flex-shrink-0">
-                    <button onClick={openGalleryEditor}
-                      className="btn-primary text-sm px-4 py-2">
-                      Upload Media
-                    </button>
-                    {tenantSlug && gallery.accessToken && (
-                      <a href={`/${tenantSlug}/gallery/${gallery.accessToken}`}
-                        target="_blank" rel="noopener noreferrer"
-                        className="btn-outline text-sm px-4 py-2">
-                        Preview →
-                      </a>
-                    )}
-                  </div>
-                </div>
-
-                {/* Photos */}
+                {/* Photos — full width, responsive, lazy-loaded, paginated, lightbox */}
                 {(() => {
                   const photos = (gallery.media || []).filter((m) => !m.fileType?.startsWith("video/") && !m.hidden);
                   if (photos.length === 0) return null;
+                  const items = photos.map((m) => ({ url: m.url, name: m.fileName || m.name || "" }));
+                  const shown = photos.slice(0, galLimit);
                   return (
                     <div className="card p-4">
                       <div className="flex items-center justify-between mb-3">
                         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Photos ({photos.length})</p>
                         <button onClick={openGalleryEditor} className="text-xs text-[#287db8] hover:underline">Manage →</button>
                       </div>
-                      <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                        {photos.slice(0, 18).map((m, i) => (
-                          <div key={i} className="aspect-square rounded-lg overflow-hidden bg-gray-100">
-                            <img src={m.url} alt="" className="w-full h-full object-cover" />
-                          </div>
+                      <div className="gal-tiles">
+                        {shown.map((m, i) => (
+                          <button key={m.key || i} type="button" className="gal-tile"
+                            onClick={() => setLightbox({ items, index: i })}
+                            title={m.fileName || m.name || `Photo ${i + 1}`}>
+                            <img src={m.url} alt={m.fileName || m.name || ""} loading="lazy" />
+                          </button>
                         ))}
                       </div>
-                      {photos.length > 18 && (
-                        <p className="text-xs text-gray-400 mt-2 text-center">+{photos.length - 18} more</p>
+                      {photos.length > shown.length && (
+                        <div className="pt-4 text-center">
+                          <button onClick={() => setGalLimit((n) => n + 48)}
+                            className="text-xs font-semibold px-4 py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
+                            Show more ({photos.length - shown.length} more)
+                          </button>
+                        </div>
                       )}
                     </div>
                   );
@@ -3426,7 +3596,7 @@ if (loading) return (
 
         {/* ── PROPERTY SITE TAB ────────────────────────────────────────────── */}
         {tab === "property" && (
-          <div className="max-w-5xl space-y-4">
+          <div className="prop-v2 w-full min-w-0 space-y-4">
             {/* Publish status */}
             <div className="flex items-center justify-between card p-4">
               <div>
@@ -3486,7 +3656,194 @@ if (loading) return (
               }`}>{propSiteMsg.text}</div>
             )}
 
-            {/* 2-column grid for the main settings */}
+            {/* Internal section nav — one tab per CLAUDE.md section. Drafts bind
+                to propSite state, so switching sections never loses edits. */}
+            <div className="flex flex-wrap gap-1.5 border-b border-gray-100 pb-3" role="tablist" aria-label="Property website sections">
+              {[
+                ["details", "Details"],
+                ["design",  "Design & Settings"],
+                ["agents",  "Agents"],
+                ["domain",  "Custom Domain"],
+              ].map(([val, label]) => (
+                <button key={val} type="button" role="tab" aria-selected={propSection === val}
+                  onClick={() => setPropSection(val)}
+                  className={`px-3.5 py-1.5 text-sm font-medium rounded-lg transition-colors ${
+                    propSection === val ? "bg-[#287db8] text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  }`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* ── DETAILS ─────────────────────────────────────────────── */}
+            {propSection === "details" && (
+            <div className="grid grid-cols-1 gap-4 items-start">
+
+            {/* Template + Color Scheme — moved below for Design; Details holds property facts */}
+            {/* Property details */}
+            <div className="card">
+              <h3 className="font-display text-[#287db8] text-base mb-5">Property Details</h3>
+              <div className="space-y-4">
+                {/* Auto-fill row */}
+                <div className="flex items-center gap-3 p-3 rounded-[10px]" style={{ background: "#EEF4FA", border: "1px solid #DAE6F4" }}>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-[13px]" style={{ color: "#1E5A8A" }}>Auto-fill from MLS or Redfin</p>
+                    <p className="text-[12px] mt-0.5" style={{ color: "#3C5A77" }}>Paste a listing URL or MLS # to pull beds, baths, sqft, price, and description.</p>
+                  </div>
+                  <div className="flex gap-2 flex-shrink-0">
+                    <input
+                      type="text"
+                      value={autofillSource}
+                      onChange={(e) => setAutofillSource(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && handleAutofill()}
+                      placeholder="URL or MLS #"
+                      className="input-field text-xs" style={{ width: 160 }} />
+                    <button onClick={handleAutofill} disabled={autofilling || !autofillSource.trim()}
+                      className="btn-primary text-xs px-3 py-1.5 disabled:opacity-50 flex-shrink-0">
+                      {autofilling ? "…" : "Auto-fill"}
+                    </button>
+                  </div>
+                </div>
+                {autofillMsg && (
+                  <p className={`text-xs -mt-2 ${autofillMsg.includes("coming soon") || autofillMsg.includes("manually") ? "text-amber-600" : "text-green-600"}`}>{autofillMsg}</p>
+                )}
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="label-field">Property Address</label>
+                    <input type="text" value={propSite.address || ""}
+                      onChange={(e) => setPropField("address", e.target.value)}
+                      className="input-field w-full" placeholder={booking?.fullAddress || booking?.address} />
+                  </div>
+                  <div>
+                    <label className="label-field">MLS Number</label>
+                    <input type="text" value={propSite.mlsNumber || ""}
+                      onChange={(e) => setPropField("mlsNumber", e.target.value)}
+                      className="input-field w-full" placeholder="e.g. 24123456" />
+                  </div>
+                </div>
+
+                {/* MLS Syndication toggle */}
+                <div className="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
+                  <div>
+                    <p className="text-sm font-medium text-[#0F172A]">MLS Syndication Links</p>
+                    <p className="text-xs text-gray-400">Show Zillow, Redfin, and Realtor.com links in the agent gallery. Disable for non-real-estate jobs.</p>
+                  </div>
+                  <button type="button"
+                    onClick={() => setPropField("mlsSyndication", !propSite.mlsSyndication)}
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${propSite.mlsSyndication ? "bg-[#287db8]" : "bg-gray-300"}`}>
+                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${propSite.mlsSyndication ? "translate-x-6" : "translate-x-1"}`} />
+                  </button>
+                </div>
+
+                {/* Direct listing URLs — shown when syndication enabled */}
+                {propSite.mlsSyndication && (
+                  <div className="space-y-3 border border-[#287db8]/15 rounded-xl p-4 bg-[#EEF5FC]/50">
+                    <p className="text-xs font-semibold text-[#287db8] uppercase tracking-wide">Direct Listing URLs</p>
+                    <p className="text-xs text-gray-400 -mt-1">Paste the direct link to this property on each portal. If left blank, a generic address search link is used.</p>
+                    {[
+                      { label: "Zillow URL", field: "zillowUrl", placeholder: "https://www.zillow.com/homedetails/..." },
+                      { label: "Redfin URL", field: "redfinUrl", placeholder: "https://www.redfin.com/..." },
+                      { label: "Realtor.com URL", field: "realtorUrl", placeholder: "https://www.realtor.com/realestateandhomes-detail/..." },
+                    ].map(({ label, field, placeholder }) => (
+                      <div key={field}>
+                        <label className="label-field">{label}</label>
+                        <input type="url" value={propSite[field] || ""}
+                          onChange={(e) => setPropField(field, e.target.value)}
+                          className="input-field w-full" placeholder={placeholder} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="label-field !mb-0">Listing Price</label>
+                      <VisToggle hidden={propSite.hidden_price} labelFor="price" onClick={() => setPropField("hidden_price", !propSite.hidden_price)} />
+                    </div>
+                    <input type="text" value={propSite.price || ""}
+                      onChange={(e) => setPropField("price", e.target.value)}
+                      className={`input-field w-full${propSite.hidden_price ? " opacity-40" : ""}`} placeholder="$450,000" />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="label-field !mb-0">Property Type</label>
+                      <VisToggle hidden={propSite.hidden_type} labelFor="property type" onClick={() => setPropField("hidden_type", !propSite.hidden_type)} />
+                    </div>
+                    <select value={propSite.type || ""} onChange={(e) => setPropField("type", e.target.value)}
+                      className={`input-field w-full${propSite.hidden_type ? " opacity-40" : ""}`}>
+                      <option value="">— Select —</option>
+                      <option value="Single Family">Single Family</option>
+                      <option value="Condo / Townhome">Condo / Townhome</option>
+                      <option value="Multi-Family">Multi-Family</option>
+                      <option value="Land">Land</option>
+                      <option value="Commercial">Commercial</option>
+                      <option value="Luxury Estate">Luxury Estate</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-3">
+                  {[
+                    { label: "Beds",          field: "beds",      placeholder: "4"    },
+                    { label: "Baths",         field: "baths",     placeholder: "2.5"  },
+                    { label: "Sq Ft",         field: "sqft",      placeholder: "2,200"},
+                    { label: "Lot Acres",     field: "lotAcres",  placeholder: "0.25" },
+                    { label: "Parking Spots", field: "parking",   placeholder: "2"    },
+                    { label: "Year Built",    field: "yearBuilt", placeholder: "2005" },
+                  ].map(({ label, field, placeholder }) => (
+                    <div key={field}>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="label-field !mb-0">{label}</label>
+                        <VisToggle hidden={propSite[`hidden_${field}`]} labelFor={label.toLowerCase()} onClick={() => setPropField(`hidden_${field}`, !propSite[`hidden_${field}`])} />
+                      </div>
+                      <input type="text" value={propSite[field] || ""}
+                        onChange={(e) => setPropField(field, e.target.value)}
+                        className={`input-field w-full${propSite[`hidden_${field}`] ? " opacity-40" : ""}`}
+                        placeholder={placeholder} />
+                    </div>
+                  ))}
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="label-field !mb-0">Property Description</label>
+                    <VisToggle hidden={propSite.hidden_description} labelFor="description" onClick={() => setPropField("hidden_description", !propSite.hidden_description)} />
+                  </div>
+                  <textarea
+                    value={propSite.description || ""}
+                    onChange={(e) => setPropField("description", e.target.value)}
+                    rows={5}
+                    placeholder="Describe the property — highlights, neighborhood, recent upgrades…"
+                    className={`input-field w-full resize-y${propSite.hidden_description ? " opacity-40" : ""}`}
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="label-field !mb-0">Features (one per line)</label>
+                    <VisToggle hidden={propSite.hidden_features} labelFor="features" onClick={() => setPropField("hidden_features", !propSite.hidden_features)} />
+                  </div>
+                  <textarea
+                    value={(propSite.features || []).join("\n")}
+                    onChange={(e) => setPropField("features", e.target.value.split("\n"))}
+                    rows={4}
+                    placeholder={"Hardwood floors\nGranite countertops\nAttached 2-car garage"}
+                    className={`input-field w-full resize-y text-sm${propSite.hidden_features ? " opacity-40" : ""}`}
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="label-field !mb-0">Video Tour URL (YouTube / Vimeo)</label>
+                    <VisToggle hidden={propSite.hidden_videoUrl} labelFor="video tour URL" onClick={() => setPropField("hidden_videoUrl", !propSite.hidden_videoUrl)} />
+                  </div>
+                  <input type="url" value={propSite.videoUrl || ""}
+                    onChange={(e) => setPropField("videoUrl", e.target.value)}
+                    className={`input-field w-full${propSite.hidden_videoUrl ? " opacity-40" : ""}`} placeholder="https://youtube.com/watch?v=..." />
+                </div>
+              </div>
+            </div>
+            </div>
+            )}
+
+            {/* ── DESIGN & SETTINGS ───────────────────────────────────── */}
+            {propSection === "design" && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
 
             {/* Template + Color Scheme */}
@@ -3628,185 +3985,11 @@ if (loading) return (
               </div>
             </div>
 
-            {/* Property details */}
-            <div className="card">
-              <h3 className="font-display text-[#287db8] text-base mb-5">Property Details</h3>
-              <div className="space-y-4">
-                {/* Auto-fill row */}
-                <div className="flex items-center gap-3 p-3 rounded-[10px]" style={{ background: "#EEF4FA", border: "1px solid #DAE6F4" }}>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-bold text-[13px]" style={{ color: "#1E5A8A" }}>Auto-fill from MLS or Redfin</p>
-                    <p className="text-[11px] mt-0.5" style={{ color: "#5478a0" }}>Paste a listing URL or MLS # to pull beds, baths, sqft, price, and description.</p>
-                  </div>
-                  <div className="flex gap-2 flex-shrink-0">
-                    <input
-                      type="text"
-                      value={autofillSource}
-                      onChange={(e) => setAutofillSource(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && handleAutofill()}
-                      placeholder="URL or MLS #"
-                      className="input-field text-xs" style={{ width: 160 }} />
-                    <button onClick={handleAutofill} disabled={autofilling || !autofillSource.trim()}
-                      className="btn-primary text-xs px-3 py-1.5 disabled:opacity-50 flex-shrink-0">
-                      {autofilling ? "…" : "Auto-fill"}
-                    </button>
-                  </div>
-                </div>
-                {autofillMsg && (
-                  <p className={`text-xs -mt-2 ${autofillMsg.includes("coming soon") || autofillMsg.includes("manually") ? "text-amber-600" : "text-green-600"}`}>{autofillMsg}</p>
-                )}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="label-field">Property Address</label>
-                    <input type="text" value={propSite.address || ""}
-                      onChange={(e) => setPropField("address", e.target.value)}
-                      className="input-field w-full" placeholder={booking?.fullAddress || booking?.address} />
-                  </div>
-                  <div>
-                    <label className="label-field">MLS Number</label>
-                    <input type="text" value={propSite.mlsNumber || ""}
-                      onChange={(e) => setPropField("mlsNumber", e.target.value)}
-                      className="input-field w-full" placeholder="e.g. 24123456" />
-                  </div>
-                </div>
-
-                {/* MLS Syndication toggle */}
-                <div className="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
-                  <div>
-                    <p className="text-sm font-medium text-[#0F172A]">MLS Syndication Links</p>
-                    <p className="text-xs text-gray-400">Show Zillow, Redfin, and Realtor.com links in the agent gallery. Disable for non-real-estate jobs.</p>
-                  </div>
-                  <button type="button"
-                    onClick={() => setPropField("mlsSyndication", !propSite.mlsSyndication)}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${propSite.mlsSyndication ? "bg-[#287db8]" : "bg-gray-300"}`}>
-                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${propSite.mlsSyndication ? "translate-x-6" : "translate-x-1"}`} />
-                  </button>
-                </div>
-
-                {/* Direct listing URLs — shown when syndication enabled */}
-                {propSite.mlsSyndication && (
-                  <div className="space-y-3 border border-[#287db8]/15 rounded-xl p-4 bg-[#EEF5FC]/50">
-                    <p className="text-xs font-semibold text-[#287db8] uppercase tracking-wide">Direct Listing URLs</p>
-                    <p className="text-xs text-gray-400 -mt-1">Paste the direct link to this property on each portal. If left blank, a generic address search link is used.</p>
-                    {[
-                      { label: "Zillow URL", field: "zillowUrl", placeholder: "https://www.zillow.com/homedetails/..." },
-                      { label: "Redfin URL", field: "redfinUrl", placeholder: "https://www.redfin.com/..." },
-                      { label: "Realtor.com URL", field: "realtorUrl", placeholder: "https://www.realtor.com/realestateandhomes-detail/..." },
-                    ].map(({ label, field, placeholder }) => (
-                      <div key={field}>
-                        <label className="label-field">{label}</label>
-                        <input type="url" value={propSite[field] || ""}
-                          onChange={(e) => setPropField(field, e.target.value)}
-                          className="input-field w-full" placeholder={placeholder} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="label-field !mb-0">Listing Price</label>
-                      <button type="button" onClick={() => setPropField("hidden_price", !propSite.hidden_price)}
-                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_price ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
-                        {propSite.hidden_price ? "Hidden" : "Shown"}
-                      </button>
-                    </div>
-                    <input type="text" value={propSite.price || ""}
-                      onChange={(e) => setPropField("price", e.target.value)}
-                      className={`input-field w-full${propSite.hidden_price ? " opacity-40" : ""}`} placeholder="$450,000" />
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="label-field !mb-0">Property Type</label>
-                      <button type="button" onClick={() => setPropField("hidden_type", !propSite.hidden_type)}
-                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_type ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
-                        {propSite.hidden_type ? "Hidden" : "Shown"}
-                      </button>
-                    </div>
-                    <select value={propSite.type || ""} onChange={(e) => setPropField("type", e.target.value)}
-                      className={`input-field w-full${propSite.hidden_type ? " opacity-40" : ""}`}>
-                      <option value="">— Select —</option>
-                      <option value="Single Family">Single Family</option>
-                      <option value="Condo / Townhome">Condo / Townhome</option>
-                      <option value="Multi-Family">Multi-Family</option>
-                      <option value="Land">Land</option>
-                      <option value="Commercial">Commercial</option>
-                      <option value="Luxury Estate">Luxury Estate</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-3 gap-3">
-                  {[
-                    { label: "Beds",          field: "beds",      placeholder: "4"    },
-                    { label: "Baths",         field: "baths",     placeholder: "2.5"  },
-                    { label: "Sq Ft",         field: "sqft",      placeholder: "2,200"},
-                    { label: "Lot Acres",     field: "lotAcres",  placeholder: "0.25" },
-                    { label: "Parking Spots", field: "parking",   placeholder: "2"    },
-                    { label: "Year Built",    field: "yearBuilt", placeholder: "2005" },
-                  ].map(({ label, field, placeholder }) => (
-                    <div key={field}>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="label-field !mb-0">{label}</label>
-                        <button type="button" onClick={() => setPropField(`hidden_${field}`, !propSite[`hidden_${field}`])}
-                          className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite[`hidden_${field}`] ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
-                          {propSite[`hidden_${field}`] ? "Hidden" : "Shown"}
-                        </button>
-                      </div>
-                      <input type="text" value={propSite[field] || ""}
-                        onChange={(e) => setPropField(field, e.target.value)}
-                        className={`input-field w-full${propSite[`hidden_${field}`] ? " opacity-40" : ""}`}
-                        placeholder={placeholder} />
-                    </div>
-                  ))}
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="label-field !mb-0">Property Description</label>
-                    <button type="button" onClick={() => setPropField("hidden_description", !propSite.hidden_description)}
-                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_description ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
-                      {propSite.hidden_description ? "Hidden" : "Shown"}
-                    </button>
-                  </div>
-                  <textarea
-                    value={propSite.description || ""}
-                    onChange={(e) => setPropField("description", e.target.value)}
-                    rows={5}
-                    placeholder="Describe the property — highlights, neighborhood, recent upgrades…"
-                    className={`input-field w-full resize-y${propSite.hidden_description ? " opacity-40" : ""}`}
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="label-field !mb-0">Features (one per line)</label>
-                    <button type="button" onClick={() => setPropField("hidden_features", !propSite.hidden_features)}
-                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_features ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
-                      {propSite.hidden_features ? "Hidden" : "Shown"}
-                    </button>
-                  </div>
-                  <textarea
-                    value={(propSite.features || []).join("\n")}
-                    onChange={(e) => setPropField("features", e.target.value.split("\n"))}
-                    rows={4}
-                    placeholder={"Hardwood floors\nGranite countertops\nAttached 2-car garage"}
-                    className={`input-field w-full resize-y text-sm${propSite.hidden_features ? " opacity-40" : ""}`}
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="label-field !mb-0">Video Tour URL (YouTube / Vimeo)</label>
-                    <button type="button" onClick={() => setPropField("hidden_videoUrl", !propSite.hidden_videoUrl)}
-                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${propSite.hidden_videoUrl ? "text-gray-400 bg-gray-100" : "text-[#287db8] bg-[#287db8]/8"}`}>
-                      {propSite.hidden_videoUrl ? "Hidden" : "Shown"}
-                    </button>
-                  </div>
-                  <input type="url" value={propSite.videoUrl || ""}
-                    onChange={(e) => setPropField("videoUrl", e.target.value)}
-                    className={`input-field w-full${propSite.hidden_videoUrl ? " opacity-40" : ""}`} placeholder="https://youtube.com/watch?v=..." />
-                </div>
-              </div>
             </div>
+            )}
 
-            {/* Agent info — up to 4 listing agents */}
+            {/* ── AGENTS — up to 4 listing agents ─────────────────────── */}
+            {propSection === "agents" && (
             <div className="card">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-display text-[#287db8] text-base">Listing Agents</h3>
@@ -3955,11 +4138,12 @@ if (loading) return (
               ))}
               </>)}
             </div>
+            )}
 
-            </div>{/* end 2-col grid */}
-
-            {/* Buy a Custom Domain (self-serve, auto-connected) */}
+            {/* ── CUSTOM DOMAIN (self-serve, auto-connected) ──────────── */}
+            {propSection === "domain" && (
             <ListingDomainPanel listingId={id} tenantSlug={tenantSlug} />
+            )}
 
             <div className="flex items-center gap-4">
               <button onClick={savePropSite} disabled={savingPropSite} className="btn-primary px-8 py-3">
@@ -3981,17 +4165,26 @@ if (loading) return (
 
         {/* ── MARKETING TAB ─────────────────────────────────────────────────── */}
         {tab === "marketing" && (
-          <div className="max-w-3xl space-y-6">
+          <div className="mkt-v2 w-full min-w-0 space-y-4">
+            <style dangerouslySetInnerHTML={{ __html: `
+.mkt-v2 .mk-promo{display:flex;flex-wrap:wrap;gap:16px;align-items:stretch}
+.mkt-v2 .mk-qr{flex:0 1 320px}
+.mkt-v2 .mk-broch{flex:1 1 380px;min-width:min(380px,100%)}
+.mkt-v2 .mk-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.mkt-v2 .mk-prevgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
+.mkt-v2 .mk-choose{max-height:52vh;overflow:auto;padding-right:4px}
+@media (max-width:560px){.mkt-v2 .mk-nums{grid-template-columns:1fr}}
+`}} />
 
-            {/* Listing URL */}
+            {/* Listing URL — the real published site link (copy to clipboard, open) */}
             {listingUrl && propSite.published && (
               <div className="card p-5">
                 <p className="text-xs uppercase tracking-wide text-gray-400 mb-3">Listing URL</p>
-                <div className="flex gap-2 items-center">
+                <div className="flex gap-2 items-center flex-wrap">
                   <input readOnly value={listingUrl}
-                    className="flex-1 input-field text-sm bg-gray-50 text-gray-600" />
+                    className="flex-1 min-w-[220px] input-field text-sm bg-gray-50 text-gray-600" />
                   <button
-                    onClick={() => { navigator.clipboard.writeText(listingUrl); }}
+                    onClick={() => { navigator.clipboard.writeText(listingUrl); toast("Link copied."); }}
                     className="px-4 py-2 text-sm font-medium rounded-xl bg-[#287db8] text-white hover:bg-[#287db8]/90 transition-colors flex-shrink-0">
                     Copy
                   </button>
@@ -4000,13 +4193,10 @@ if (loading) return (
                     ↗ Open
                   </a>
                 </div>
-                {!propSite.published && (
-                  <p className="text-xs text-amber-600 mt-2">Publish the property website first to get a shareable URL.</p>
-                )}
               </div>
             )}
 
-            {/* Analytics */}
+            {/* Analytics — full width, real refresh, unavailable vs zero states */}
             <div className="card p-5">
               <div className="flex items-center justify-between mb-4">
                 <p className="text-xs uppercase tracking-wide text-gray-400">Listing Analytics</p>
@@ -4019,46 +4209,52 @@ if (loading) return (
                 <div className="flex justify-center py-6">
                   <div className="w-5 h-5 border-2 border-gray-200 border-t-gray-500 rounded-full animate-spin" />
                 </div>
-              ) : (
-                <div className="grid grid-cols-3 gap-4 mb-4">
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-3xl font-bold text-[#287db8]">{analytics?.views ?? "—"}</p>
-                    <p className="text-xs text-gray-500 mt-1">Page Views</p>
-                  </div>
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-3xl font-bold text-[#287db8]">{analytics?.inquiries?.length ?? "—"}</p>
-                    <p className="text-xs text-gray-500 mt-1">Inquiries</p>
-                  </div>
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-3xl font-bold text-[#287db8]">
-                      {analytics?.views && analytics?.inquiries?.length
-                        ? `${((analytics.inquiries.length / analytics.views) * 100).toFixed(1)}%`
-                        : "—"}
-                    </p>
-                    <p className="text-xs text-gray-500 mt-1">Conversion</p>
-                  </div>
-                </div>
-              )}
-              {analytics?.lastViewedAt && (
-                <p className="text-xs text-gray-400">
-                  Last viewed: {new Date(analytics.lastViewedAt).toLocaleString()}
-                </p>
-              )}
+              ) : (() => {
+                // "Unavailable" (dash) when analytics have not loaded / the site
+                // isn't published yet; a real "0" once loaded so a zero reads as
+                // genuinely zero, not missing.
+                const has = !!analytics;
+                const views = has ? (analytics.views ?? 0) : null;
+                const inq   = has ? (analytics.inquiries?.length ?? 0) : null;
+                const conv  = has ? (views > 0 ? `${((inq / views) * 100).toFixed(1)}%` : "0%") : null;
+                const cell = (v) => (v === null ? "—" : v);
+                return (
+                  <>
+                    <div className="mk-nums mb-3">
+                      {[["Page Views", cell(views)], ["Inquiries", cell(inq)], ["Conversion", cell(conv)]].map(([label, val]) => (
+                        <div key={label} className="text-center p-4 bg-gray-50 rounded-lg">
+                          <p className="text-3xl font-bold text-[#287db8] tabular-nums">{val}</p>
+                          <p className="text-xs text-gray-500 mt-1">{label}</p>
+                        </div>
+                      ))}
+                    </div>
+                    {!has && (
+                      <p className="text-xs text-gray-400">{propSite.published ? "Analytics not available yet — refresh to load." : "Publish the property website to start collecting analytics."}</p>
+                    )}
+                    {has && views === 0 && (
+                      <p className="text-xs text-gray-400">No views yet. Share the listing URL to start tracking traffic.</p>
+                    )}
+                    {analytics?.lastViewedAt && (
+                      <p className="text-xs text-gray-400">Last viewed: {new Date(analytics.lastViewedAt).toLocaleString()}</p>
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
-            {/* QR Code + Brochure row */}
-            <div className="grid sm:grid-cols-2 gap-4">
-              {/* QR Code */}
+            {/* QR Code + Brochure — each sizes to its own content */}
+            <div className="mk-promo">
+              {/* QR Code — authorized destination (the published listing URL) + high-res export */}
               {listingUrl && (
-                <div className="card p-5">
+                <div className="card p-5 mk-qr">
                   <p className="text-xs uppercase tracking-wide text-gray-400 mb-4">QR Code</p>
                   <div className="flex items-start gap-4">
                     <img
                       src={`https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(listingUrl)}&size=120x120&margin=4`}
-                      alt="QR Code"
-                      className="w-24 h-24 border border-gray-100 rounded-lg"
+                      alt="QR code for the listing URL"
+                      className="w-24 h-24 border border-gray-100 rounded-lg flex-shrink-0"
                     />
-                    <div className="flex-1 space-y-2">
+                    <div className="flex-1 space-y-2 min-w-0">
                       <p className="text-sm text-gray-600 leading-snug">Perfect for yard signs, flyers, and business cards.</p>
                       <a
                         href={`https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(listingUrl)}&size=600x600&margin=10`}
@@ -4073,8 +4269,8 @@ if (loading) return (
                 </div>
               )}
 
-              {/* Brochure */}
-              <div className="card p-5">
+              {/* Brochure — real brochure link + inline cover+4 preview + modal picker */}
+              <div className="card p-5 mk-broch">
                 <p className="text-xs uppercase tracking-wide text-gray-400 mb-4">Print Brochure</p>
                 <p className="text-sm text-gray-600 mb-4 leading-snug">One-page property brochure with photos, stats, agent info, and QR code. Ready to print or save as PDF.</p>
                 {tenantSlug ? (
@@ -4092,32 +4288,45 @@ if (loading) return (
                   <p className="text-xs text-gray-400">Save the property website first to generate a brochure.</p>
                 )}
 
-                {tenantSlug && images.length > 0 && (
-                  <div className="mt-5 pt-5 border-t border-gray-100">
-                    <p className="text-xs uppercase tracking-wide text-gray-400 mb-1">Brochure Photos</p>
-                    <p className="text-xs text-gray-500 mb-3 leading-snug">
-                      Pick the photos for this brochure and the order they appear. The first is the large cover; the next four fill the grid.
-                    </p>
-                    <BrochureImagePicker
-                      photos={images.filter((m) => !m.hidden).map((m) => ({ key: m.key, url: m.url }))}
-                      selectedKeys={propSite.brochureImageKeys || []}
-                      onChange={(keys) => setPropField("brochureImageKeys", keys)}
-                    />
-                    <div className="mt-4 flex items-center gap-3">
-                      <button
-                        onClick={saveBrochurePhotos}
-                        disabled={savingBrochure}
-                        className="text-xs font-semibold px-4 py-2 rounded-lg bg-[#287db8] text-white hover:bg-[#287db8]/90 transition-colors disabled:opacity-50">
-                        {savingBrochure ? "Saving…" : "Save brochure photos"}
-                      </button>
+                {tenantSlug && images.length > 0 && (() => {
+                  const usablePhotos = images.filter((m) => !m.hidden).map((m) => ({ key: m.key, url: m.url, name: m.fileName || m.name || "" }));
+                  const selKeys = propSite.brochureImageKeys || [];
+                  const chosen = selKeys.map((k) => usablePhotos.find((p) => p.key === k)).filter(Boolean);
+                  // Inline: only the cover + up to four chosen photos. With no
+                  // explicit selection the brochure falls back to the first
+                  // gallery photos, so preview those as the default order.
+                  const effective = (chosen.length ? chosen : usablePhotos).slice(0, 5);
+                  return (
+                    <div className="mt-5 pt-5 border-t border-gray-100">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <p className="text-xs uppercase tracking-wide text-gray-400">Brochure Photos</p>
+                        <button
+                          onClick={() => { setBrochureDraft(selKeys); setBrochurePage(0); setBrochureMsg({ text: "", type: "" }); setBrochurePickerOpen(true); }}
+                          className="text-xs font-medium text-[#287db8] hover:underline flex-shrink-0">
+                          {chosen.length ? "Edit photos & order" : "Choose photos"}
+                        </button>
+                      </div>
+                      <p className="text-xs text-gray-500 mb-3 leading-snug">
+                        {chosen.length
+                          ? `${chosen.length} photo${chosen.length === 1 ? "" : "s"} chosen — first is the cover, next four fill the grid.`
+                          : "Using the first gallery photos automatically. Choose to hand-pick and order them."}
+                      </p>
+                      <div className="mk-prevgrid">
+                        {effective.map((p, i) => (
+                          <div key={p.key} className="relative aspect-[4/3] rounded-lg overflow-hidden bg-gray-100 border border-gray-100">
+                            <img src={p.url} alt={p.name} loading="lazy" className="w-full h-full object-cover" />
+                            {i === 0 && (
+                              <span className="absolute bottom-0 inset-x-0 bg-[#287db8] text-white text-[10px] font-bold tracking-wide text-center py-0.5">★ COVER</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                       {brochureMsg.text && (
-                        <span className={`text-xs ${brochureMsg.type === "success" ? "text-emerald-600" : "text-red-500"}`}>
-                          {brochureMsg.text}
-                        </span>
+                        <p className={`text-xs mt-2 ${brochureMsg.type === "success" ? "text-emerald-600" : "text-red-500"}`}>{brochureMsg.text}</p>
                       )}
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
             </div>
 
@@ -4152,31 +4361,201 @@ if (loading) return (
                 No inquiries yet. Share the listing URL to start getting leads.
               </div>
             )}
+
+            {/* Brochure photo picker — bounded, scrollable, paginated; ordered
+                selection with keyboard ordering, cover designation, cancel/save,
+                and the existing default order via "Reset to default". */}
+            {brochurePickerOpen && (() => {
+              const usablePhotos = images.filter((m) => !m.hidden).map((m) => ({ key: m.key, url: m.url, name: m.fileName || m.name || "" }));
+              const PAGE = 24;
+              const pageCount = Math.max(1, Math.ceil(usablePhotos.length / PAGE));
+              const page = Math.min(brochurePage, pageCount - 1);
+              const pageItems = usablePhotos.slice(page * PAGE, page * PAGE + PAGE);
+              const moveDraft = (idx, dir) => {
+                setBrochureDraft((arr) => {
+                  const next = [...arr];
+                  const j = idx + dir;
+                  if (j < 0 || j >= next.length) return next;
+                  [next[idx], next[j]] = [next[j], next[idx]];
+                  return next;
+                });
+              };
+              const selected = brochureDraft.map((k) => usablePhotos.find((p) => p.key === k)).filter(Boolean);
+              return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
+                  role="dialog" aria-modal="true" aria-label="Choose brochure photos"
+                  onClick={() => { if (!savingBrochure) setBrochurePickerOpen(false); }}>
+                  <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[88vh] flex flex-col"
+                    onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-shrink-0">
+                      <div>
+                        <h3 className="text-base font-semibold text-[#0F172A]">Brochure photos</h3>
+                        <p className="text-xs text-gray-500 mt-0.5">First photo is the cover; the next four fill the grid.</p>
+                      </div>
+                      <button onClick={() => { if (!savingBrochure) setBrochurePickerOpen(false); }}
+                        aria-label="Close" className="text-gray-400 hover:text-gray-600 p-1">
+                        <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                      </button>
+                    </div>
+
+                    <div className="overflow-y-auto px-5 py-4 flex-1 min-h-0">
+                      {/* Ordered selection with keyboard ordering */}
+                      {selected.length > 0 && (
+                        <div className="mb-4">
+                          <p className="text-xs uppercase tracking-wide text-gray-400 mb-2">Selected order ({selected.length})</p>
+                          <ol className="flex flex-wrap gap-2">
+                            {selected.map((p, i) => (
+                              <li key={p.key}
+                                tabIndex={0}
+                                onKeyDown={(e) => {
+                                  if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); moveDraft(i, -1); }
+                                  else if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); moveDraft(i, 1); }
+                                  else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); setBrochureDraft((arr) => arr.filter((k) => k !== p.key)); }
+                                }}
+                                className="relative w-20 group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#287db8] rounded-lg"
+                                aria-label={`Position ${i + 1}${i === 0 ? ", cover" : ""}. Arrow keys to reorder, Delete to remove.`}>
+                                <div className="aspect-[4/3] rounded-lg overflow-hidden bg-gray-100 border border-gray-200">
+                                  <img src={p.url} alt={p.name} loading="lazy" className="w-full h-full object-cover" />
+                                </div>
+                                <span className={`absolute top-1 left-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold ${i === 0 ? "bg-[#287db8] text-white" : "bg-black/60 text-white"}`}>{i === 0 ? "★" : i + 1}</span>
+                                <div className="mt-1 flex items-center justify-center gap-1">
+                                  <button type="button" onClick={() => moveDraft(i, -1)} disabled={i === 0} aria-label="Move earlier"
+                                    className="text-gray-400 hover:text-[#287db8] disabled:opacity-30 text-xs leading-none p-0.5">◀</button>
+                                  <button type="button" onClick={() => setBrochureDraft((arr) => arr.filter((k) => k !== p.key))} aria-label="Remove"
+                                    className="text-gray-400 hover:text-red-500 text-xs leading-none p-0.5">✕</button>
+                                  <button type="button" onClick={() => moveDraft(i, 1)} disabled={i === selected.length - 1} aria-label="Move later"
+                                    className="text-gray-400 hover:text-[#287db8] disabled:opacity-30 text-xs leading-none p-0.5">▶</button>
+                                </div>
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
+
+                      {/* Paginated photo grid — click to add/remove */}
+                      <p className="text-xs uppercase tracking-wide text-gray-400 mb-2">All photos ({usablePhotos.length})</p>
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                        {pageItems.map((p) => {
+                          const idx = brochureDraft.indexOf(p.key);
+                          const chosen = idx !== -1;
+                          return (
+                            <button key={p.key} type="button"
+                              onClick={() => setBrochureDraft((arr) => chosen ? arr.filter((k) => k !== p.key) : [...arr, p.key])}
+                              aria-pressed={chosen}
+                              className={`relative aspect-[4/3] rounded-lg overflow-hidden border-2 transition-colors ${chosen ? "border-[#287db8]" : "border-transparent hover:border-gray-300"}`}>
+                              <img src={p.url} alt={p.name} loading="lazy" className="w-full h-full object-cover" />
+                              {chosen && (
+                                <span className={`absolute top-1 left-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold ${idx === 0 ? "bg-[#287db8] text-white" : "bg-black/60 text-white"}`}>{idx === 0 ? "★" : idx + 1}</span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {pageCount > 1 && (
+                        <div className="flex items-center justify-center gap-3 mt-4 text-sm">
+                          <button type="button" disabled={page === 0} onClick={() => setBrochurePage(page - 1)}
+                            className="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40">Prev</button>
+                          <span className="text-xs text-gray-500">Page {page + 1} of {pageCount}</span>
+                          <button type="button" disabled={page >= pageCount - 1} onClick={() => setBrochurePage(page + 1)}
+                            className="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40">Next</button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 px-5 py-4 border-t border-gray-100 flex-shrink-0">
+                      <button type="button" onClick={() => setBrochureDraft([])}
+                        disabled={savingBrochure || brochureDraft.length === 0}
+                        className="text-xs font-medium text-gray-500 hover:text-gray-700 disabled:opacity-40">Reset to default</button>
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => { if (!savingBrochure) setBrochurePickerOpen(false); }}
+                          disabled={savingBrochure}
+                          className="px-4 py-2 text-sm font-medium rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-50">Cancel</button>
+                        <button type="button"
+                          onClick={async () => { const ok = await saveBrochurePhotos(brochureDraft); if (ok !== false) setBrochurePickerOpen(false); }}
+                          disabled={savingBrochure}
+                          className="px-4 py-2 text-sm font-semibold rounded-xl bg-[#287db8] text-white hover:bg-[#287db8]/90 disabled:opacity-50">
+                          {savingBrochure ? "Saving…" : "Save"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
 
         {/* ── ACTIVITY TAB ─────────────────────────────────────────────────── */}
         {tab === "activity" && (
-          <div className="max-w-2xl space-y-4">
+          <div className="act-v2 w-full min-w-0">
+            <style dangerouslySetInnerHTML={{ __html: `
+.act-v2 .av-row{display:grid;grid-template-columns:150px 1fr 120px 110px;gap:14px;align-items:start;padding:13px 4px;border-top:1px solid #eef1f4}
+.act-v2 .av-row:first-of-type{border-top:0}
+.act-v2 .av-when{font-size:12px;color:#64748b;font-variant-numeric:tabular-nums;white-space:nowrap}
+.act-v2 .av-cat{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap;justify-self:start}
+.act-v2 .av-actions{justify-self:end}
+@media (max-width:720px){
+  .act-v2 .av-row{grid-template-columns:1fr auto;gap:6px 12px}
+  .act-v2 .av-when{grid-row:1;grid-column:1}
+  .act-v2 .av-cat{grid-row:1;grid-column:2;justify-self:end}
+  .act-v2 .av-body{grid-row:2;grid-column:1 / -1}
+  .act-v2 .av-actions{grid-row:3;grid-column:1 / -1;justify-self:start}
+}
+`}} />
+            {(() => {
+              const catOf = (t) =>
+                ["payment","refund","payment_failed","manual","invoice_sent","reminder_sent","deposit_link"].includes(t) ? "payments"
+                : ["gallery_delivered","delivered","view","download","download_zip","download_video"].includes(t) ? "gallery"
+                : String(t || "").includes("revision") ? "revisions"
+                : "other";
+              const catMeta = {
+                payments:  { label: "Payments",  cls: "text-emerald-700 bg-emerald-50" },
+                gallery:   { label: "Gallery",   cls: "text-indigo-600 bg-indigo-50" },
+                revisions: { label: "Revisions", cls: "text-violet-700 bg-violet-50" },
+                other:     { label: "Other",     cls: "text-gray-500 bg-gray-100" },
+              };
+              // Revenue gating first: hide money entries from members without
+              // "View Revenue & Pricing" (exactly as before), then filter by
+              // the chosen category, then paginate.
+              const visible = activityLog.filter((ev) => canViewRevenue || !["payment","refund","payment_failed","manual","invoice_sent","reminder_sent","deposit_link"].includes(ev.type));
+              const counts = { all: visible.length, payments: 0, gallery: 0, revisions: 0, other: 0 };
+              visible.forEach((ev) => { counts[catOf(ev.type)]++; });
+              const cats = canViewRevenue
+                ? [["all","All"],["payments","Payments"],["gallery","Gallery"],["revisions","Revisions"],["other","Other"]]
+                : [["all","All"],["gallery","Gallery"],["revisions","Revisions"],["other","Other"]];
+              const matched = visible.filter((ev) => actCat === "all" || catOf(ev.type) === actCat);
+              const shown = matched.slice(0, actLimit);
+              return (
             <div className="card p-5">
-              <div className="flex items-center justify-between mb-4">
-                <p className="text-xs uppercase tracking-wide text-gray-400">Listing Activity</p>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div className="flex flex-wrap gap-1.5">
+                  {cats.map(([val, label]) => (
+                    <button key={val} onClick={() => { setActCat(val); setActLimit(25); }}
+                      aria-pressed={actCat === val}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                        actCat === val ? "bg-[#287db8] text-white" : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                      }`}>
+                      {label}
+                      <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold ${
+                        actCat === val ? "bg-white/25 text-white" : "bg-white text-gray-500"
+                      }`}>{counts[val] ?? 0}</span>
+                    </button>
+                  ))}
+                </div>
                 <button onClick={() => loadActivity()}
-                  className="text-xs text-[#287db8] hover:underline">Refresh</button>
+                  className="text-xs text-[#287db8] hover:underline flex-shrink-0">Refresh</button>
               </div>
 
               {activityLoading ? (
                 <div className="flex justify-center py-8">
                   <div className="w-4 h-4 border-2 border-[#287db8]/30 border-t-[#287db8] rounded-full animate-spin" />
                 </div>
-              ) : activityLog.length === 0 ? (
-                <p className="text-sm text-gray-400 text-center py-6">No activity yet. Emails, links, deliveries, payments, and gallery views will appear here.</p>
+              ) : matched.length === 0 ? (
+                <p className="text-sm text-gray-400 text-center py-6">{activityLog.length === 0 ? "No activity yet. Emails, links, deliveries, payments, and gallery views will appear here." : "No activity in this category."}</p>
               ) : (
-                <div className="space-y-0 divide-y divide-gray-50">
-                  {activityLog
-                    // Hide money entries (payments, refunds, invoices, reminders,
-                    // deposit links) from members without "View Revenue & Pricing".
-                    .filter((ev) => canViewRevenue || !["payment","refund","payment_failed","manual","invoice_sent","reminder_sent","deposit_link"].includes(ev.type))
+                <div className="space-y-0">
+                  {shown
                     .map((ev) => {
                     const icons = {
                       invoice_sent:     { icon: "🧾", label: "Invoice emailed",      color: "text-amber-700 bg-amber-50" },
@@ -4213,65 +4592,98 @@ if (loading) return (
                     const when = rawWhen && !isNaN(whenDate?.getTime())
                       ? whenDate.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
                       : null;
+                    const cat = catMeta[catOf(ev.type)];
                     return (
-                      <div key={ev.id || `${ev.type}-${when}`} className="flex items-start gap-3 py-3">
-                        <span className={`mt-0.5 w-6 h-6 rounded-full flex items-center justify-center text-xs flex-shrink-0 ${meta.color}`}>
-                          {meta.icon}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          {/* break-words (not truncate) so long names/emails/refs wrap on mobile instead of clipping */}
-                          <p className="text-sm font-medium text-[#0F172A] break-words">{scrubMoney(ev.title || meta.label)}</p>
-                          {who && <p className="text-xs text-gray-500 break-words">{ev.viewerName ? `${ev.viewerName} · ` : ""}{who}{ev.channel ? ` · ${ev.channel}` : ""}</p>}
-                          {/* Which team member performed the action (deliveries, sends). */}
-                          {ev.actorName && (
-                            <p className="text-xs text-gray-500 break-words">
-                              by {ev.actorName}{ev.actorRole ? ` · ${ev.actorRole}` : ""}
-                            </p>
-                          )}
-                          {ev.fileName && <p className="text-xs text-gray-500 break-words">{ev.fileName}</p>}
-                          {ev.message && (
-                            <details className="mt-1">
-                              <summary className="text-xs text-[#287db8] cursor-pointer select-none">View details</summary>
-                              <pre className="text-xs text-gray-600 whitespace-pre-wrap break-words mt-1 bg-gray-50 rounded-lg p-2 border border-gray-100 overflow-x-auto">{scrubMoney(ev.message)}</pre>
-                            </details>
-                          )}
+                      <div key={ev.id || `${ev.type}-${when}`} className="av-row">
+                        <p className="av-when">{when || "—"}</p>
+                        <div className="av-body min-w-0 flex items-start gap-3">
+                          <span className={`mt-0.5 w-6 h-6 rounded-full flex items-center justify-center text-xs flex-shrink-0 ${meta.color}`}>
+                            {meta.icon}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            {/* break-words (not truncate) so long names/emails/refs wrap instead of clipping */}
+                            <p className="text-sm font-medium text-[#0F172A] break-words">{scrubMoney(ev.title || meta.label)}</p>
+                            {who && <p className="text-xs text-gray-500 break-words">{ev.viewerName ? `${ev.viewerName} · ` : ""}{who}{ev.channel ? ` · ${ev.channel}` : ""}</p>}
+                            {/* Which team member performed the action (deliveries, sends). */}
+                            {ev.actorName && (
+                              <p className="text-xs text-gray-500 break-words">
+                                by {ev.actorName}{ev.actorRole ? ` · ${ev.actorRole}` : ""}
+                              </p>
+                            )}
+                            {ev.fileName && <p className="text-xs text-gray-500 break-words">{ev.fileName}</p>}
+                            {ev.message && (
+                              <details className="mt-1">
+                                <summary className="text-xs text-[#287db8] cursor-pointer select-none">View details</summary>
+                                <pre className="text-xs text-gray-600 whitespace-pre-wrap break-words mt-1 bg-gray-50 rounded-lg p-2 border border-gray-100 overflow-x-auto">{scrubMoney(ev.message)}</pre>
+                              </details>
+                            )}
+                          </div>
+                        </div>
+                        <span className={`av-cat ${cat.cls}`}>{cat.label}</span>
+                        <div className="av-actions">
+                          {/* Copy link only for eligible rows that carry a real
+                              event-specific link; the token is copied to the
+                              clipboard and never rendered into the DOM. */}
                           {ev.link && (
                             <button onClick={() => { navigator.clipboard.writeText(ev.link); toast("Link copied."); }}
-                              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#287db8] hover:underline">
+                              className="inline-flex items-center gap-1 text-xs font-medium text-[#287db8] hover:underline">
                               <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
                               Copy link
                             </button>
                           )}
                         </div>
-                        <p className="text-xs text-gray-400 flex-shrink-0">
-                          {when || "—"}
-                        </p>
                       </div>
                     );
                   })}
+                  {matched.length > shown.length && (
+                    <div className="pt-4 text-center">
+                      <button onClick={() => setActLimit((n) => n + 25)}
+                        className="text-xs font-semibold px-4 py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
+                        Show more ({matched.length - shown.length} older)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
+              );
+            })()}
           </div>
         )}
         {/* ── REVISIONS TAB ────────────────────────────────────────────────── */}
         {tab === "revisions" && (
-          <div className="max-w-3xl">
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <p className="text-xs text-gray-400">Agent revision requests for this listing.</p>
-              </div>
-              <div className="flex gap-1">
-                {[["all","All"],["pending","Pending"],["acknowledged","In Progress"],["resolved","Resolved"]].map(([val, label]) => (
-                  <button key={val} onClick={() => { setRevFilter(val); setRevisions(null); loadRevisions(); }}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                      revFilter === val ? "bg-[#287db8] text-white" : "bg-gray-100 text-gray-500 hover:bg-gray-200"
-                    }`}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+          <div className="w-full min-w-0">
+            {(() => {
+              // Counts per status from the full set (loadRevisions returns all
+              // revisions; the active filter is applied client-side below), so
+              // every chip shows a live count regardless of which filter is on.
+              const all = Array.isArray(revisions) ? revisions : [];
+              const counts = {
+                all: all.length,
+                pending: all.filter((r) => r.status === "pending").length,
+                acknowledged: all.filter((r) => r.status === "acknowledged").length,
+                resolved: all.filter((r) => r.status === "resolved").length,
+              };
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                  <p className="text-xs text-gray-400">Agent revision requests for this listing.</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[["all","All"],["pending","Pending"],["acknowledged","In Progress"],["resolved","Resolved"]].map(([val, label]) => (
+                      <button key={val} onClick={() => setRevFilter(val)}
+                        aria-pressed={revFilter === val}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                          revFilter === val ? "bg-[#287db8] text-white" : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                        }`}>
+                        {label}
+                        <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold ${
+                          revFilter === val ? "bg-white/25 text-white" : "bg-white text-gray-500"
+                        }`}>{counts[val] ?? 0}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {revisionsLoading || revisions === null ? (
               <div className="flex items-center justify-center h-48">
@@ -4280,9 +4692,14 @@ if (loading) return (
             ) : (() => {
               const filtered = revisions.filter((r) => revFilter === "all" || r.status === revFilter);
               return filtered.length === 0 ? (
-                <div className="card p-10 text-center">
-                  <p className="text-sm font-medium text-gray-500">No revision requests</p>
-                  <p className="text-xs text-gray-400 mt-1">Agent revision requests for this listing will appear here.</p>
+                <div className="card px-5 py-6 flex items-center gap-3 text-left">
+                  <span className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0 text-gray-400">
+                    <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-gray-500">{revFilter === "all" ? "No revision requests" : `No ${revFilter === "acknowledged" ? "in-progress" : revFilter} requests`}</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Agent revision requests for this listing will appear here.</p>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-3">
