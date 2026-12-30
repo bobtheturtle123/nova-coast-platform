@@ -2264,41 +2264,38 @@ if (loading) return (
                       lat={booking.lat || undefined} lng={booking.lng || undefined} unit={tempUnit} />
                   </div>
                 )}
-                {/* Appointments — the primary shoot (Appt 1) plus any additional,
-                    numbered together so multi-appointment bookings read clearly. */}
-                <div className={(booking.additionalAppointments || []).length > 0 ? "pt-2.5 space-y-1.5" : ""}>
-                  {(booking.additionalAppointments || []).length > 0 && (
-                    <>
-                      <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Appointments</p>
-                      <div className="flex items-center justify-between py-1">
-                        <span className="text-[12px] text-gray-600"><span className="font-semibold text-gray-400">Appt 1:</span> {booking.shootDate ? `${new Date(booking.shootDate.split("T")[0] + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}${booking.shootTime ? ` · ${valToLabel(booking.shootTime)}` : ""}` : "Not set"}</span>
-                        <button type="button"
-                          onClick={() => { setReschedApptIdx(null); setReschedDate(booking.shootDate?.split?.("T")?.[0] || ""); setReschedTime(booking.shootTime || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }}
-                          className="text-[11px] text-[#287db8] font-semibold flex-shrink-0">Edit</button>
+                {/* Additional appointments — the primary shoot is shown once
+                    above in "Shoot date & time" (it is Appt 1); this lists any
+                    extra visits as compact, column-aligned rows so a multi-
+                    appointment booking reads cleanly without duplicating Appt 1. */}
+                {(booking.additionalAppointments || []).length > 0 && (
+                  <div className="pt-3 mt-1 space-y-0">
+                    <p style={{ ...ovLabel, marginBottom: 4 }}>Additional appointments</p>
+                    {(booking.additionalAppointments || []).map((appt, i) => (
+                      <div key={i} className="flex items-center gap-3 py-2 border-t first:border-t-0" style={{ borderColor: OV.divider }}>
+                        <span className="flex-shrink-0 font-semibold" style={{ width: 58, fontSize: 13, color: OV.textSecondary }}>Appt {i + 2}</span>
+                        <span className="flex-1 min-w-0" style={{ fontSize: 14, color: OV.value }}>
+                          {appt.date ? new Date(appt.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "TBD"}{appt.time ? ` · ${valToLabel(appt.time)}` : ""}
+                        </span>
+                        <span className="flex items-center gap-3 flex-shrink-0">
+                          <button type="button" onClick={() => { setReschedApptIdx(i); setReschedDate(appt.date || ""); setReschedTime(appt.time || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }} style={ovAction}>Edit</button>
+                          <button type="button"
+                            onClick={async () => {
+                              if (!confirm(`Remove appointment ${i + 2}?`)) return;
+                              const updated = (booking.additionalAppointments || []).filter((_, idx) => idx !== i);
+                              await patchBooking({ additionalAppointments: updated });
+                              try {
+                                const token = await auth.currentUser?.getIdToken();
+                                await fetch(`/api/dashboard/bookings/${id}/push-gcal`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+                              } catch {}
+                              toast("Appointment removed.");
+                            }}
+                            className="text-gray-300 hover:text-red-400 text-sm leading-none" title="Remove appointment">✕</button>
+                        </span>
                       </div>
-                    </>
-                  )}
-                  {(booking.additionalAppointments || []).map((appt, i) => (
-                    <div key={i} className="flex items-center justify-between py-1">
-                      <span className="text-[12px] text-gray-500">Appt {i + 2}: {appt.date ? new Date(appt.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "TBD"}{appt.time ? ` · ${valToLabel(appt.time)}` : ""}</span>
-                      <span className="flex items-center gap-2.5 flex-shrink-0">
-                        <button type="button" onClick={() => { setReschedApptIdx(i); setReschedDate(appt.date || ""); setReschedTime(appt.time || ""); setWaiveReschedFee(false); setNotifyResched(true); setShowReschedModal(true); }} className="text-[11px] text-[#287db8] font-semibold">Edit</button>
-                        <button type="button"
-                          onClick={async () => {
-                            if (!confirm(`Remove appointment ${i + 2}?`)) return;
-                            const updated = (booking.additionalAppointments || []).filter((_, idx) => idx !== i);
-                            await patchBooking({ additionalAppointments: updated });
-                            try {
-                              const token = await auth.currentUser?.getIdToken();
-                              await fetch(`/api/dashboard/bookings/${id}/push-gcal`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
-                            } catch {}
-                            toast("Appointment removed.");
-                          }}
-                          className="text-gray-300 hover:text-red-400 text-sm leading-none" title="Remove">✕</button>
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
                 {/* LEGACY: kept for schedule-approval flow */}
                 {(booking.preferredDate || booking.preferredTime) && false && (
                   <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 text-xs hidden">
@@ -2871,17 +2868,17 @@ if (loading) return (
 .pay-v2 .pv-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
 .pay-v2 .pv-fig{padding:16px 20px;min-width:0;display:flex;flex-direction:column;gap:5px}
 .pay-v2 .pv-fig+.pv-fig{border-left:1px solid #E3E8EE}
-.pay-v2 .pv-label{font-size:13px;color:#536276;font-weight:500;line-height:1.2}
-.pay-v2 .pv-val{font-size:19px;font-weight:650;letter-spacing:-.4px;line-height:1.2;color:#0F172A;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pay-v2 .pv-label{font-size:13px;color:#475467;font-weight:500;line-height:1.2}
+.pay-v2 .pv-val{font-size:20px;font-weight:680;letter-spacing:-.4px;line-height:1.2;color:#101828;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .pay-v2 .pv-collect{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;background:#f8fafd;border-top:1px solid #e7edf3;border-bottom:1px solid #e7edf3;padding:16px 20px}
 .pay-v2 .pv-choices{border:0;margin:0;padding:0;min-width:0;flex:1 1 415px;display:flex;gap:10px;flex-wrap:wrap}
-.pay-v2 .pv-choices legend{padding:0;margin-bottom:8px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b;width:100%}
+.pay-v2 .pv-choices legend{padding:0;margin-bottom:8px;font-size:12px;font-weight:650;letter-spacing:0;text-transform:none;color:#475467;width:100%}
 .pay-v2 .pv-option{display:flex;align-items:center;gap:8px;flex:1 1 185px;background:#fff;border:1px solid #d4dde8;border-radius:11px;min-height:46px;padding:10px 13px;color:#13233b;cursor:pointer}
 .pay-v2 .pv-option input{margin:0;accent-color:#217dbd;width:16px;height:16px}
 .pay-v2 .pv-option b{margin-left:auto;font-weight:600}
 .pay-v2 .pv-option.sel{background:#eef7ff;border-color:#2985c9;box-shadow:inset 0 0 0 .5px #2985c9;color:#115b91}
 .pay-v2 .pv-target{flex:1 1 190px;min-width:0;display:flex;flex-direction:column}
-.pay-v2 .pv-target>span{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b;margin-bottom:8px}
+.pay-v2 .pv-target>span{font-size:12px;font-weight:650;letter-spacing:0;text-transform:none;color:#475467;margin-bottom:8px}
 .pay-v2 .pv-target select,.pay-v2 .pv-target .pv-fixed{display:block;width:100%;height:46px;border:1px solid #d9e2eb;color:#152b40;border-radius:10px;padding:0 12px;background:#fff;font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pay-v2 .pv-target .pv-fixed{background:#f4f7fa;display:flex;align-items:center}
 .pay-v2 .pv-send{flex:0 0 auto;min-height:46px;height:auto;white-space:normal;overflow-wrap:anywhere;max-width:100%}
